@@ -73,6 +73,25 @@ Scalar field_factor(const ZoneImage& r, const ZoneVector& field, const ZonePhase
     return std::polar(1.0, argument);
 }
 
+bool finite_point(const DenseKWorkspace& point, const double* energy)
+{
+    for (int j = 0; j < point.bands; ++j)
+    {
+        if (!std::isfinite(energy[j]))
+        {
+            return false;
+        }
+    }
+    for (const Scalar& c : point.result)
+    {
+        if (!std::isfinite(c.real()) || !std::isfinite(c.imag()))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 void pauli(const ZoneMap& map, const ZoneBlocks& raw, std::vector<double>& result)
 {
     // y = Im(up,down) - Im(down,up) in the conjugated-first convention.
@@ -231,8 +250,61 @@ void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& 
     }
 }
 
-void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
+// The first solve consumed the stage Hamiltonian. Refold just this k from
+// the current real-space operator without touching any neighbouring plane slot.
+double ZoneMath::retry_point(int local, const ZoneBlocks& current_h, DenseKWorkspace& point, double* energy) const
 {
+    const int n = shape_.n;
+    DenseKWorkspace backup(n, shape_.occupied);
+    const auto& pairs = graphs_.h.pairs();
+    for (std::size_t t = 0; t < pairs.size(); ++t)
+    {
+        const ZonePair& p = pairs[t];
+        const int area = p.rows * p.cols;
+        const std::size_t nr = p.images.size();
+        const std::size_t start = std::size_t(local) * nr;
+        for (std::size_t r = 0; r < nr; ++r)
+        {
+            const Scalar* source = current_h.data() + p.offset + r * area;
+            const Scalar stage = stage_h_.pairs[t][start + r];
+            const Scalar arrival = arrival_h_.pairs[t][start + r];
+            for (int i = 0; i < p.rows; ++i)
+            {
+                for (int j = 0; j < p.cols; ++j)
+                {
+                    const int dst = p.row + i + (p.col + j) * n;
+                    const Scalar value = source[i * p.cols + j];
+                    backup.input[dst] += stage * value;
+                    backup.input[2 * square_ + dst] += arrival * value;
+                }
+            }
+        }
+    }
+    // Expand both overlaps and take the spectral Lowdin path for this point.
+    const Scalar* left = left_.data() + std::size_t(local) * columns_;
+    backup.propagate_interval(shape_.dt_au, energy, left, interval_[local]);
+    if (!finite_point(backup, energy))
+    {
+        throw std::runtime_error("Nonfinite zone point after spectral retry");
+    }
+    // The retry replaces the original candidate in the reported pre-Lowdin norm.
+    double defect_squared = 0.0;
+    for (int j = 0; j < backup.bands; ++j)
+    {
+        backup.gram[j * (backup.bands + 1)] -= 1.0;
+    }
+    for (const Scalar& deviation : backup.gram)
+    {
+        defect_squared += std::norm(deviation);
+    }
+    point.result.swap(backup.result);
+    return defect_squared;
+}
+
+void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlocks* current_h)
+{
+    const bool reuse = current_h != nullptr;
+    int recovered[tile_width] = {};
     const bool paired_here=reuse && plane_ && plane_->paired() && startup::same(graphs_.h,graphs_.density);
     std::vector<std::exception_ptr> errors(tile_width);
     std::vector<MetricResult> metrics(tile_width);
@@ -265,6 +337,17 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
                 std::copy_n(input, columns_, point.input.data() + 6 * square_);
                 point.propagate(shape_.dt_au, energy);
             }
+            // Check the candidate before HERK reuses its stage slot for density.
+            if (!finite_point(point, energy))
+            {
+                if (!reuse || (!use_series_ && !plane_))
+                {
+                    throw std::runtime_error("Nonfinite zone point");
+                }
+                metrics[k].defect_squared = retry_point(local, *current_h, point, energy);
+                metrics[k].used = false;
+                recovered[k] = 1;
+            }
             Scalar* dest = out.coefficients.data() + start;
             std::copy_n(point.result.data(), columns_, dest);
             const double weight = shape_.weights[local];
@@ -280,6 +363,7 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse)
     }
     for (int k = 0; k < count_; ++k)
     {
+        out.recovered_k += recovered[k];
         out.series_hits += metrics[k].used;
         out.max_defect_squared = std::max(out.max_defect_squared, metrics[k].defect_squared);
         if (!errors[k])
@@ -463,6 +547,7 @@ void ZoneMath::propose_interval(const ZoneBlocks& h, ZoneTrial& out)
 
 void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous, ZoneTrial& out)
 {
+    const ZoneBlocks* current_h = full ? nullptr : &h;
     const int nk = static_cast<int>(shape_.points.size());
     if (previous.size() != std::size_t(nk) * columns_)
     {
@@ -472,6 +557,7 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
     out.energies.resize(std::size_t(nk) * shape_.occupied);
     ZoneBlocks total(graphs_.density.size());
     out.series_hits = 0;
+    out.recovered_k = 0;
     out.max_defect_squared = 0.0;
     out.plane_points = plane_ && !full ? plane_->size() : 0;
     for (start_ = 0; start_ < nk; start_ += count_)
@@ -498,7 +584,7 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
             fold(graphs_.old_h, left_h_, full->old_h, 4, nullptr);
             fold(graphs_.old_s, left_s_, full->old_s, 5, nullptr);
         }
-        solve(previous, out, !full);
+        solve(previous, out, current_h);
         if(out.plane_points && plane_->paired() && startup::same(graphs_.h,graphs_.density)){
             const int tail=start_+count_;
             if(tail%out.plane_points==0)plane_->density(tail-out.plane_points,total,density_.pairs,tail==nk);

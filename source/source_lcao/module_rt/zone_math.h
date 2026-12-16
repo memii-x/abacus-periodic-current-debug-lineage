@@ -16,6 +16,7 @@ struct ZoneTrial
     std::vector<double> energies;
     std::vector<double> pauli;
     int series_hits = 0;
+    int recovered_k = 0;
     double max_defect_squared = 0.0;
     int plane_points = 0;
 };
@@ -76,6 +77,7 @@ class ZoneMath
     void probe(const ZoneBlocks&,const ZoneBlocks&,std::vector<double>&);
 
   private:
+    friend class ZoneMathRecoveryTest;
     struct Table
     {
         std::vector<ZoneBlocks> pairs;
@@ -88,7 +90,8 @@ class ZoneMath
     Table phases(const ZoneMap& graph, const ZoneVector& field, bool old) const;
     void fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot, const int* ids);
     void sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous, ZoneTrial& out);
-    void solve(const ZoneBlocks& previous, ZoneTrial& out, bool reuse);
+    double retry_point(int local, const ZoneBlocks& current_h, DenseKWorkspace& point, double* energy) const;
+    void solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlocks* current_h);
     void add_density(ZoneBlocks& total, const int* ids);
     ZoneDimensions shape_;
     ZoneGeometry graphs_;

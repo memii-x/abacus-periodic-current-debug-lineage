@@ -195,14 +195,6 @@ struct ZoneStep::State
                 }
                 math->propose_interval(hr, trial);
             }
-            for (const double e : trial.energies)
-            {
-                ok = ok && std::isfinite(e);
-            }
-            for (const auto& c : trial.coefficients)
-            {
-                ok = ok && std::isfinite(c.real()) && std::isfinite(c.imag());
-            }
             for (const double v : trial.pauli)
             {
                 ok = ok && std::isfinite(v);
@@ -454,9 +446,14 @@ void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& lo
     }
     if (reuse_ == Reuse::Series || reuse_ == Reuse::Both || reuse_ == Reuse::Plane)
     {
-        int counts[] = {t.trial.series_hits, t.trial.plane_points ? t.wave->count() : 0};
+        const int plane_points = t.trial.plane_points ? t.wave->count() : 0;
+        int counts[] = {t.trial.series_hits, plane_points, t.trial.recovered_k};
         double maximum = t.trial.max_defect_squared;
-        Parallel_Reduce::reduce_comm_in_place(counts, 2, MPI_SUM, t.layout.comm());
+        Parallel_Reduce::reduce_comm_in_place(counts, 3, MPI_SUM, t.layout.comm());
+        if (counts[2] > 0)
+        {
+            row << " recovered_k=" << counts[2];
+        }
         row << " plane_k=" << counts[1];
         if (reuse_ != Reuse::Plane)
         {

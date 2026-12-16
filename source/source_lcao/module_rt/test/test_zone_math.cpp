@@ -7,7 +7,79 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+
+namespace module_rt
+{
+class ZoneMathRecoveryTest
+{
+  public:
+    static void run(bool persistent)
+    {
+        const std::vector<int> records{12,1, 0,0,2,2,3, 0,1,0,1, 0,0,0, -1,1,0, 1,-1,0};
+        const ZoneMap map(2, records, 0);
+        const ZoneGeometry graphs{map, map, map, map, map};
+        const ZonePhases fields{{1,0,0},{0,1,0},{0,0,1},2,{.13,-.02,0},{.17,.01,0}};
+        const ZoneDimensions size{2, 1, 5, 0.2, {{0,0,0},{.19,.22,0}}, {.5,.5}};
+        ZoneBlocks overlap;
+        map.unpack({1,0,0,1, 0,0,0,0, 0,0,0,0}, overlap);
+        ZoneBlocks h;
+        map.unpack({.2,{.02,.04},{.02,-.04},-.3, .01,.03,.02,.01, .01,.02,.03,.01}, h);
+        const ZoneBlocks previous{1,0,0,1.0001};
+        const ZoneOperators op{h, overlap, h, overlap};
+        ZoneMath ref(size, graphs, fields);
+        ZoneTrial expected;
+        ref.propose(op, previous, expected);
+
+        ZoneMath math(size, graphs, fields, true, false);
+        math.bind_interval(overlap, h, overlap, previous, false);
+        math.start_ = 0;
+        math.count_ = 2;
+        math.fold(map, math.stage_h_, h, 0, nullptr);
+        math.fold(map, math.arrival_h_, h, 2, nullptr);
+
+        // Spoil both the trial columns and the arriving energy in one disposable slot.
+        math.points_[1].input[2] += 0.4;
+        const double bad = std::numeric_limits<double>::quiet_NaN();
+        math.points_[1].input[8] = bad;
+        if (persistent)
+        {
+            h[0] = bad;
+        }
+        ZoneTrial actual;
+        actual.coefficients.resize(4);
+        actual.energies.resize(2);
+        math.solve(math.left_, actual, &h);
+        EXPECT_EQ(actual.recovered_k, 1);
+        const double defect = 1.0001 * 1.0001 - 1.0;
+        EXPECT_NEAR(actual.max_defect_squared, defect * defect, 1.e-14);
+        for (int j = 0; j < 2; ++j)
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                const ZoneScalar rho = .5 * std::conj(expected.coefficients[2 + i]) * expected.coefficients[2 + j];
+                const ZoneScalar error = math.points_[1].input[i + 2 * j] - rho;
+                EXPECT_LE(std::abs(error), 1.e-12);
+            }
+        }
+        for (int i = 0; i < 2; ++i)
+        {
+            EXPECT_NEAR(actual.energies[i], expected.energies[i], 1.e-12);
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            EXPECT_LE(std::abs(actual.coefficients[i] - expected.coefficients[i]), 1.e-12);
+        }
+    }
+};
+} // namespace module_rt
+
+TEST(ZoneMath, RepairOneSlotBeforeFormingDensity)
+{
+    module_rt::ZoneMathRecoveryTest::run(false);
+    EXPECT_THROW(module_rt::ZoneMathRecoveryTest::run(true), std::runtime_error);
+}
 
 namespace
 {
