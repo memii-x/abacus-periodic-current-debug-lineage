@@ -43,6 +43,14 @@ private:
     int active_ = 0;
 };
 
+// Called collectively only when no client requires a physical H(k), S(k).
+// A false result requests the full path, including its error checks.
+template <typename TR>
+bool can_defer_unitary_endpoint(
+    const UnitaryFullState& state, const K_Vectors& full_grid,
+    const Parallel_Orbitals& layout, const UnitCell& cell,
+    const module_rt::RealSpaceHSHistory<TR>& history);
+
 // Existing chronological real-space folding, at this accepted endpoint A.
 // The cell must be the same geometry/frame used to capture history and sewing.
 // Requires explicit nonzero matching source version; legacy untagged history

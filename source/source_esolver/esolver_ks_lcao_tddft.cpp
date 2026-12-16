@@ -859,7 +859,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
 template <typename TR, typename Device>
 bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     UnitCell& ucell, const int istep, const int estep, const int estep_max,
-    module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval)
+    module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval,
+    const bool defer_endpoint)
 {
     // calculate total time step
 
@@ -1023,7 +1024,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
 
         const auto u_before= predictor ? occupation():std::vector<double>{};
         // 5) Finish SCF iterations
-        this->iter_finish(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory);
+        this->iter_finish(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory, defer_endpoint);
         route.mark(10);
 
         if(predictor && conv_esolver)
@@ -1249,7 +1250,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_native_restart(
         // fixed saved Psi. init_wfc=file forbids propagation until q+1, so this
         // executes no initial eigensolve and does not reset the physical clock.
         this->response_phase_ = ResponseWorkerPhase::Prepared;
-        if (!this->advance_rt_electronic_step(ucell, 0, 0, 1, nullptr, {})
+        if (!this->advance_rt_electronic_step(ucell, 0, 0, 1, nullptr, {}, false)
             || this->totstep != expected_electronic_step || !this->rt_accepted_state_
             || this->rt_accepted_state_->identity().electronic_step != expected_electronic_step
             || this->real_space_hs_history_.electronic_step() != expected_electronic_step)
@@ -1315,7 +1316,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::advance_response_memory(BaseCell& basece
         for (; this->response_sequence_step_ < end; ++this->response_sequence_step_)
         {
             this->RA.for_2d(ucell, this->gd, this->pv, false, 1, this->orb_.cutoffs());
-            const bool accepted = this->advance_rt_electronic_step(ucell, 0, this->response_sequence_step_, end, nullptr, {});
+            const bool accepted = this->advance_rt_electronic_step(
+                ucell, 0, this->response_sequence_step_, end, nullptr, {}, false);
             if (!accepted)
             {
                 throw std::runtime_error("Response electronic step did not reach SCF acceptance");
@@ -1470,7 +1472,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
         const module_charge::AtomicRhoCfg atomic_rho_cfg_response{
             this->inp_->nelec, this->inp_->test_charge, false, false, GlobalV::ofs_warning};
         this->CE.update_delta_rho(ucell, &this->chr, *this->pw_rhod, &this->sf, atomic_rho_cfg_response);
-        this->capture_accepted_state(ucell, 0, accepted_iteration, false);
+        this->capture_accepted_state(ucell, 0, accepted_iteration, false, false);
         if (this->inp_->td_kpoint_symmetry)
         {
             const auto view = this->response_state_view(ucell);
@@ -1643,9 +1645,25 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         }
     }
 #endif
+    // Only the ordinary MD runner knows that no force or response client can
+    // observe an intermediate endpoint before the next electronic step.
+    const auto& input = *this->inp_;
+    int defer = 0;
+    if (input.td_fixed_sewing_frame && input.td_stype == 2 && input.nspin == 1
+        && input.fixed_atoms && input.device == "cpu" && input.dft_functional == "pbe"
+        && !input.dft_plus_u && !input.shg_imag_time && !this->exx_info_.info_global.cal_exx
+        && TD_info::out_current == 1 && !TD_info::out_current_k && !input.berry_phase
+        && !input.td_sewing_diagnostics && !input.out_wfc_lcao && input.out_freq_td == 0)
+    {
+        const char* request = std::getenv("ABACUS_RT_ENDPOINT");
+        defer = request && std::string(request) == "defer";
+        Parallel_Reduce::reduce_min(defer);
+    }
     for (int estep = 0; estep < estep_max; estep++)
     {
-        this->advance_rt_electronic_step(ucell, istep, estep, estep_max, history.get(), interval);
+        const bool joining = !restart_done && input.mdp.md_restart;
+        const bool intermediate = defer && !joining && estep + 1 < estep_max;
+        this->advance_rt_electronic_step(ucell, istep, estep, estep_max, history.get(), interval, intermediate);
         if (!restart_done && this->inp_->mdp.md_restart)
         {
             restart_done = true;
@@ -1998,7 +2016,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                                                     const int estep_max,
                                                     int& iter,
                                                     bool& conv_esolver,
-                                                    const std::string& endpoint_directory)
+                                                    const std::string& endpoint_directory,
+                                                    const bool defer_endpoint)
 {
     std::ofstream& log = GlobalV::ofs_running;
     // Print occupation of each band
@@ -2204,7 +2223,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
             // Converged iter_finish updates rho and the potential but leaves
             // the propagated coefficients, frozen weights and DMK intact.
             const bool accept_trial_dmr = istep > 0 && this->fixed_occupied_set_.ready();
-            this->capture_accepted_state(ucell, istep, iter, accept_trial_dmr);
+            const bool current_only = defer_endpoint && istep > 0 && !replay && !save_endpoint;
+            this->capture_accepted_state(ucell, istep, iter, accept_trial_dmr, current_only);
             const bool imaginary_seed = ModuleRT::native_fixed_frame_imaginary_seed(*this->inp_);
             if ((onsite_dftu || imaginary_seed) && !replay)
             {
@@ -3084,7 +3104,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
 
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& ucell,
-    const int electronic_step, const int iteration, const bool accept_trial_dmr)
+    const int electronic_step, const int iteration, const bool accept_trial_dmr, const bool defer_endpoint)
 {
     ModuleBase::timer::start("RTRestore", "capture_accepted_state");
     struct FinishTimer
@@ -3190,8 +3210,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
         this->rt_accepted_density_->refresh(state, this->pv, shape, phase);
     }
     timing.phase("endpoint_fold");
-    auto endpoint = ModuleRT::fold_unitary_endpoint(state, *this->rt_full_grid_, this->pv,
+    // Standard total current uses accepted Q and the arrival phase. Keep
+    // chronological H(R), S(R) intact. Publishing a null provider retires
+    // the previous generation, just as publishing a new provider does.
+    std::unique_ptr<ModuleRT::UnitaryEndpointHamilt> endpoint;
+    if (!defer_endpoint || !ModuleRT::can_defer_unitary_endpoint(
+            state, *this->rt_full_grid_, this->pv, ucell, this->real_space_hs_history_))
+    {
+        endpoint = ModuleRT::fold_unitary_endpoint(state, *this->rt_full_grid_, this->pv,
                                                    ucell, this->real_space_hs_history_);
+    }
     timing.phase("publish_and_retire");
     std::unique_ptr<ModuleRT::UnitaryFullState> snapshot(new ModuleRT::UnitaryFullState(std::move(state)));
     this->rt_full_psi_ = std::move(full_psi);

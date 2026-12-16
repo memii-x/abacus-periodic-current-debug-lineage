@@ -128,8 +128,30 @@ void check_real_space_endpoint(const int channels)
     const int original_column = pv.desc[4];
     if (pv.get_coord_row() == 0 && pv.get_coord_col() == 0) { ++pv.desc[4]; }
     EXPECT_EQ(history.source_layout_key(), captured_key);
+    EXPECT_THROW(ModuleRT::can_defer_unitary_endpoint(state, full_grid, pv, cell, history), std::invalid_argument);
     EXPECT_THROW(ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history), std::invalid_argument);
     pv.desc[4] = original_column;
+    EXPECT_EQ(channels == 1, ModuleRT::can_defer_unitary_endpoint(state, full_grid, pv, cell, history));
+    if (channels == 1)
+    {
+        const double original = full_grid.kvec_d[0].x;
+        if (pv.get_coord_row() == 0 && pv.get_coord_col() == 0) { full_grid.kvec_d[0].x += 0.25; }
+        EXPECT_FALSE(ModuleRT::can_defer_unitary_endpoint(state, full_grid, pv, cell, history));
+        EXPECT_THROW(ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history), std::invalid_argument);
+        full_grid.kvec_d[0].x = original;
+        const double extreme = 1.e200;
+        fill_diagonal(up, pv, extreme, 1.6, 0.2, 0.3);
+        history.capture(hr, overlap, 3, field, 11);
+        EXPECT_FALSE(ModuleRT::can_defer_unitary_endpoint(state, full_grid, pv, cell, history));
+        EXPECT_NO_THROW(ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history));
+        const double bad = std::numeric_limits<double>::quiet_NaN();
+        fill_diagonal(up, pv, bad, 1.6, 0.2, 0.3);
+        history.capture(hr, overlap, 3, field, 11);
+        EXPECT_FALSE(ModuleRT::can_defer_unitary_endpoint(state, full_grid, pv, cell, history));
+        EXPECT_THROW(ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history), std::invalid_argument);
+        fill_diagonal(up, pv, 0.8, 1.6, 0.2, 0.3);
+        history.capture(hr, overlap, 3, field, 11);
+    }
     auto endpoint = ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history);
     const double phase = 0.125 * ModuleBase::TWO_PI;
     const double energy_up = 2.4 + 0.5 * (std::cos(phase + 0.2) + std::cos(-phase + 0.2));
@@ -169,6 +191,7 @@ void check_real_space_endpoint(const int channels)
     fill_diagonal(up, pv, 9.0, 9.0, 0.0, 0.0);
     verify(*endpoint); // independent owned endpoint matrices
     history.capture(hr, overlap, 3, field, 12);
+    EXPECT_THROW(ModuleRT::can_defer_unitary_endpoint(state, full_grid, pv, cell, history), std::invalid_argument);
     EXPECT_THROW(ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history), std::invalid_argument);
     history.capture(hr, overlap, 3, field); // legacy untagged history is not eligible
     EXPECT_EQ(history.source_version(), 0U);

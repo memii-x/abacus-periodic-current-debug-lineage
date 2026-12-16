@@ -2,6 +2,9 @@
 #include "field_symmetry.h"
 #include "source_base/constants.h"
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <new>
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -845,52 +848,34 @@ namespace ModuleSymmetry
         }
     }
 
-    void Symmetry_rotation_k::visit_unitary_dm_blocks(
-        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
-        const std::vector<std::vector<std::complex<double>>>& density,
-        const Parallel_2D& pv, const DensityMemberConsumer& consume, RestorationWorkCounts& work) const
+    namespace
     {
-        this->visit_dm_blocks_impl(kv, mapping, density, pv, this->Ms_, consume, work);
-    }
+    using SewValue = std::complex<double>;
+    using SewColumns = std::vector<std::vector<std::pair<int, SewValue>>>;
 
-    void Symmetry_rotation_k::visit_shg_dm_blocks(
-        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
-        const std::vector<std::vector<std::complex<double>>>& density,
-        const Parallel_2D& pv, const ShgSewingSnapshot& snapshot,
-        const ModuleBase::Vector3<double>& a, const int electronic_step,
-        const SewingTimeLayer time_layer, const DensityMemberConsumer& consume, RestorationWorkCounts& work) const
+    void check_dm_consumer(const Parallel_2D& pv, const Symmetry_rotation_k::DensityMemberConsumer& consume)
     {
-        this->validate_shg_snapshot(kv, snapshot, pv, a, electronic_step, time_layer);
-        this->visit_dm_blocks_impl(kv, mapping, density, pv, snapshot.matrices, consume, work);
-    }
-
-    void Symmetry_rotation_k::visit_dm_blocks_impl(
-        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
-        const std::vector<std::vector<std::complex<double>>>& density,
-        const Parallel_2D& pv, const SewingMatrices& matrices,
-        const DensityMemberConsumer& consume, RestorationWorkCounts& work) const
-    {
-        work = RestorationWorkCounts();
-        this->validate_unitary_full_order(kv, mapping, density, pv, pv.get_local_size(), matrices);
         int invalid = !consume;
         const int n = pv.get_global_row_size();
-        invalid |= n > std::numeric_limits<int>::max() / n;
+        invalid |= n <= 0 || n > std::numeric_limits<int>::max() / n;
 #ifdef __MPI
         int rejected = 0;
         Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, pv.comm());
         invalid = rejected;
 #endif
         if (invalid) { throw std::invalid_argument("Block density restoration has invalid consumer or basis size"); }
-        const auto nonidentity = exact_identity_members(mapping, pv, matrices);
-        const int nk = kv.kstars.size();
+    }
+
+    std::vector<SewColumns> collect_sewing_columns(const K_Vectors::UnitaryStarMap& mapping,
+        const Parallel_2D& pv, const SewingMatrices& matrices, const std::vector<int>& nonidentity,
+        RestorationWorkCounts& work)
+    {
         const int full_nk = mapping.full_points.size();
-        const int channels = this->nspin_ == 2 ? 2 : 1;
-        const int dense_size = n * n;
+        const int n = pv.get_global_row_size();
         // Exchange exact atom/angular-block support once for the snapshot,
         // never gather a global dense M for each member. This also reuses the
         // same finite-A blocks for independent spin channels.
-        using Entry = std::pair<int, std::complex<double>>;
-        std::vector<std::vector<std::vector<Entry>>> member_columns(full_nk);
+        std::vector<SewColumns> member_columns(full_nk);
         std::vector<int> packed_indices;
         std::vector<std::complex<double>> packed_values;
         for (int member = 0; member < full_nk; ++member)
@@ -924,6 +909,227 @@ namespace ModuleSymmetry
             const int row = packed_indices[3 * entry + 2];
             member_columns[member][col].emplace_back(row, packed_values[entry]);
         }
+        return member_columns;
+    }
+
+    // Keep the sparse terms and arithmetic in the original order for each local element.
+    void restore_block(const Parallel_2D& pv, const SewColumns& columns, const SewValue* q,
+        const double scale, SewValue* temporary, std::vector<SewValue>& output)
+    {
+        const int n = pv.get_global_row_size();
+        // Q_full = M^T Q conj(M) / star_size. First contract
+        // only the locally requested output columns, then rows.
+        for (int col = 0; col < pv.get_col_size(); ++col)
+        {
+            const int global_col = pv.local2global_col(col);
+            for (const auto& entry : columns[global_col])
+            {
+                const auto factor = std::conj(entry.second);
+                for (int row = 0; row < n; ++row)
+                {
+                    temporary[row + col * n] += q[row + entry.first * n] * factor;
+                }
+            }
+            for (int row = 0; row < pv.get_row_size(); ++row)
+            {
+                const int global_row = pv.local2global_row(row);
+                std::complex<double> value = 0.0;
+                for (const auto& entry : columns[global_row])
+                {
+                    value += entry.second * temporary[entry.first + col * n];
+                }
+                output[row + col * pv.get_row_size()] = value * scale;
+            }
+        }
+    }
+
+    void visit_batched_shg_blocks(const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<SewValue>>& density, const Parallel_2D& pv, const int channels,
+        const std::vector<int>& nonidentity, const std::vector<SewColumns>& member_columns,
+        const Symmetry_rotation_k::DensityMemberConsumer& consume, RestorationWorkCounts& work)
+    {
+        const int n = pv.get_global_row_size();
+        const int dense_size = n * n;
+        const int nk = mapping.star_sizes.size();
+        const int full_nk = mapping.full_points.size();
+        // Only global sizes determine batch boundaries and MPI counts. Limit each
+        // bank to 16 MiB, or one matrix when it already exceeds that size.
+        const int matrix_budget = (1 << 20) / dense_size;
+        const int slots = std::max(1, matrix_budget);
+        const int rep_width = std::min({16, nk, slots});
+        const int member_width = std::min({128, full_nk, slots});
+        const std::size_t local_size = pv.get_local_size();
+        const std::size_t column_size = static_cast<std::size_t>(n) * pv.get_col_size();
+        std::vector<std::vector<int>> members;
+        std::vector<int> order;
+        std::vector<int> offset;
+        std::vector<SewValue> dense;
+        std::vector<std::vector<SewValue>> temporary;
+        std::vector<std::vector<SewValue>> outputs;
+        int failed = 0;
+        try
+        {
+            members.resize(nk);
+            for (int member = 0; member < full_nk; ++member)
+            {
+                members[mapping.representative_indices[member]].push_back(member);
+            }
+            order.reserve(full_nk);
+            offset.resize(rep_width);
+            dense.resize(rep_width * dense_size);
+            temporary.resize(member_width);
+            outputs.resize(member_width);
+            for (int i = 0; i < member_width; ++i)
+            {
+                temporary[i].resize(column_size);
+                outputs[i].resize(local_size);
+            }
+        }
+        catch (const std::bad_alloc&) { failed = 1; }
+        catch (const std::length_error&) { failed = 1; }
+#ifdef __MPI
+        Parallel_Reduce::reduce_comm_in_place(&failed, 1, MPI_MAX, pv.comm());
+#endif
+        if (failed) { throw std::bad_alloc(); }
+        work.peak_density_elements = dense.size() + member_width * (column_size + local_size);
+
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            for (int first = 0; first < nk; )
+            {
+                const int left = nk - first;
+                const int stop = first + std::min(rep_width, left);
+                order.clear();
+                int used = 0;
+                for (int rep = first; rep < stop; ++rep)
+                {
+                    bool needs_q = false;
+                    for (const int member : members[rep])
+                    {
+                        order.push_back(member);
+                        needs_q |= nonidentity[member] != 0;
+                    }
+                    if (!needs_q) { continue; }
+                    const auto& local = density[spin * nk + rep];
+                    offset[rep - first] = used;
+                    SewValue* q = dense.data() + used;
+                    std::fill_n(q, dense_size, SewValue());
+                    for (int col = 0; col < pv.get_col_size(); ++col)
+                    {
+                        const int global_col = pv.local2global_col(col);
+                        for (int row = 0; row < pv.get_row_size(); ++row)
+                        {
+                            q[pv.local2global_row(row) + global_col * n] = local[row + col * pv.get_row_size()];
+                        }
+                    }
+                    used += dense_size;
+                    ++work.representative_gathers; // Logical Q matrices, not MPI calls.
+                }
+#ifdef __MPI
+                if (used) { Parallel_Reduce::reduce_comm_in_place(dense.data(), used, MPI_SUM, pv.comm()); }
+#endif
+                const int total = order.size();
+                for (int begin = 0; begin < total; )
+                {
+                    const int remaining = total - begin;
+                    const int count = std::min(member_width, remaining);
+                    // Each slot owns all scratch. No allocation, callback or MPI in workers.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(count > 1)
+#endif
+                    for (int i = 0; i < count; ++i)
+                    {
+                        const int member = order[begin + i];
+                        const int rep = mapping.representative_indices[member];
+                        const double scale = 1.0 / mapping.star_sizes[rep];
+                        auto& output = outputs[i];
+                        if (!nonidentity[member])
+                        {
+                            const auto& input = density[spin * nk + rep];
+                            for (std::size_t j = 0; j < local_size; ++j) { output[j] = input[j] * scale; }
+                        }
+                        else
+                        {
+                            auto& scratch = temporary[i];
+                            std::fill(scratch.begin(), scratch.end(), SewValue());
+                            const SewValue* q = dense.data() + offset[rep - first];
+                            restore_block(pv, member_columns[member], q, scale, scratch.data(), output);
+                        }
+                    }
+                    // The consumer calls collectives. Keep spin, star and member order
+                    // identical to the scalar stream, including on empty BLACS ranks.
+                    for (int i = 0; i < count; ++i)
+                    {
+                        const int member = order[begin + i];
+                        if (nonidentity[member]) { ++work.block_members; }
+                        else { ++work.identity_copy_members; }
+                        const int index = spin * full_nk + member;
+                        consume(index, outputs[i]);
+                    }
+                    begin += count;
+                }
+                first = stop;
+            }
+        }
+    }
+    } // namespace
+
+    void Symmetry_rotation_k::visit_unitary_dm_blocks(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& density,
+        const Parallel_2D& pv, const DensityMemberConsumer& consume, RestorationWorkCounts& work) const
+    {
+        this->visit_dm_blocks_impl(kv, mapping, density, pv, this->Ms_, consume, work);
+    }
+
+    void Symmetry_rotation_k::visit_shg_dm_blocks(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& density,
+        const Parallel_2D& pv, const ShgSewingSnapshot& snapshot,
+        const ModuleBase::Vector3<double>& a, const int electronic_step,
+        const SewingTimeLayer time_layer, const DensityMemberConsumer& consume, RestorationWorkCounts& work) const
+    {
+        this->validate_shg_snapshot(kv, snapshot, pv, a, electronic_step, time_layer);
+        const char* mode = std::getenv("ABACUS_RT_SEW");
+        const bool batch = mode && std::strcmp(mode, "batch") == 0;
+#ifdef __MPI
+        int requested[2] = {static_cast<int>(batch), static_cast<int>(!batch)};
+        Parallel_Reduce::reduce_comm_in_place(requested, 2, MPI_MAX, pv.comm());
+        if (requested[0] && requested[1])
+        {
+            throw std::invalid_argument("Rank-inconsistent ABACUS_RT_SEW batch selection");
+        }
+#endif
+        if (!batch)
+        {
+            this->visit_dm_blocks_impl(kv, mapping, density, pv, snapshot.matrices, consume, work);
+            return;
+        }
+        work = RestorationWorkCounts();
+        this->validate_unitary_full_order(kv, mapping, density, pv, pv.get_local_size(), snapshot.matrices);
+        check_dm_consumer(pv, consume);
+        const auto nonidentity = exact_identity_members(mapping, pv, snapshot.matrices);
+        const auto columns = collect_sewing_columns(mapping, pv, snapshot.matrices, nonidentity, work);
+        const int channels = this->nspin_ == 2 ? 2 : 1;
+        visit_batched_shg_blocks(mapping, density, pv, channels, nonidentity, columns, consume, work);
+    }
+
+    void Symmetry_rotation_k::visit_dm_blocks_impl(
+        const K_Vectors& kv, const K_Vectors::UnitaryStarMap& mapping,
+        const std::vector<std::vector<std::complex<double>>>& density,
+        const Parallel_2D& pv, const SewingMatrices& matrices,
+        const DensityMemberConsumer& consume, RestorationWorkCounts& work) const
+    {
+        work = RestorationWorkCounts();
+        this->validate_unitary_full_order(kv, mapping, density, pv, pv.get_local_size(), matrices);
+        check_dm_consumer(pv, consume);
+        const int n = pv.get_global_row_size();
+        const auto nonidentity = exact_identity_members(mapping, pv, matrices);
+        const int nk = kv.kstars.size();
+        const int full_nk = mapping.full_points.size();
+        const int channels = this->nspin_ == 2 ? 2 : 1;
+        const int dense_size = n * n;
+        const auto member_columns = collect_sewing_columns(mapping, pv, matrices, nonidentity, work);
         // Replicated Q only: one representative is exchanged once per star.
         const auto gather = [&](const std::vector<std::complex<double>>& local) {
             std::vector<std::complex<double>> dense(dense_size, 0.0);
@@ -969,34 +1175,11 @@ namespace ModuleSymmetry
                             ++work.representative_gathers;
                         }
                         const auto& columns = member_columns[member];
-                        // Q_full = M^T Q conj(M) / star_size. First contract
-                        // only the locally requested output columns, then rows.
                         const std::size_t temporary_size = static_cast<std::size_t>(n) * pv.get_col_size();
                         std::vector<std::complex<double>> temporary(temporary_size, 0.0);
                         work.peak_density_elements = std::max(work.peak_density_elements,
                             q.size() + temporary.size() + output.size());
-                        for (int col = 0; col < pv.get_col_size(); ++col)
-                        {
-                            const int global_col = pv.local2global_col(col);
-                            for (const auto& entry : columns[global_col])
-                            {
-                                const auto factor = std::conj(entry.second);
-                                for (int row = 0; row < n; ++row)
-                                {
-                                    temporary[row + col * n] += q[row + entry.first * n] * factor;
-                                }
-                            }
-                            for (int row = 0; row < pv.get_row_size(); ++row)
-                            {
-                                const int global_row = pv.local2global_row(row);
-                                std::complex<double> value = 0.0;
-                                for (const auto& entry : columns[global_row])
-                                {
-                                    value += entry.second * temporary[entry.first + col * n];
-                                }
-                                output[row + col * pv.get_row_size()] = value * scale;
-                            }
-                        }
+                        restore_block(pv, columns, q.data(), scale, temporary.data(), output);
                         ++work.block_members;
                     }
                     consume(spin * full_nk + member, output);

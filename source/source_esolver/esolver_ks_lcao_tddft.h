@@ -90,7 +90,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void store_h_s_psi(UnitCell& ucell, const int istep, const int iter, const bool conv_esolver);
 
     void iter_finish(UnitCell& ucell, const int istep, const int estep, const int estep_max, int& iter,
-                     bool& conv_esolver, const std::string& endpoint_directory);
+                     bool& conv_esolver, const std::string& endpoint_directory, bool defer_endpoint);
 
     virtual void after_scf(UnitCell& ucell, const int istep, const bool conv_esolver) override;
 
@@ -143,7 +143,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void prepare_rt_runner(UnitCell& ucell, int ionic_step);
     bool advance_rt_electronic_step(UnitCell& ucell, int ionic_step,
                                     int sequence_step, int sequence_end, module_rt::DensityPredictor* predictor,
-                                    const module_rt::zone_sampling::Policy& interval);
+                                    const module_rt::zone_sampling::Policy& interval, bool defer_endpoint);
     ModuleRT::ResponseSolverStateView<TR> response_state_view(UnitCell& ucell);
     void observe_rt_accepted_state(UnitCell& ucell, int electronic_step, bool converged);
     void cal_force_accepted(BaseCell& basecell, ModuleBase::matrix& force,
@@ -198,7 +198,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void weight_dm_rho(const UnitCell& ucell, const int electronic_step, const int iteration);
     void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
     void capture_accepted_state(const UnitCell& ucell, int electronic_step, int iteration,
-                                bool accept_trial_dmr);
+                                bool accept_trial_dmr, bool defer_endpoint);
     const psi::Psi<std::complex<double>>& accepted_full_psi(const UnitCell& ucell);
     void audit_accepted_sewing_operators(const UnitCell& ucell);
     void write_scc_grid_metadata(const UnitCell& ucell);

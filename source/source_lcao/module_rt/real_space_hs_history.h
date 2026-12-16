@@ -186,6 +186,35 @@ class RealSpaceHSHistory
         return phase;
     }
 
+    // Validate the same column-major image ranges used by fold(). For unit
+    // phases the absolute value of any matrix element is bounded by the sum
+    // of its image amplitudes. Extreme values retain the ordinary fold and
+    // its finite-result check instead of introducing a new rejection rule.
+    bool bounded_endpoint_fold(const ModuleBase::Vector3<double>& lattice_phase,
+                               const int leading_dimension, const std::size_t size) const
+    {
+        const auto phase = phase_map(lattice_phase);
+        const double bound = std::sqrt(std::numeric_limits<double>::max());
+        const auto bounded = [&](const hamilt::HContainer<TR>& matrix) {
+            validate_phase(matrix, phase);
+            validate_buffer(matrix, leading_dimension, 1, size);
+            for (int p = 0; p < matrix.size_atom_pairs(); ++p)
+            {
+                const auto& pair = matrix.get_atom_pair(p);
+                for (int r = 0; r < pair.get_R_size(); ++r)
+                {
+                    const auto* data = pair.get_pointer(r);
+                    for (int i = 0; i < pair.get_size(); ++i)
+                    {
+                        if (!(std::abs(data[i]) <= bound)) { return false; }
+                    }
+                }
+            }
+            return true;
+        };
+        return hr_.size() == 1 && bounded(*hr_.front()) && bounded(*sr_);
+    }
+
     void fold(const std::size_t spin,
               const ModuleBase::Vector3<double>& kvec,
               const ModuleBase::Vector3<double>& phase_A,

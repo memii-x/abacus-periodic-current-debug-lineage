@@ -180,17 +180,14 @@ void UnitaryEndpointHamilt::matrix(hamilt::MatrixBlock<std::complex<double>>& h,
 #endif
 }
 
+namespace
+{
 template <typename TR>
-std::unique_ptr<UnitaryEndpointHamilt> fold_unitary_endpoint(
+ModuleBase::Vector3<double> validate_fold_source(
     const UnitaryFullState& state, const K_Vectors& full_grid,
     const Parallel_Orbitals& layout, const UnitCell& cell,
     const module_rt::RealSpaceHSHistory<TR>& history)
 {
-    ModuleBase::timer::start("RTEndpoint", "fold_unitary_endpoint");
-    struct FinishTimer
-    {
-        ~FinishTimer() { ModuleBase::timer::end("RTEndpoint", "fold_unitary_endpoint"); }
-    } finish_timer;
     const auto& source = state.identity();
     const std::size_t nk = state.full_points().size();
     const std::size_t count = state.dmk().size();
@@ -224,6 +221,71 @@ std::unique_ptr<UnitaryEndpointHamilt> fold_unitary_endpoint(
     }
     reject_collectively(invalid, layout);
 #endif
+    return lattice_phase;
+}
+} // namespace
+
+template <typename TR>
+bool can_defer_unitary_endpoint(
+    const UnitaryFullState& state, const K_Vectors& full_grid,
+    const Parallel_Orbitals& layout, const UnitCell& cell,
+    const module_rt::RealSpaceHSHistory<TR>& history)
+{
+    const auto phase = validate_fold_source(state, full_grid, layout, cell, history);
+    const auto& points = state.full_points();
+    // Outside the first reciprocal cell, leave phase evaluation to the full path.
+    int eager = history.spin_count() != 1 || layout.get_global_row_size() != layout.get_global_col_size();
+    for (std::size_t k = 0; k < points.size() && !eager; ++k)
+    {
+        const auto& point = points[k];
+        const auto& supplied = full_grid.kvec_d[k];
+        eager = full_grid.isk[k] != 0 || point.x != supplied.x || point.y != supplied.y
+             || point.z != supplied.z || std::abs(point.x) > 1.0 || std::abs(point.y) > 1.0
+             || std::abs(point.z) > 1.0;
+    }
+    if (!eager)
+    {
+        try
+        {
+            const int leading = std::max(layout.get_row_size(), 1);
+            const std::size_t size = std::max<std::size_t>(layout.get_local_size(), 1);
+            eager = !history.bounded_endpoint_fold(phase, leading, size);
+        }
+        catch (const std::exception&)
+        {
+            eager = 1;
+        }
+    }
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm_in_place(&eager, 1, MPI_MAX, layout.comm());
+#endif
+    return eager == 0;
+}
+
+template bool can_defer_unitary_endpoint<double>(
+    const UnitaryFullState&, const K_Vectors&, const Parallel_Orbitals&, const UnitCell&,
+    const module_rt::RealSpaceHSHistory<double>&);
+template bool can_defer_unitary_endpoint<std::complex<double>>(
+    const UnitaryFullState&, const K_Vectors&, const Parallel_Orbitals&, const UnitCell&,
+    const module_rt::RealSpaceHSHistory<std::complex<double>>&);
+
+template <typename TR>
+std::unique_ptr<UnitaryEndpointHamilt> fold_unitary_endpoint(
+    const UnitaryFullState& state, const K_Vectors& full_grid,
+    const Parallel_Orbitals& layout, const UnitCell& cell,
+    const module_rt::RealSpaceHSHistory<TR>& history)
+{
+    ModuleBase::timer::start("RTEndpoint", "fold_unitary_endpoint");
+    struct FinishTimer
+    {
+        ~FinishTimer() { ModuleBase::timer::end("RTEndpoint", "fold_unitary_endpoint"); }
+    } finish_timer;
+    const auto lattice_phase = validate_fold_source(state, full_grid, layout, cell, history);
+    const auto& source = state.identity();
+    const auto& a = source.a_ha;
+    const std::size_t nk = state.full_points().size();
+    const std::size_t count = state.dmk().size();
+    int invalid = 0;
     const std::size_t local_size = layout.get_local_size();
     const std::size_t buffer_size = std::max<std::size_t>(local_size, 1);
     const int leading_dimension = std::max(layout.get_row_size(), 1);

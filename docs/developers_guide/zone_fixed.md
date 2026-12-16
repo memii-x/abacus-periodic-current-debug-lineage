@@ -68,3 +68,20 @@ ABACUS_RT_SKIP_EDM=1 skips unused energy-density construction for ordinary
 hybrid-gauge TD force evaluation. Fixed-frame diagnostic snapshots keep
 their full energy density. The force still uses the physical density and
 the original field clock. Both options default to the original behavior.
+
+## Trial density restoration and endpoint lifetime
+
+With ABACUS_RT_SEW=batch, the fixed-frame restoration streams members of
+a small group of stars in host order. Each rank assembles its part of the
+weighted representative densities before one group reduction. Local
+rotations can then run in parallel. Consumers still see every physical k
+point in order and run outside the worker region.
+
+ABACUS_RT_ENDPOINT=defer keeps the accepted real-space Hamiltonian and
+overlap history. On interior electronic steps of a compatible scalar PBE
+MD interval, the standard total current reads accepted density matrices
+and the arrival phase. It does not need a second copy of every physical
+H(k) and S(k). Retire the old provider on that step and skip the unused
+fold. The full endpoint is formed for the last step before the force,
+for replay, and whenever a consumer such as a diagnostic or the
+commutator current requires the matrices. Both options default to off.
