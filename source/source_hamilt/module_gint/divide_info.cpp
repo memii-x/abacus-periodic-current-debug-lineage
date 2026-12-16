@@ -71,8 +71,8 @@ struct DivideInfo::Exchange
     double message_time = 0.0;
 
     bool boxes = false;
-    FourBoxes fft_boxes{};
-    FourBoxes grid_boxes{};
+    std::vector<GridBox> fft_boxes{};
+    std::vector<GridBox> grid_boxes{};
     std::vector<double> receive;
 
     void redistribute(const double* from, double* to, bool reverse)
@@ -80,9 +80,9 @@ struct DivideInfo::Exchange
         const auto& src = reverse ? grid_boxes : fft_boxes;
         const auto& dst = reverse ? fft_boxes : grid_boxes;
         const int tag = reverse ? density_tag : potential_tag;
-        // At each round the same XOR mask pairs all four ranks. Each
+        // At each round the same XOR mask pairs the active ranks. Each
         // direction can have a different volume, including zero.
-        for (int mask = 0; mask < 4; ++mask)
+        for (int mask = 0; mask < static_cast<int>(src.size()); ++mask)
         {
             const int other = rank ^ mask;
             const int out = src[rank].overlap(dst[other]).volume();
@@ -205,7 +205,7 @@ bool DivideInfo::balance_boxes(const Parallel::ParaWorld& pool, const std::vecto
 {
     const auto& uc = *unitcell_info_;
     auto ex = std::make_shared<Exchange>();
-    if (!GridCuts(uc.get_nbx(), uc.get_nby(), uc.get_nbz(), widths).plan(ex->fft_boxes, ex->grid_boxes))
+    if (!GridCuts(uc.get_nbx(), uc.get_nby(), uc.get_nbz(), widths).plan(pool.size(), ex->fft_boxes, ex->grid_boxes))
     {
         return false;
     }
@@ -231,7 +231,7 @@ bool DivideInfo::balance_boxes(const Parallel::ParaWorld& pool, const std::vecto
     ex->boxes = true;
     ex->comm = pool.comm();
     long long capacity = 0;
-    for (int r = 0; r < 4; ++r)
+    for (int r = 0; r < pool.size(); ++r)
     {
         const auto send = ex->fft_boxes[rank].overlap(ex->grid_boxes[r]).volume();
         const auto recv = ex->grid_boxes[rank].overlap(ex->fft_boxes[r]).volume();

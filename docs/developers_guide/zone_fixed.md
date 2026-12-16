@@ -664,3 +664,9 @@ Only complete feedback permits convergence. The last allowed iteration is always
 The solver may need extra full iterations if the interpolation error of the first increment exceeds the target residual. Compare cost through the accepted full iteration including any such extra work. No increment survives the current geometry or enters the checkpoint.
 
 Do not fit a secant from the last approximate result to the first full result. The difference contains the change of integration rule and can pollute the inferred Jacobian. Record the current full pair without expanding the basis at that transition, then resume normal updates. The optional sequence is experimental. Alternating mesh updates retain their prior behavior.
+
+### Vary the number of integration boxes independently of the FFT slabs
+
+ABACUS_RT_SLAB=split enables two, four or eight MPI ranks on the scalar ordinary CPU path. Retain the FFT partition. For two and eight ranks, remove empty outer z planes and try root cuts along all axes. Within each half, bisect on the axis and plane minimizing the larger child cost, using the sum of squared orbital widths. Skip roots whose average already exceeds the current peak. Keep the original partition unless the estimated peak drops. The four-rank planner and tie order are unchanged.
+
+For equal peak cost prefer the assignment retaining more FFT points on their origin rank. A subset table solves this assignment with at most 256 states for eight ranks. The transfer uses one intersection at a time, visiting peers in XOR order, with the same wire ordering for potential import and density return. The plan verifies support before publication. The pair-only option stays restricted to four ranks. No change to field sampling, convergence, forces or restart format.

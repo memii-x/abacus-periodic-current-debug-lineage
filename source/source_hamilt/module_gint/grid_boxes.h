@@ -46,7 +46,7 @@ struct GridBox
 
 using FourBoxes = std::array<GridBox, 4>;
 
-// Four local integration boxes. The FFT still owns its original z slabs.
+// Local integration boxes. The FFT still owns its original z slabs.
 // A summed volume table makes each trial cut independent of the mesh volume.
 class GridCuts
 {
@@ -112,10 +112,107 @@ class GridCuts
         return retained >= 0;
     }
 
+    // Keep the original four-rank search and tie order unchanged. A
+    // power-of-two pool can exchange intersections with XOR partners.
+    bool plan(int ranks, std::vector<GridBox>& fft, std::vector<GridBox>& grid) const
+    {
+        if (ranks == 4)
+        {
+            FourBoxes src, dst;
+            if (!plan(src, dst)) { return false; }
+            fft.assign(src.begin(), src.end());
+            grid.assign(dst.begin(), dst.end());
+            return true;
+        }
+        const int nz = domain_.hi[2];
+        if ((ranks != 2 && ranks != 8) || nz < ranks) { return false; }
+        fft.assign(ranks, domain_);
+        double peak = 0.0;
+        const auto first = [=](int r) { return r * (nz / ranks) + std::min(r, nz % ranks); };
+        for (int r = 0; r < ranks; ++r)
+        {
+            fft[r].lo[2] = first(r);
+            fft[r].hi[2] = first(r+1);
+            peak = std::max(peak, cost(fft[r]));
+        }
+        if (!peak) { return false; }
+        GridBox active = domain_;
+        while (!cost(slice(active, 2, active.lo[2] + 1, true))) { ++active.lo[2]; }
+        while (!cost(slice(active, 2, active.hi[2] - 1, false))) { --active.hi[2]; }
+        long long retained = -1;
+        std::vector<GridBox> boxes(ranks);
+        for (int d = 2; d >= 0; --d)
+        {
+            for (int k = active.lo[d] + 1; k < active.hi[d]; ++k)
+            {
+                const int half = ranks / 2;
+                const auto left = slice(active, d, k, true);
+                const auto right = slice(active, d, k, false);
+                if (std::max(cost(left), cost(right)) > peak * half) { continue; }
+                const double a = split(left, boxes.data(), half);
+                const double b = split(right, boxes.data() + half, half);
+                const double load = std::max(a,b);
+                if (!a || !b || load > peak || (load == peak && retained < 0)) { continue; }
+                std::vector<GridBox> ordered(ranks);
+                const auto kept = assign(fft, boxes, ordered);
+                if (load == peak && kept <= retained) { continue; }
+                grid.swap(ordered);
+                retained = kept;
+                peak = load;
+            }
+        }
+        return retained >= 0;
+    }
+
   private:
     GridBox domain_;
     std::size_t sy_, sz_;
     std::vector<double> sums_;
+
+    double split(const GridBox& box, GridBox* out, int count) const
+    {
+        if (count == 1)
+        {
+            *out = box;
+            return cost(box);
+        }
+        GridBox left, right;
+        if (!bisect(box, left, right)) { return 0.0; }
+        const double a = split(left, out, count/2);
+        const double b = split(right, out + count/2, count/2);
+        return a && b ? std::max(a,b) : 0.0;
+    }
+
+    // Assign boxes to FFT owners without trying all eight factorial
+    // permutations. Each mask holds the best reuse on the first r ranks.
+    static long long assign(const std::vector<GridBox>& fft, const std::vector<GridBox>& boxes,
+                            std::vector<GridBox>& ordered)
+    {
+        const int ranks = static_cast<int>(fft.size());
+        const int states = 1 << ranks;
+        std::vector<long long> best(states, -1);
+        std::vector<int> choice(states, 0);
+        best[0] = 0;
+        for (int mask = 1; mask < states; ++mask)
+        {
+            int rank = -1;
+            for (int m = mask; m; m &= m-1) { ++rank; }
+            for (int i = 0; i < ranks; ++i)
+            {
+                const int bit = 1 << i;
+                if (!(mask & bit)) { continue; }
+                const auto score = best[mask ^ bit] + fft[rank].overlap(boxes[i]).volume();
+                if (score > best[mask]) { best[mask] = score; choice[mask] = i; }
+            }
+        }
+        int mask = states - 1;
+        for (int r = ranks - 1; r >= 0; --r)
+        {
+            ordered[r] = boxes[choice[mask]];
+            mask ^= 1 << choice[mask];
+        }
+        return best.back();
+    }
 
     std::size_t index(int x, int y, int z) const { return (x * sy_ + y) * sz_ + z; }
     double at(int x, int y, int z) const { return sums_[index(x, y, z)]; }

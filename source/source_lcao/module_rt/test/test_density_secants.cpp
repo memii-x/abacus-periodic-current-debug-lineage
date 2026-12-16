@@ -634,3 +634,58 @@ TEST_F(DensitySecantsTest, ChangeOfGridSkipsOnlyTheCrossingSecant)
     history.observe_blocks(third, fourth, true, delta, false);
     EXPECT_EQ(history.rank(), 2);
 }
+
+TEST(GridCutsTest, SplitUnevenSlabsWithEmptyOwners)
+{
+    using ModuleGint::GridBox;
+    const int nz = 17;
+    std::vector<int> widths(8 * 8 * nz, 0);
+    for (int i = 0; i < static_cast<int>(widths.size()); ++i)
+    {
+        if (i % nz >= 6 && i % nz < 14) { widths[i] = 7; }
+    }
+    const ModuleGint::GridCuts cuts(8, 8, nz, widths);
+    std::vector<GridBox> src, dst;
+    EXPECT_FALSE(cuts.plan(3, src, dst));
+    for (const int ranks : {2,4,8})
+    {
+        ASSERT_TRUE(cuts.plan(ranks, src, dst));
+        ASSERT_EQ(src.size(), ranks);
+        ASSERT_EQ(dst.size(), ranks);
+        std::vector<int> hits(widths.size(), 0);
+        for (int r = 0; r < ranks; ++r)
+        {
+            EXPECT_EQ(src[r].lo[2], r * (nz/ranks) + std::min(r, nz%ranks));
+            const auto& box = dst[r];
+            EXPECT_EQ(box.volume(), 512/ranks);
+            int count = 0;
+            for (int mask = 0; mask < ranks; ++mask)
+            {
+                const auto& slab = src[r ^ mask];
+                std::vector<int> wire(slab.overlap(box).volume());
+                slab.rows(box, [&](int off, int pos, int n) {
+                    for (int j = 0; j < n; ++j)
+                    {
+                        const int z = (off+j) % slab.length(2) + slab.lo[2];
+                        wire.at(pos+j) = (off+j) / slab.length(2) * nz + z;
+                    }
+                });
+                box.rows(slab, [&](int off, int pos, int n) {
+                    for (int j = 0; j < n; ++j)
+                    {
+                        const int xy = (off+j) / box.length(2);
+                        const int x = box.lo[0] + xy / box.length(1);
+                        const int y = box.lo[1] + xy % box.length(1);
+                        const int z = box.lo[2] + (off+j) % box.length(2);
+                        const int global = (x * 8 + y) * nz + z;
+                        EXPECT_EQ(wire.at(pos+j), global);
+                        ++hits.at(global);
+                        ++count;
+                    }
+                });
+            }
+            EXPECT_EQ(count, box.volume());
+        }
+        for (std::size_t i = 0; i < hits.size(); ++i) { ASSERT_EQ(hits[i], widths[i] ? 1 : 0); }
+    }
+}

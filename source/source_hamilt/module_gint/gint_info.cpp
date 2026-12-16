@@ -83,14 +83,15 @@ const DivideInfo* GintInfo::paired_grid() const
 
 void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int step)
 {
-    if (pool.size() != 4) { return; }
+    const int ranks = pool.size();
+    if (ranks != 2 && ranks != 4 && ranks != 8) { return; }
     const auto original = localcell_info_;
     const int rank = pool.rank();
     const int nz = unitcell_info_->get_nbz();
     const int bz = biggrid_info_->get_nmz();
     const int count = unitcell_info_->get_bgrids_num();
-    const int expected = rank * (nz / 4) + std::min(rank, nz % 4);
-    const int length = nz / 4 + (rank < nz % 4);
+    const int expected = rank * (nz / ranks) + std::min(rank, nz % ranks);
+    const int length = nz / ranks + (rank < nz % ranks);
     const char* mode = std::getenv("ABACUS_RT_SLAB");
     const bool eligible = mode && !panels_ && !paired_grid()
         && !use_gpu_ && !gamma_only_ && nspin_ == 1 && exec_precision_ == GintPrecision::fp64
@@ -98,8 +99,9 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
         && original->get_nbx() == unitcell_info_->get_nbx() && original->get_nby() == unitcell_info_->get_nby()
         && original->get_startidx_bz() == expected && original->get_nbz() == length
         && nz * bz == unitcell_info_->get_nmz() && count > 0 && count < std::numeric_limits<int>::max();
-    int enabled[2] = {eligible && std::strcmp(mode, "pair") == 0,
-                      eligible && std::strcmp(mode, "boxes") == 0};
+    int enabled[2] = {eligible && ranks == 4 && std::strcmp(mode, "pair") == 0,
+                      eligible && (std::strcmp(mode, "split") == 0
+                                   || (ranks == 4 && std::strcmp(mode, "boxes") == 0))};
     Parallel_Reduce::reduce_comm_in_place(enabled, 2, MPI_MIN, pool.comm());
     if (!enabled[0] && !enabled[1]) { return; }
     const bool boxes = enabled[1];
