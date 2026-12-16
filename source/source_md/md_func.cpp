@@ -1,3 +1,4 @@
+#include "source_estate/module_charge/charge_write_scope.h"
 #include "md_func.h"
 #include "source_estate/module_charge/xc_grid_share.h"
 #include "source_cell/domain_decomposition.h"
@@ -382,9 +383,11 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
                 std::copy(velocity.begin(), velocity.end(), ucell.atoms[it].vel.begin());
             }
         }
+        module_charge::ChargeWriteScope charge_output;
         module_charge::XCGridScope xc_scope;
         p_esolver->runner(ucell, istep); potential = 0.5 * p_esolver->cal_energy();
         ModuleBase::matrix full_force(ucell.nat, 3); p_esolver->cal_force(ucell, full_force); full_force *= 0.5;
+        if (!charge_output.finish()) { throw std::runtime_error("Error writing RT charge density backup"); }
         if (cal_stress) { p_esolver->cal_stress(ucell, virial); virial *= 0.5; }
         std::vector<int> offsets(ucell.ntype + 1, 0); for (int it=0; it<ucell.ntype; ++it) offsets[it+1]=offsets[it]+ucell.atoms[it].na;
         for (LocalAtom& atom : mdcell.owned_atoms()) { const int iat=offsets[atom.type]+atom.type_index; atom.force.set(full_force(iat,0),full_force(iat,1),full_force(iat,2)); }

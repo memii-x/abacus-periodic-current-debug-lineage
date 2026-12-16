@@ -1,3 +1,4 @@
+#include "source_estate/module_charge/charge_write_scope.h"
 #include "source_pw/module_pwdft/force_phases.h"
 #include "source_hamilt/module_gint/grid_boxes.h"
 #include "source_hamilt/module_gint/panel_support.h"
@@ -873,3 +874,31 @@ TEST_F(DensitySecantsTest, RecoverFieldFromSuccessiveProjections)
     }
 }
 #endif
+
+TEST(ChargeWriteTest, OnlyOneInteriorWriteAndJoinWithinForce)
+{
+    using Scope = module_charge::ChargeWriteScope;
+    int joined = 0;
+    {
+        Scope::Permit no_force_owner(true);
+        EXPECT_FALSE(Scope::available());
+    }
+    Scope force;
+    EXPECT_FALSE(Scope::available());
+    {
+        Scope::Permit permit(true);
+        ASSERT_EQ(Scope::available(), &force);
+        {
+            Scope::Permit endpoint(false);
+            EXPECT_FALSE(Scope::available());
+        }
+        ASSERT_EQ(Scope::available(), &force);
+        Scope::available()->accept([&joined]() { ++joined; return false; });
+        EXPECT_FALSE(Scope::available());
+    }
+    EXPECT_EQ(0, joined);
+    EXPECT_FALSE(force.finish());
+    EXPECT_EQ(1, joined);
+    EXPECT_TRUE(force.finish());
+    EXPECT_EQ(1, joined);
+}

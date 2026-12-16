@@ -6,6 +6,9 @@
 #include "source_base/vector3.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "chg_rhog_io.h"
+#include "charge_write_scope.h"
+#include <future>
+#include <memory>
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -64,11 +67,79 @@ bool same_miller_record(std::ifstream& in, std::streamoff offset, const std::vec
     return in.read(reinterpret_cast<char*>(&end), sizeof(end)) && end == count;
 }
 
+bool update_miller(std::ofstream& out, std::ifstream& previous, const std::vector<int>& gathered)
+{
+    const bool reused = same_miller_record(previous, out.tellp(), gathered);
+    if (previous.is_open()) { previous.close(); }
+    if (reused) { out.seekp((gathered.size()+2)*sizeof(int), std::ios::cur); }
+    else { write_record(out, gathered); }
+    return reused;
+}
+
+// Only the root touches streams. Moving both streams and the gathered
+// arrays keeps the operation independent of the lifetime of Charge.
+struct ScalarRecords
+{
+    std::ofstream out;
+    std::ifstream previous;
+    std::vector<int> miller;
+    std::vector<std::complex<double>> rho;
+    bool reused = false;
+    double seconds = 0.0;
+
+    bool write()
+    {
+        const auto begin = std::chrono::steady_clock::now();
+        reused = update_miller(out, previous, miller);
+        write_record(out, rho);
+        out.close();
+        seconds = std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+        return !out.fail();
+    }
+};
+
+void schedule_records(const Parallel::ParaWorld& world, const std::shared_ptr<ScalarRecords>& data,
+                      module_charge::ChargeWriteScope& scope, int count, double open, double gather, bool trace)
+{
+    // The worker does no MPI. Its shared state is owned by the force
+    // scope, and the last future also waits during stack unwinding.
+    auto pending = std::make_shared<std::future<bool>>();
+    if (world.rank() == 0)
+    {
+        try
+        {
+            *pending = std::async(std::launch::async, [data]() { return data->write(); });
+        }
+        catch (const std::system_error&)
+        {
+            *pending = std::async(std::launch::deferred, [data]() { return data->write(); });
+        }
+    }
+    scope.accept([world, data, pending, count, open, gather, trace]()
+    {
+        const auto begin = std::chrono::steady_clock::now();
+        bool success = true;
+        if (world.rank() == 0)
+        {
+            try { success = pending->get(); }
+            catch (const std::exception&) { success = false; }
+        }
+        Parallel::bcast_bool(success, world);
+        if (trace)
+        {
+            const double wait = std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count();
+            std::fprintf(stderr, "RT_RHOG rank=%d writer=4 count=%d open=%.9g records=%.9g reused=%d ok=%d io=%.9g wait=%.9g\n",
+                         world.rank(), count, open, gather, int(data->reused), int(success), data->seconds, wait);
+        }
+        return success;
+    });
+}
+
 bool write_gathered_records(std::ofstream& out, std::ifstream& previous, bool& reused,
                             const ModulePW::PW_Basis& basis,
                             int nspin,
                             std::complex<double>** rhog,
-                            const Parallel::ParaWorld& world)
+                            const Parallel::ParaWorld& world, ScalarRecords* pending)
 {
     const bool root = world.rank() == 0;
     const int ranks = world.size();
@@ -103,10 +174,8 @@ bool write_gathered_records(std::ofstream& out, std::ifstream& previous, bool& r
         Parallel::gatherv_root(miller.data(), triples, gathered.data(), counts.data(), offsets.data(), world);
         if (root)
         {
-            reused = same_miller_record(previous, out.tellp(), gathered);
-            if (previous.is_open()) { previous.close(); }
-            if (reused) { out.seekp((gathered.size()+2)*sizeof(int), std::ios::cur); }
-            else { write_record(out, gathered); }
+            if (pending) { pending->miller.swap(gathered); }
+            else { reused = update_miller(out, previous, gathered); }
         }
     }
     for (int r = 0; r < ranks; ++r)
@@ -118,7 +187,20 @@ bool write_gathered_records(std::ofstream& out, std::ifstream& previous, bool& r
     for (int spin = 0; spin < nspin; ++spin)
     {
         Parallel::gatherv_root(rhog[spin], local, component.data(), counts.data(), offsets.data(), world);
-        if (root) { write_record(out, component); }
+        if (root)
+        {
+            if (pending) { pending->rho.swap(component); }
+            else { write_record(out, component); }
+        }
+    }
+    if (pending)
+    {
+        if (root)
+        {
+            pending->out = std::move(out);
+            pending->previous = std::move(previous);
+        }
+        return true;
     }
     // Even if a buffered write failed, all ranks must finish the same gathers.
     bool success = true;
@@ -131,7 +213,7 @@ bool write_gathered_records(std::ofstream& out, std::ifstream& previous, bool& r
     return success;
 }
 
-enum Writer { header_error, sequential, single, refresh };
+enum Writer { header_error, sequential, single, refresh, overlap };
 
 int open_rhog(std::ofstream& ofs, std::ifstream& previous, const std::string& fchg, bool gamma_only, int count,
               int nspin, const ModuleBase::Matrix3& gt, const Parallel::ParaWorld& world)
@@ -145,9 +227,10 @@ int open_rhog(std::ofstream& ofs, std::ifstream& previous, const std::string& fc
         {
             writer = single;
         }
-        if (mode && std::strcmp(mode, "refresh") == 0)
+        if (mode && (!std::strcmp(mode, "refresh") || !std::strcmp(mode, "overlap")))
         {
-            writer = refresh;
+            writer = nspin == 1 && !std::strcmp(mode, "overlap") && module_charge::ChargeWriteScope::available()
+                         ? overlap : refresh;
             previous.open(fchg, std::ios::binary | std::ios::ate);
             const std::streamoff size = (9LL + 3LL*count + 2LL*nspin)*sizeof(int)
                 + 9*sizeof(double) + 1LL*nspin*count*sizeof(std::complex<double>);
@@ -485,11 +568,26 @@ bool module_charge::write_rhog(const std::string& fchg,
         warn(os_warning, pw_world, "module_charge::write_rhog", "File I/O failure: cannot open file " + fchg);
         return false;
     }
-    if (writer == single || writer == refresh)
+    if (writer == single || writer == refresh || writer == overlap)
     {
         const auto opened = std::chrono::steady_clock::now();
         bool reused = false;
-        const bool success = write_gathered_records(ofs, previous, reused, *pw_rho, nspin, rhog, pw_world);
+        auto* scope = module_charge::ChargeWriteScope::available();
+        std::shared_ptr<ScalarRecords> data;
+        if (writer == overlap)
+        {
+            int missing = !scope;
+            Parallel::reduce_all(missing, pw_world);
+            if (!missing) { data = std::make_shared<ScalarRecords>(); }
+        }
+        const bool success = write_gathered_records(ofs, previous, reused, *pw_rho, nspin, rhog, pw_world, data.get());
+        if (data && success)
+        {
+            schedule_records(pw_world, data, *scope, pw_rho->npwtot,
+                             std::chrono::duration<double>(opened-begin).count(),
+                             std::chrono::duration<double>(std::chrono::steady_clock::now()-opened).count(), detail);
+            return true;
+        }
         if (detail)
         {
             const auto done = std::chrono::steady_clock::now();

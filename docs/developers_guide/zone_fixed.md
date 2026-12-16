@@ -737,3 +737,21 @@ Take the nearest image in normalized grid frequency, dividing among
 ties. The real even Fourier multiplier includes the factor of four
 for the sampling fraction. Apply it before sampling for potentials
 and after zero insertion for charge. Preserve complete-grid acceptance.
+
+### Overlap the interior scalar charge backup with observables and force
+
+ABACUS_RT_RHOG=overlap retains the refresh format, including Miller
+verification. Enable overlap only inside a backing-cell force call,
+on a contracting mobile scalar step with a complete converging trial,
+no intermediate SCF writes and no native TD endpoint at this step.
+The root gathers the original integer and complex slices before
+returning to the solver. The worker takes ownership of both streams
+and both buffers, checks the previous index record and writes the
+new density. It never uses MPI or reads the solver's storage.
+
+The main thread joins after cal_force and broadcasts completion
+before the ionic update. A deferred write failure is reported to all
+participants. Destruction of the outstanding future also waits during
+unwinding, with no collective in a destructor. Without an eligible
+scope or on checkpoint steps, use synchronous refresh. Trace records
+for writer 4 report gather time, root I/O and the join separately.

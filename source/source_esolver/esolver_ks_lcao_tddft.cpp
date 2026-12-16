@@ -38,6 +38,7 @@
 #include "source_io/module_unk/berryphase.h"
 //------LCAO HSolver ElecState-------
 #include "source_estate/elecstate_tools.h"
+#include "source_estate/module_charge/charge_write_scope.h"
 #include "source_estate/module_charge/chg_atomic.h"
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_estate/module_charge/chg_symm.h"
@@ -1254,8 +1255,15 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 
         const auto u_before= predictor ? occupation():std::vector<double>{};
         // 5) Finish SCF iterations
-        this->finish_rt_trial(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory,
-                              defer_endpoint, direct);
+        {
+            // Never defer an endpoint, a replay, or periodic SCF output.
+            const bool interior = contracting && !proposal && this->drho < this->scf_thr
+                && input.out_freq_td > 0 && totstep % input.out_freq_td != 0
+                && input.out_freq_elec >= this->maxniter;
+            module_charge::ChargeWriteScope::Permit permit(interior);
+            this->finish_rt_trial(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory,
+                                  defer_endpoint, direct);
+        }
         route.mark(10);
 
         if(predictor && conv_esolver)
