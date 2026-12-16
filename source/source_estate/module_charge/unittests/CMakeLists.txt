@@ -35,7 +35,7 @@ AddTest(
 AddTest(
   TARGET MODULE_CHARGE_tools
   LIBS parameter planewave_serial base device cell_info
-  SOURCES test_chg_tools.cpp ../chg_tools.cpp
+  SOURCES test_chg_tools.cpp test_radial_table.cpp ../chg_tools.cpp
 )
 
 AddTest(

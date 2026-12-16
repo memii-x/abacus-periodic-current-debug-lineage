@@ -1,5 +1,6 @@
 #include "chg_atomic.h"
 #include "chg_atomic_detail.h"
+#include "radial_table.h"
 
 #include "source_base/global_variable.h"
 #include "source_base/timer.h"
@@ -31,6 +32,7 @@ void atomic_rho(const int spin_number_need,
 
     ModuleBase::ComplexMatrix rho_g3d(spin_number_need, rhopw->npw);
 
+    const bool reuse = test_charge == 0 && radial::requested(*rhopw);
     for (int it = 0; it < ucell.ntype; it++)
     {
         // check the start magnetization
@@ -45,9 +47,14 @@ void atomic_rho(const int spin_number_need,
             const int mesh = atom->ncpp.msh;
             const std::vector<double> rhoatm
                 = detail::compute_rhoatm(*atom, mesh, ofs_warning);
-            const std::vector<double> rho_lgl
-                = detail::compute_rho_lgl(*atom, rhopw, ucell, rhoatm,
-                                          test_charge, omega, ofs_warning);
+            // Keep compute_rhoatm above: it normalizes the valence profile.
+            const radial::Input key{it, mesh, atom->ncpp.r.data(), atom->ncpp.rab.data(), rhoatm.data(),
+                                    true, rhopw->ngg, rhopw->gg_uniq, ucell.tpiba, omega};
+            std::vector<double> rho_lgl;
+            radial::evaluate<radial::Path::Atomic>(reuse, key, rho_lgl, [&]() {
+                rho_lgl = detail::compute_rho_lgl(*atom, rhopw, ucell, rhoatm,
+                                                  test_charge, omega, ofs_warning);
+            });
 
             detail::RhoG3dCtx ctx{rho_g3d, strucFac, rho_lgl, rhopw, it};
 

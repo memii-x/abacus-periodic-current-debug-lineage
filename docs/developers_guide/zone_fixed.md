@@ -345,3 +345,15 @@ No field, occupation or coordinate is kept fixed between steps.
   Short groups, partial row windows and unavailable kernel shapes continue
   through the existing scalar products. The potential integration order
   and force kernels are independent of this choice.
+
+### Per-species radial integrals on a fixed reciprocal grid
+
+`ABACUS_RT_RADIAL=species` keeps a separate CPU double-precision table
+for each of the valence density, numeric core density, nonlinear core
+force and charge correction force. Each table compares the ordered
+reciprocal shells, lattice scale, volume, radial mesh, integration
+weights, density values and numeric convention. Any changed input
+recomputes that entry. The original zero mode, normalization and
+integration order stay local to each path. Atomic phases, coordinates,
+structure factors and real-space densities remain live. Set
+`ABACUS_RT_RADIAL_TRACE=1` to measure hits per process on stderr.

@@ -1,4 +1,5 @@
 #include "force_pw.h"
+#include "source_estate/module_charge/radial_table.h"
 #include <cstdlib>
 #include <cstring>
 #include "stress_func.h"
@@ -168,6 +169,7 @@ void Forces<FPTYPE, Device>::cal_force_cc(ModuleBase::matrix& forcecc,
 
     double* tau_it_d = tau_d;  // the start address of each atom type's tau
     double* force_it_d = force_d;
+    const bool reuse = this->device == base_device::CpuDevice && module_charge::radial::requested(*rho_basis);
 #ifdef _OPENMP
     const char* mode = std::getenv("ABACUS_RT_CC");
     const bool split_atoms = mode && std::strcmp(mode, "atoms") == 0;
@@ -183,15 +185,16 @@ void Forces<FPTYPE, Device>::cal_force_cc(ModuleBase::matrix& forcecc,
             //                                 ucell_in.atoms[it].ncpp.rab,
             //                                 ucell_in.atoms[it].ncpp.rho_atc,
             //                                 rhocg);
-            this->deriv_drhoc(numeric,
-                              ucell_in.atoms[it].ncpp.msh,
-                              ucell_in.atoms[it].ncpp.r.data(),
-                              ucell_in.atoms[it].ncpp.rab.data(),
-                              ucell_in.atoms[it].ncpp.rho_atc.data(),
-                              rhocg,
-                              rho_basis,
-                              1,
-                              ucell_in);
+            const auto& pp = ucell_in.atoms[it].ncpp;
+            // Preserve the original pointer-to-bool argument of deriv_drhoc.
+            const bool numeric_input = numeric != nullptr;
+            const module_charge::radial::Input key{it, pp.msh, pp.r.data(), pp.rab.data(), pp.rho_atc.data(),
+                                                    numeric_input, rho_basis->ngg, rho_basis->gg_uniq,
+                                                    ucell_in.tpiba2, ucell_in.omega};
+            module_charge::radial::evaluate<module_charge::radial::Path::ForceCC>(reuse, key, rhocg, [&]() {
+                this->deriv_drhoc(numeric_input, pp.msh, pp.r.data(), pp.rab.data(), pp.rho_atc.data(),
+                                  rhocg, rho_basis, 1, ucell_in);
+            });
                          
             for (int ig = 0; ig < rho_basis->npw; ig++)
             {

@@ -1,4 +1,5 @@
 #include "chg_tools.h"
+#include "radial_table.h"
 
 #include <algorithm>
 #include <functional>
@@ -232,6 +233,7 @@ void set_rho_core(const UnitCell& ucell,
         return;
     }
 
+    const bool reuse = radial::requested(rhopw);
     std::vector<double> rhocg(rhopw.ngg, 0.0);
 
     // three dimension.
@@ -257,7 +259,12 @@ void set_rho_core(const UnitCell& ucell,
                 rhopw.gg_uniq,
                 rhopw.ngg
             };
-            non_linear_core_correction(nlc_ctx, rhocg.data());
+            const radial::Input key{it, nlc_ctx.mesh, nlc_ctx.r, nlc_ctx.rab, nlc_ctx.rhoc,
+                                    nlc_ctx.numeric, nlc_ctx.ngg, nlc_ctx.gg_uniq, nlc_ctx.tpiba2, nlc_ctx.omega};
+            const bool numeric_core = reuse && nlc_ctx.numeric;
+            radial::evaluate<radial::Path::Core>(numeric_core, key, rhocg, [&]() {
+                non_linear_core_correction(nlc_ctx, rhocg.data());
+            });
 //----------------------------------------------------------
 // EXPLAIN : multiply by the structure factor and sum
 //----------------------------------------------------------
