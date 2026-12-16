@@ -110,6 +110,7 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
 {
     ModuleBase::TITLE("Force_Stress_LCAO", "getForceStress");
     ModuleBase::timer::start("Force_Stress_LCAO", "getForceStress");
+    const auto force_start = std::chrono::steady_clock::now();
 
     if (!isforce && !isstress)
     {
@@ -226,6 +227,13 @@ void Force_Stress_LCAO<T>::getForceStress(UnitCell& ucell,
         LCAO_domain::assemble_print_stress(ucell, istests, vdw_result, exx_info, symm, deepks.dpks_out_type, sparts, scs);
     } // end of stress calculation
 
+    if (std::getenv("ABACUS_RT_DIPOLE_PAIRS"))
+    {
+        std::ostringstream line;
+        line << "RT_FORCE_WINDOW total_s="
+             << std::chrono::duration<double>(std::chrono::steady_clock::now() - force_start).count() << '\n';
+        std::cout << line.str();
+    }
     ModuleBase::timer::end("Force_Stress_LCAO", "getForceStress");
     return;
 }
@@ -313,7 +321,15 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
         {
             hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<T, double>> tmp_hybrid(
                 nullptr, &kv, nullptr, nullptr, orb, &ucell, orb.cutoffs(), &gd, nullptr);
+            const auto start = std::chrono::steady_clock::now();
             tmp_hybrid.cal_force_stress(isforce, dmR, parts.fpothybrid);
+            if (std::getenv("ABACUS_RT_DIPOLE_PAIRS"))
+            {
+                std::ostringstream line;
+                line << "RT_FORCE_DIPOLE elapsed_s="
+                     << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() << '\n';
+                std::cout << line.str();
+            }
 
             const bool occupied = isforce && cfg.rt_tddft && cfg.device == "cpu" && !cfg.overlap_observer
                 && try_occupied_overlap(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, *psi, pelec->wg);

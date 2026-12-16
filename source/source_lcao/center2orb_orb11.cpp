@@ -26,6 +26,12 @@ struct AngularValues
     double displacement[3] = {};
     std::vector<double> y;
     std::vector<double> dy;
+    std::vector<double> powers;
+
+    double power(double distance, int order) const
+    {
+        return powers.empty() ? std::pow(distance, order) : powers[order];
+    }
 
     bool matches(const double* xyz) const
     {
@@ -46,6 +52,15 @@ struct AngularValues
         {
             y.clear();
             ModuleBase::Ylm::rl_sph_harm(degree, xyz[0], xyz[1], xyz[2], y);
+        }
+        // The normalized solid harmonic depends on the same displacement.
+        // Do not carry radial interpolants or table identities between calls.
+        static const char* const pairs = std::getenv("ABACUS_RT_DIPOLE_PAIRS");
+        if (pairs && std::strcmp(pairs, "1") == 0)
+        {
+            const double r = ModuleBase::Vector3<double>(xyz[0], xyz[1], xyz[2]).norm();
+            powers.resize(degree + 1);
+            for (int k = 0; k <= degree; ++k) { powers[k] = std::pow(r, k); }
         }
         std::memcpy(displacement, xyz, sizeof(displacement));
         ready = true;
@@ -198,7 +213,8 @@ double Center2_Orb::Orb11::cal_overlap(const ModuleBase::Vector3<double>& RA,
     const int LB = this->nB.getL();
 
     AngularValues temporary;
-    const auto& rly = angular_values(LA + LB, delta_R, false, temporary).y;
+    const auto& angular = angular_values(LA + LB, delta_R, false, temporary);
+    const auto& rly = angular.y;
 
     double overlap = 0.0;
     const int idx1 = this->MGT.get_lm_index(LA, mA);
@@ -224,9 +240,9 @@ double Center2_Orb::Orb11::cal_overlap(const ModuleBase::Vector3<double>& RA,
             {
                 continue;
             }
-            const double ylm_real = (distance > tiny2) ? ylm_solid / pow(distance, LAB) : ylm_solid;
+            const double ylm_real = (distance > tiny2) ? ylm_solid / angular.power(distance, LAB) : ylm_solid;
 
-            const double i_exp = std::pow(-1.0, (LA - LB - LAB) / 2);
+            const double i_exp = ((LA - LB - LAB) / 2) % 2 == 0 ? 1.0 : -1.0;
 
             const double Interp_Tlm
                 = (distance > tiny2)
@@ -304,14 +320,14 @@ ModuleBase::Vector3<double> Center2_Orb::Orb11::cal_grad_overlap_impl(
             }
 
             const double ylm_solid = rly[idx3];
-            const double ylm_real = (distance > tiny2) ? ylm_solid / pow(distance, LAB) : ylm_solid;
+            const double ylm_real = (distance > tiny2) ? ylm_solid / angular.power(distance, LAB) : ylm_solid;
 
             const double* g = angular.dy.data() + 3 * idx3;
             const ModuleBase::Vector3<double> gylm_solid(g[0], g[1], g[2]);
             const ModuleBase::Vector3<double> gylm_real
-                = (distance > tiny2) ? gylm_solid / pow(distance, LAB) : gylm_solid;
+                = (distance > tiny2) ? gylm_solid / angular.power(distance, LAB) : gylm_solid;
 
-            const double i_exp = std::pow(-1.0, (LA - LB - LAB) / 2);
+            const double i_exp = ((LA - LB - LAB) / 2) % 2 == 0 ? 1.0 : -1.0;
 
             const double Interp_Tlm
                 = (distance > tiny2)

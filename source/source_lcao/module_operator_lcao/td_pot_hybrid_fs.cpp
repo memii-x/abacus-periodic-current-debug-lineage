@@ -1,4 +1,7 @@
 #include "td_pot_hybrid.h"
+#include "source_lcao/module_rt/position_pairs.h"
+#include <cstdlib>
+#include <cstring>
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/libm/libm.h"
@@ -17,16 +20,12 @@ void TD_pot_hybrid<OperatorLCAO<TK, TR>>::cal_force_stress(const bool cal_force,
     }
     Et = elecstate::H_TDDFT_pw::efield_ha * 2.0; // Hamiltonian and forces use Rydberg units.
     const Parallel_Orbitals* paraV = dmR->get_paraV();
-    #pragma omp parallel
-    {
-    ModuleBase::matrix force_local(force.nr, force.nc);
-    #pragma omp for schedule(dynamic)
-    for (int iat1 = 0; iat1 < ucell->nat; iat1++)
-    {
+    const char* option = std::getenv("ABACUS_RT_DIPOLE_PAIRS");
+    const bool split = ucell->get_npol() == 1 && option && std::strcmp(option, "1") == 0;
+    const auto prepare = [&](int iat1, AdjacentAtomInfo& adjs) {
         auto tau1 = ucell->get_tau(iat1);
         int T1, I1;
         ucell->iat2iait(iat1, &I1, &T1);
-        AdjacentAtomInfo adjs;
         this->gridD->Find_atom(*ucell, tau1, T1, I1, &adjs);
         std::vector<bool> is_adj(adjs.adj_num + 1, false);
         for (int ad1 = 0; ad1 < adjs.adj_num + 1; ++ad1)
@@ -50,43 +49,70 @@ void TD_pot_hybrid<OperatorLCAO<TK, TR>>::cal_force_stress(const bool cal_force,
             }
         }
         filter_adjs(is_adj, adjs);
-
-        for (int ad = 0; ad < adjs.adj_num + 1; ++ad)
+    };
+    const auto accumulate = [&](int i, int j, const ModuleBase::Vector3<int>& image, ModuleBase::matrix& local) {
+        const auto* block = dmR->find_matrix(i, j, image);
+        if (!block)
         {
-            const int T2 = adjs.ntype[ad];
-            const int I2 = adjs.natom[ad];
-            const int iat2 = ucell->itia2iat(T2, I2);
-            double* force_tmp1 = (cal_force) ? &force_local(iat2, 0) : nullptr;
-            // force_tmp1[0]=0;
-            // force_tmp1[1]=0;
-            // force_tmp1[2]=0;
-            double* force_tmp2 = (cal_force) ? &force_local(iat1, 0) : nullptr;
-            const ModuleBase::Vector3<int>& R_index2 = adjs.box[ad];
-            ModuleBase::Vector3<double> dtau = this->ucell->cal_dtau(iat1, iat2, R_index2);
-            ModuleBase::Vector3<double> dR = this->ucell->cal_dtau(iat1, iat1, R_index2);
-
-            const BaseMatrix<TR>* tmp = dmR->find_matrix(iat1, iat2, R_index2);
-            if (tmp != nullptr)
-            {
-                this->cal_force_IJR(iat1, iat2, paraV, dtau, dR, tmp->get_pointer(), force_tmp1, force_tmp2);
-            }
-            else
-            {
-                ModuleBase::WARNING_QUIT("TD_pot_hybrid::calculate_HR", "R_index not found in HR");
-            }
-            // std::cout<<"iat1: "<<iat1<< " ad: " <<ad<<std::endl;
-            // std::cout<<"T1: "<<T1<< " I1: " << I1 <<" T2: "<<T2<<" I2: "<<I2<<" R_ind_Z: "<<R_index2.z<<std::endl;
-            // std::cout<<"force_z: "<<force_tmp1[2]<<std::endl;
-            // std::cout<<"dtau: "<<dtau[0]<<" "<<dtau[1]<<" "<<dtau[2]<<std::endl;
+            ModuleBase::WARNING_QUIT("TD_pot_hybrid::cal_force_stress", "R_index not found in DMR");
+            return;
         }
-    }
-    #pragma omp critical
+        const auto dtau = ucell->cal_dtau(i, j, image);
+        const auto dR = ucell->cal_dtau(i, i, image);
+        this->cal_force_IJR(i, j, paraV, dtau, dR, block->get_pointer(), &local(j, 0), &local(i, 0));
+    };
+
+    // Keep the same image order within one directed pair. The two endpoint
+    // gradients use different origins, including for periodic self images.
+    std::vector<AdjacentAtomInfo> neighbours(split ? ucell->nat : 0);
+    module_rt::PositionPairs pairs;
+    if (split)
     {
-        if(cal_force)
+        for (int i = 0; i < ucell->nat; ++i)
         {
-            force += force_local;
+            auto& list = neighbours[i];
+            prepare(i, list);
+            for (int k = 0; k <= list.adj_num; ++k)
+            {
+                const int j = ucell->itia2iat(list.ntype[k], list.natom[k]);
+                pairs.add(i, j, k, paraV->get_nrow_atom(i), paraV->get_ncol_atom(j));
+            }
         }
     }
+    const auto groups = pairs.take();
+#pragma omp parallel
+    {
+        ModuleBase::matrix local(force.nr, force.nc);
+        if (split)
+        {
+#pragma omp for schedule(dynamic, 1)
+            for (int n = 0; n < static_cast<int>(groups.size()); ++n)
+            {
+                const auto& g = groups[n];
+                for (int k : g.images)
+                {
+                    accumulate(g.row, g.column, neighbours[g.row].box[k], local);
+                }
+            }
+        }
+        else
+        {
+#pragma omp for schedule(dynamic)
+            for (int i = 0; i < ucell->nat; ++i)
+            {
+                AdjacentAtomInfo list;
+                prepare(i, list);
+                for (int k = 0; k <= list.adj_num; ++k)
+                {
+                    const int j = ucell->itia2iat(list.ntype[k], list.natom[k]);
+                    accumulate(i, j, list.box[k], local);
+                }
+            }
+        }
+#pragma omp critical
+        {
+            force += local;
+        }
     }
 
     if (cal_force)

@@ -802,3 +802,15 @@ stage that rank's contiguous sticks in its original FFT array.
 Keep the first direct/reference comparison for both directions.
 RT_STICK_PAGES shows the mapping resident on rank zero, when provided
 by Linux. It does not count physical pages absent from that mapping.
+
+### Dipole gradients by directed atom pair
+
+For scalar orbitals, `ABACUS_RT_DIPOLE_PAIRS=1` divides the hybrid
+force by directed atom pair and orders the jobs by local orbital count
+times image count. Both endpoint gradients are evaluated at the original
+origins, using the original translations. Thread-local force sums are
+combined before the ordinary process reduction. With the angular cache,
+the same displacement also supplies powers used by the normalized solid
+harmonics. Moving an atom replaces those values on a cache miss. Radial
+table values remain specific to each orbital pair. RT_FORCE_DIPOLE is
+inside RT_FORCE_WINDOW and must not be added to it.
