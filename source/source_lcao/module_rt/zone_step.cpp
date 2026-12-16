@@ -88,6 +88,9 @@ struct ZoneStep::State
     double dc = 0;
     double de = 0;
     Clock::time_point start;
+    double gather_s = 0.0;
+    double solve_s = 0.0;
+    double distribute_s = 0.0;
 
     explicit State(const Parallel_Orbitals& ao) : layout(ao) {}
 
@@ -226,7 +229,13 @@ struct ZoneStep::State
         {
             return;
         }
+        const auto before_exchange = Clock::now();
         d->distribute(trial.pauli, local_density);
+        if (real_h)
+        {
+            solve_s = std::chrono::duration<double>(before_exchange - start).count() - gather_s;
+            distribute_s = std::chrono::duration<double>(Clock::now() - before_exchange).count();
+        }
 
         if(ac::shared().fast)grid_transfer::cache().bind(trial.pauli,d->graph(),{});
     }
@@ -364,6 +373,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
         t.start = Clock::now();
         t.iteration = iteration;
         t.real_h->gather(*h.at(t.spin), t.hr);
+        t.gather_s = std::chrono::duration<double>(Clock::now() - t.start).count();
         sweep(t, wave, energies);
     }
 }
@@ -631,7 +641,9 @@ void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& lo
     }
     if (t.real_h)
     {
-        row << " spin=" << t.spin << " offset=" << t.offset;
+        row << " spin=" << t.spin << " offset=" << t.offset
+            << " gather_s=" << t.gather_s << " solve_s=" << t.solve_s
+            << " distribute_s=" << t.distribute_s << " four=" << int(t.trial.plane_points == 4);
     }
     if (reuse_ != Reuse::None)
     {

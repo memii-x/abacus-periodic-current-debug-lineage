@@ -93,6 +93,32 @@ struct ZonePlane::Data
     std::vector<Values> workers;
 #ifdef __FFTW3
     std::vector<fftw_plan> plans;
+    bool four = false;
+
+    // The four local residues are ordered (00,10,01,11). A length-two
+    // transform has only real signs, for both directions. The per-image
+    // factors outside this routine still carry the complete plane origin
+    // and the respective stage or endpoint field.
+    void transform(int worker, int count)
+    {
+        if (!four)
+        {
+            fftw_execute(plans[worker]);
+            return;
+        }
+        auto* w = workers[worker].data();
+        for (int i = 0; i < count; ++i)
+        {
+            const auto plus0 = w[i] + w[i + width];
+            const auto minus0 = w[i] - w[i + width];
+            const auto plus1 = w[i + 2 * width] + w[i + 3 * width];
+            const auto minus1 = w[i + 2 * width] - w[i + 3 * width];
+            w[i] = plus0 + plus1;
+            w[i + width] = minus0 + minus1;
+            w[i + 2 * width] = plus0 - plus1;
+            w[i + 3 * width] = minus0 - minus1;
+        }
+    }
 
     ~Data()
     {
@@ -121,6 +147,7 @@ std::unique_ptr<ZonePlane> ZonePlane::create(int n, const ZoneMap& h,
     out->data_.reset(new Data);
     auto& d = *out->data_;
     d.plane = nx * ny;
+    d.four = nx == 2 && ny == 2 && h.kind() == ZoneBasis::Scalar;
     d.n = n;
     d.square = std::size_t(n) * n;
     d.graph = &h;
@@ -132,6 +159,7 @@ std::unique_ptr<ZonePlane> ZonePlane::create(int n, const ZoneMap& h,
     for (auto& work : d.workers)
     {
         work.resize(std::size_t(width) * d.plane);
+        if (d.four) { continue; }
         auto* raw = reinterpret_cast<fftw_complex*>(work.data());
         auto plan = fftw_plan_many_dft(2, dims, width, raw, nullptr, width, 1, raw, nullptr,
                                        width, 1, FFTW_BACKWARD, FFTW_ESTIMATE);
@@ -249,7 +277,7 @@ void ZonePlane::fold(int start, const Values& h, const std::vector<Values>& stag
                     dst[i] += src[i] * phase[r];
                 }
             }
-            fftw_execute(d.plans[id]);
+            d.transform(id, count);
             for (int k = 0; k < d.plane; ++k)
             {
                 auto* dst = d.dense.data() + (2 * k + field) * d.square;
@@ -295,7 +323,7 @@ void ZonePlane::density(int start,Values& out,const std::vector<Values>& phase,b
             }
             std::fill(dst+count,dst+width,ZoneScalar{});
         }
-        fftw_execute(d.plans[id]);
+        d.transform(id, count);
         const auto* factors=phase[t].data()+std::size_t(start)*nr;
         for(int r=0;r<nr;++r){
             const auto* src=work.data()+std::size_t(d.bins[t][r])*width;

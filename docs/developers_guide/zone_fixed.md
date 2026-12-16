@@ -642,3 +642,9 @@ Check row dimensions, current unit harmonics and the Miller-to-Cartesian mapping
 Accumulate the three-by-three moments over all retained columns and ranks. Use a diagonal shift of 1e-8 times their trace to regularize the small fit. Apply the learned map only to the unmeasured residual component and keep the established charge correction, size check, direct-update fallback and true residual stopping rule. Unsuitable slab shapes use the block fit. No training file is read at runtime and no coefficients cross an ionic step. The optional trial mesh approximation is independent.
 
 Tests compare a periodic impulse to the analytic tensor-product response across unequal rank slabs, check constant preservation and exercise the correction and acceptance branches.
+
+### Scalar 2 by 2 k planes
+
+For a locally complete, x-fast scalar plane with two points on each side, replace the generic batched Fourier call with a pair of length-two sum/difference passes. The same real signs apply in either transform direction. The transform is unnormalized. Only the in-plane residual Fourier factors are signs. Individual images still carry their own full phase, including the plane origin, out-of-plane component and the appropriate time-dependent field. Images that collide modulo two must be weighted separately before summation.
+
+The eligibility test first uses the existing rectangular-plane check. Other plane sizes and spinors retain the prior implementation. Direct folding is still available through the series interval mode. The scalar zone log separates gathering H, local propagation and density formation (including validity synchronization), and the reduction and extraction of real density blocks. These timers include waiting. The unit test compares two shifted planes and two successive trials against direct summation, including opposite image pairs and distinct midpoint and endpoint phases.

@@ -152,6 +152,52 @@ TEST(ZoneMap, DuplicateSlotAndMissingImage)
 }
 
 #if 1 // Run the same oracle with both integer interfaces
+TEST(ZoneMath, ScalarFourPointMatchesDirectWithShiftsAndRepeatedResidues)
+{
+    using namespace module_rt;
+    // The -1,+1 images share one x residue but carry different phases.
+    const std::vector<int> records{20,1, 0,0,2,2,5, 0,1,0,1, 0,0,0, -1,0,0, 1,0,0, 1,1,1, -1,-1,-1};
+    const ZoneMap graph(2, records, 0, ZoneBasis::Scalar);
+    const ZoneGeometry geometry{graph, graph, graph, graph, graph};
+    const ZonePhases phases{{1,.2,0},{0,1,0},{0,0,1},2,{.13,-.02,0},{.17,.01,.07}};
+    ZoneDimensions shape{2,1,0,.02,{},{}};
+    ZoneBlocks left, h, overlap, identity(20);
+    ZoneBlocks host{.3,.11,.11,-.2, .08,.12,.13,.04, .08,.13,.12,.04,
+                  .01,.04,.02,.09, .01,.02,.04,.09};
+    graph.unpack(host, h);
+    identity[0] = identity[3] = 1.0;
+    graph.unpack(identity, overlap);
+    for (int k = 0; k < 8; ++k)
+    {
+        shape.points.emplace_back(.03 + (k % 2) * .5, .17 + ((k / 2) % 2) * .5, k / 4 * .37);
+        shape.weights.push_back(.25);
+        left.emplace_back(.6,0);
+        left.emplace_back(0,.8);
+    }
+    ZoneMath direct(shape, geometry, phases, true, false);
+    ZoneMath planes(shape, geometry, phases, true, true);
+    direct.bind_interval(overlap, h, overlap, left, false);
+    planes.bind_interval(overlap, h, overlap, left, false);
+    ZoneTrial a, b;
+    for (double change : {.01, -.04})
+    {
+        host[0] += change;
+        graph.unpack(host, h);
+        direct.propose_interval(h, a);
+        planes.propose_interval(h, b);
+#ifdef __FFTW3
+        EXPECT_EQ(4, b.plane_points);
+#endif
+        ASSERT_EQ(a.pauli.size(), b.pauli.size());
+        for (std::size_t i = 0; i < a.coefficients.size(); ++i)
+        {
+            EXPECT_LE(std::abs(a.coefficients[i] - b.coefficients[i]), 1.e-12);
+        }
+        for (std::size_t i = 0; i < a.energies.size(); ++i) { EXPECT_NEAR(a.energies[i], b.energies[i], 1.e-12); }
+        for (std::size_t i = 0; i < a.pauli.size(); ++i) { EXPECT_NEAR(a.pauli[i], b.pauli[i], 1.e-12); }
+    }
+}
+
 TEST(ZoneMath, ScalarOddBlockUsesTheSuppliedOccupationOnce)
 {
     const std::vector<int> one{9,1, 0,0,3,3,1, 0,1,2,0,1,2, 0,0,0};
