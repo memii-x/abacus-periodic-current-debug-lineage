@@ -8,11 +8,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <unistd.h>
+#include <sys/stat.h>
 #ifdef _OPENMP
 #include <omp.h>
 #include <iterator>
 #include <string>
-#include <sys/stat.h>
 #endif
 #include "source_base/parallel_reduce.h"
 
@@ -447,6 +447,64 @@ TEST(CurrentCommutator, ThreadedAppendAndSingleFileFailure)
     {
         EXPECT_EQ(rmdir(files[2].c_str()), 0);
         for (int i : {0,1,3,4}) { EXPECT_EQ(std::remove(files[i].c_str()), 0); }
+    }
+    EXPECT_EQ(rmdir(folder), 0);
+}
+#endif
+
+#ifdef __MPI
+TEST(CurrentCommutator, TeamOwnsEachFileAndPropagatesRemoteFailure)
+{
+    int ranks = 0, rank = 0;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, ranks, rank);
+    char pattern[] = "/tmp/abacus-comm-team-XXXXXX";
+    // Separate per-rank directories expose the physical writer of each file.
+    const char* folder = mkdtemp(pattern);
+    int failed = !folder;
+    Parallel_Reduce::reduce_all(failed);
+    ASSERT_EQ(failed, 0);
+    const std::string dir = std::string(folder) + "/";
+    const auto filename = [&](int k) { return dir + "current_s1k" + std::to_string(k + 1) + "_comm.txt"; };
+    const std::string total = dir + "current_tot_comm.txt";
+    K_Vectors kv;
+    const int n = 2 * ranks + 1;
+    kv.set_nks(n);
+    kv.set_nkstot(n);
+    kv.isk.assign(n, 0);
+    const std::vector<ModuleBase::Vector3<double>> values(n, {1., 2., 3.});
+    const auto write = [&](int q) {
+        ModuleIO::write_current_comm_values(dir, rank, q, 1., kv, values, 1, true);
+    };
+    const char* old = std::getenv("ABACUS_RT_IO");
+    const bool restore = old != nullptr;
+    const std::string saved = old ? old : "";
+    EXPECT_EQ(setenv("ABACUS_RT_IO", "team", 1), 0);
+    EXPECT_NO_THROW(write(0));
+    for (int k = 0; k < n; ++k)
+    {
+        EXPECT_EQ(std::ifstream(filename(k)).good(), k % ranks == rank);
+    }
+    const int bad = ranks - 1;
+    if (rank == bad)
+    {
+        EXPECT_EQ(std::remove(filename(bad).c_str()), 0);
+        EXPECT_EQ(mkdir(filename(bad).c_str(), 0700), 0);
+    }
+    EXPECT_THROW(write(1), std::runtime_error);
+    if (restore) { EXPECT_EQ(setenv("ABACUS_RT_IO", saved.c_str(), 1), 0); }
+    else { EXPECT_EQ(unsetenv("ABACUS_RT_IO"), 0); }
+    if (rank == 0)
+    {
+        std::ifstream stream(total);
+        std::string line;
+        EXPECT_TRUE(std::getline(stream, line));
+        EXPECT_FALSE(std::getline(stream, line));
+        EXPECT_EQ(std::remove(total.c_str()), 0);
+    }
+    if (rank == bad) { EXPECT_EQ(rmdir(filename(bad).c_str()), 0); }
+    for (int k = rank; k < n; k += ranks)
+    {
+        if (k != bad) { EXPECT_EQ(std::remove(filename(k).c_str()), 0); }
     }
     EXPECT_EQ(rmdir(folder), 0);
 }

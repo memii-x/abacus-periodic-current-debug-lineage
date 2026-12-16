@@ -207,3 +207,38 @@ History in this mode lives inside one ionic interval. Only a fixed
 geometry can carry directions across consecutive electronic steps.
 Neither the history nor a difference between unrelated fields enters
 the wavefunction or the checkpoint. A restart learns new directions.
+
+
+## Additional scalar CPU options
+
+For compact grids of 64 points and uniformly 13 orbitals per atom,
+ABACUS_RT_GRID=scalar13 packs the private density and potential blocks
+with leading dimension 16. Padding does not enter output matrices. Kernels
+can use the configured LIBXSMM dispatch or ordinary BLAS. Other geometries
+fall back to the scalar plan. ABACUS_RT_ATOMS=threads discovers image
+hits in parallel within species, then attaches them in original atom order.
+
+ABACUS_RT_FVL=dense contracts each active force tile against both
+directions of the actual density blocks. Reuse the support graph, not
+the orbital values. The native force interpolation can differ from the
+interpolation used for density. Preserve the native derivatives and the
+factor of two. ABACUS_RT_FVL=check computes both local contributions and
+keeps the native one. The dense route is scalar, force only, without
+stress. Packed matrices cost quadratic space in the local tile width.
+
+ABACUS_RT_POSITION=threads computes disjoint bra rows of the real-space
+position operator in parallel and reuses the three block lookups for
+each image. Positions and integrals are rebuilt on ion changes.
+ABACUS_RT_IO=team is for one scalar k pool on a shared filesystem with
+identical global k order. The already reduced k samples are divided among
+ranks. Each file has one writer and is flushed and closed on each call.
+A collective failure suppresses the total. Rank zero adds all samples
+in the original order and writes the total only after the k files succeed.
+
+ABACUS_RT_SCF=spectral extends the short secant fit on the unrepresented
+component of the residual. Use the most recent measured v dot w as its
+scalar response. Keep the fitted component unchanged. The correction
+size check, contraction fallback, full residual and convergence test all
+remain in force. Discard fit history at ionic boundaries and on restart.
+These environment options are independent engineering controls. No
+combination is implicitly selected by the number of atoms or ranks.

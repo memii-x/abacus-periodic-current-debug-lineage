@@ -3,6 +3,9 @@
 #include "phi_operator.h"
 #include "source_base/timer.h"
 
+#ifdef ABACUS_GINT_XSMM
+#include <libxsmm.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -48,8 +51,146 @@ bool forward_image(const Vec3i& r)
     return r.z >= 0;
 }
 
+
+// One Si-like image is [mesh][13]. Only private outputs and the input
+// density bank have three padding lanes; no padding reaches the host.
+namespace panel13
+{
+constexpr int w = 13;
+constexpr int ld = 16;
+constexpr int rows = 64;
+
+bool supported(GintInfo& info, const ScalarBank& bank)
+{
+    const char* request = std::getenv("ABACUS_RT_GRID");
+    if (!request || std::strcmp(request, "scalar13") != 0 || bank.get_nnr() % (w*w)) return false;
+    for (std::size_t k = 0; k < bank.size_atom_pairs(); ++k)
+    {
+        const auto& pair = bank.get_atom_pair(static_cast<int>(k));
+        if (pair.get_row_size() != w || pair.get_col_size() != w) return false;
+    }
+    for (const auto& g : info.get_biggrids())
+    {
+        if (g->get_mgrids_num() != rows) return false;
+        for (const auto* a : g->get_atoms()) if (a->get_nw() != w) return false;
+    }
+    return true;
+}
+
+struct Kernels
+{
+    int ready = 0;
+#ifdef ABACUS_GINT_XSMM
+    libxsmm_gemmfunction fn[rows+1] = {};
+#endif
+    explicit Kernels(bool potential)
+    {
+#ifdef ABACUS_GINT_XSMM
+        const auto flags = potential ? LIBXSMM_GEMM_FLAG_TRANS_B : LIBXSMM_GEMM_FLAG_NONE;
+        for (int length = 1; length <= rows; ++length)
+        {
+            const int n = potential ? w : length;
+            const int k = potential ? length : w;
+            const auto shape = libxsmm_create_gemm_shape(ld, n, k, ld, w, ld, LIBXSMM_DATATYPE_F64,
+                LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64);
+            fn[length] = libxsmm_dispatch_gemm(shape, flags, LIBXSMM_GEMM_PREFETCH_NONE);
+            if (fn[length]) ++ready;
+        }
+#else
+        (void)potential;
+#endif
+    }
+    template<bool Potential>
+    void add(int length, const double* a, const double* b, double* c) const
+    {
+#ifdef ABACUS_GINT_XSMM
+        const auto kernel = fn[length];
+        if (kernel)
+        {
+            libxsmm_gemm_param args{};
+            args.a.primary = const_cast<double*>(a);
+            args.b.primary = const_cast<double*>(b);
+            args.c.primary = c;
+            kernel(&args);
+            return;
+        }
+#endif
+        const char trans = Potential ? 'T' : 'N';
+        const int n = Potential ? w : length;
+        const int k = Potential ? length : w;
+        BlasConnector::gemm_cm('N', trans, ld, n, k, 1.0, a, ld, b, w, 1.0, c, ld);
+    }
+};
+
+// Function pointers only. No geometry, state or MPI layout lives here.
+const Kernels& density_kernels()
+{
+    static const Kernels table(false);
+    return table;
+}
+
+const Kernels& potential_kernels()
+{
+    static const Kernels table(true);
+    return table;
+}
+
+void density(const PanelTile& t, const double* d, double* y, double* rho)
+{
+    if (t.orbitals.empty()) return;
+    const auto& kernels = density_kernels();
+    double total[rows] = {};
+    std::size_t next = 0;
+    for (int j = 0; j < static_cast<int>(t.atoms.size()); ++j)
+    {
+        std::fill_n(y, ld * rows, 0.0);
+        while (next < t.density.size() && t.density[next].right == j)
+        {
+            const auto& p = t.density[next++];
+            const double* xi = t.orbitals.data() + t.atoms[p.left].start * rows;
+            // Y_j = sum_i D_ij^T Phi_i^T, in the native left-index order.
+            kernels.add<false>(p.rows, d + (p.offset/w)*ld, xi + p.first*w, y + p.first*ld);
+        }
+        const double* xj = t.orbitals.data() + t.atoms[j].start * rows;
+        for (int m = 0; m < rows; ++m)
+        {
+            double dot = 0;
+            for (int u = 0; u < w; ++u) dot += xj[m*w+u]*y[m*ld+u];
+            total[m] += dot;
+        }
+    }
+    for (int m = 0; m < rows; ++m) rho[t.index[m]] += total[m];
+}
+
+void potential(const PanelTile& t, const double* v, double dr3, double* weighted, double* out)
+{
+    if (t.orbitals.empty()) return;
+    const auto& kernels = potential_kernels();
+    double weight[rows];
+    for (int m = 0; m < rows; ++m) weight[m] = v[t.index[m]] * dr3;
+    std::fill_n(weighted, rows * ld, 0.0);
+    std::size_t next = 0;
+    for (int j = 0; j < static_cast<int>(t.atoms.size()); ++j)
+    {
+        if (next == t.potential.size() || t.potential[next].right != j) continue;
+        const double* xj = t.orbitals.data() + t.atoms[j].start * rows;
+        for (int m = 0; m < rows; ++m)
+        {
+            for (int u = 0; u < w; ++u) weighted[m*ld+u] = xj[m*w+u] * weight[m];
+        }
+        while (next < t.potential.size() && t.potential[next].right == j)
+        {
+            const auto& p = t.potential[next++];
+            const double* xi = t.orbitals.data() + t.atoms[p.left].start * rows;
+            // Native row-major H_ij is column-major H_ij^T.
+            kernels.add<true>(p.rows, weighted + p.first*ld, xi + p.first*w, out + (p.offset/w)*ld);
+        }
+    }
+}
+} // namespace panel13
+
 bool scalar_tile(const std::shared_ptr<BigGrid>& grid, const ScalarBank& bank,
-                 std::size_t nnr, PhiOperator& op, PanelTile& tile)
+                 std::size_t nnr, PhiOperator& op, PanelTile& tile, bool panel)
 {
     const int na = grid->get_atoms_num();
     if (!na) return true;
@@ -61,14 +202,17 @@ bool scalar_tile(const std::shared_ptr<BigGrid>& grid, const ScalarBank& bank,
     op.set_phi(tile.orbitals.data());
     tile.atoms.reserve(na);
     int start = 0;
-    for (int i = 0; i < na; ++i)
+    for (int outer = 0; outer < na; ++outer)
     {
-        const auto* a = grid->get_atom(i);
-        const int ia = a->get_iat();
-        tile.atoms.push_back({start, a->get_nw()});
-        start += a->get_nw();
-        for (int j = 0; j < na; ++j)
+        const int width = grid->get_atom(outer)->get_nw();
+        tile.atoms.push_back({start, width});
+        start += width;
+        for (int inner = 0; inner < na; ++inner)
         {
+            const int i = panel ? inner : outer;
+            const int j = panel ? outer : inner;
+            const auto* a = grid->get_atom(i);
+            const int ia = a->get_iat();
             const auto* b = grid->get_atom(j);
             const int ib = b->get_iat();
             const auto image = a->get_R() - b->get_R();
@@ -93,6 +237,12 @@ bool scalar_tile(const std::shared_ptr<BigGrid>& grid, const ScalarBank& bank,
             if (i < j) tile.density.push_back(pair);
             if (upper) tile.potential.push_back(pair);
         }
+    }
+    if (panel)
+    {
+        std::vector<double> raw;
+        raw.swap(tile.orbitals);
+        PauliPanel::pack(tile, raw.data());
     }
     return true;
 }
@@ -162,7 +312,7 @@ const PauliGrid* GintInfo::scalar_grid(const HContainer<double>& bank)
     if (nspin_ != 1 || gamma_only_ || use_gpu_ || exec_precision_ != GintPrecision::fp64
         || !bank.get_wrapper() || bank.is_gamma_only()) return nullptr;
     const char* mode = std::getenv("ABACUS_RT_GRID");
-    if (!mode || std::strcmp(mode, "scalar") != 0) return nullptr;
+    if (!mode || (std::strcmp(mode, "scalar") != 0 && std::strcmp(mode, "scalar13") != 0)) return nullptr;
     // Only unmodified, serial, spatial banks from this geometry are eligible.
     // The wrapper pointer can change, but the ordered layout cannot.
     if (!bank.get_nnr() || bank.get_ijr_info() != ijr_info_) return nullptr;
@@ -173,10 +323,11 @@ const PauliGrid* GintInfo::scalar_grid(const HContainer<double>& bank)
 std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const Bank& bank)
 {
     const auto start = std::chrono::steady_clock::now();
+    const bool panel = panel13::supported(info, bank);
     std::shared_ptr<PauliGrid> plan;
     try
     {
-        plan.reset(new PauliGrid(false));
+        plan.reset(new PauliGrid(panel));
         plan->size_ = bank.get_nnr();
         for (std::size_t p = 0; p < bank.size_atom_pairs(); ++p)
         {
@@ -196,6 +347,10 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
                     if (!forward_image(image)) continue;
                     reverse = static_cast<std::size_t>(opposite->get_pointer() - bank.get_wrapper());
                 }
+                else if (panel && i == j)
+                {
+                    plan->diagonals_.push_back({at, panel13::w});
+                }
                 plan->blocks_.push_back({pair.get_row_size(), pair.get_col_size(), at, reverse});
             }
         }
@@ -211,7 +366,7 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         {
             try
             {
-                if (!scalar_tile(info.get_biggrids()[i], bank, plan->size_, op, plan->tiles_[i])) bad = 1;
+                if (!scalar_tile(info.get_biggrids()[i], bank, plan->size_, op, plan->tiles_[i], panel)) bad = 1;
             }
             catch (const std::bad_alloc&) { bad = 1; }
         }
@@ -228,9 +383,13 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         plan->density_pairs_ += tile.density.size();
         plan->potential_pairs_ += tile.potential.size();
     }
+    const int rho_jit = panel ? panel13::density_kernels().ready : 0;
+    const int vl_jit = panel ? panel13::potential_kernels().ready : 0;
     const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
     std::ostringstream line;
-    line << "RT_GRID_PLAN mode=scalar blocks=" << plan->tiles_.size() << " orbitals=" << values
+    line << "RT_GRID_PLAN mode=" << (panel ? "scalar13" : "scalar")
+         << " blocks=" << plan->tiles_.size() << " orbitals=" << values
+         << " rho_jit_shapes=" << rho_jit << " vl_jit_shapes=" << vl_jit
          << " nnr=" << plan->size_ << " payload_bytes=" << bytes << " rho_pairs=" << plan->density_pairs_
          << " vl_pairs=" << plan->potential_pairs_ << " build_s=" << elapsed << '\n';
     std::cout << line.str();
@@ -240,15 +399,52 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
 bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
 {
     if (dm.get_nnr() != size_) return false;
-    const auto stride = max_tile(tiles_);
+    const auto stride = jit_ ? std::size_t(panel13::ld * panel13::rows) : max_tile(tiles_);
     const int workers = teamsize();
     std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers]);
     if (!scratch) return false;
+    std::unique_ptr<double[]> packed;
+    if (jit_)
+    {
+        packed.reset(new (std::nothrow) double[(size_/panel13::w)*panel13::ld]);
+        if (!packed) return false;
+    }
     ModuleBase::timer::start("PauliGrid","scalar_density");
+    if (jit_)
+    {
+        const int w = panel13::w;
+        const int ld = panel13::ld;
+        const double* src = dm.get_wrapper();
+        const auto nrows = static_cast<int>(size_/w);
+#pragma omp parallel for schedule(static) num_threads(workers)
+        for (int i = 0; i < nrows; ++i)
+        {
+            double* dst = packed.get() + i*ld;
+            for (int j = 0; j < w; ++j) dst[j] = 2.0*src[i*w+j];
+            std::fill_n(dst+w,ld-w,0.0);
+        }
+        // SYMM('L','U') reads the row-major lower half for the complete
+        // self block at R=0. Repeated images with R!=0 keep their factor two.
+        for (const auto& d : diagonals_)
+        {
+            double* dst = packed.get() + (d.offset/w)*ld;
+            for (int i = 0; i < w; ++i)
+            {
+                for (int j = 0; j <= i; ++j)
+                {
+                    const double value = src[d.offset+i*w+j];
+                    dst[i*ld+j] = value;
+                    dst[j*ld+i] = value;
+                }
+            }
+        }
+    }
 #pragma omp parallel for schedule(dynamic) num_threads(workers)
     for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
     {
-        rho_tile(tiles_[i], dm.get_wrapper(), scratch.get() + stride * worker_id(), rho);
+        double* work = scratch.get() + stride * worker_id();
+        if (jit_) panel13::density(tiles_[i], packed.get(), work, rho);
+        else rho_tile(tiles_[i], dm.get_wrapper(), work, rho);
     }
     ModuleBase::timer::end("PauliGrid","scalar_density");
     return true;
@@ -257,10 +453,11 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
 bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
 {
     if (hr.get_nnr() != size_) return false;
-    const auto stride = max_tile(tiles_);
+    const auto stride = jit_ ? std::size_t(panel13::ld * panel13::rows) : max_tile(tiles_);
     const int workers = teamsize();
     std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers]);
-    std::unique_ptr<double[]> partial(new (std::nothrow) double[size_ * workers]);
+    const auto span = jit_ ? (size_/panel13::w)*panel13::ld : size_;
+    std::unique_ptr<double[]> partial(new (std::nothrow) double[span * workers]);
     if (!scratch || !partial) return false;
     ModuleBase::timer::start("PauliGrid","scalar_potential");
 #pragma omp parallel num_threads(workers)
@@ -270,12 +467,14 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
 #ifdef _OPENMP
         active = omp_get_num_threads();
 #endif
-        double* out = partial.get() + me * size_;
-        std::fill_n(out, size_, 0.0);
+        double* out = partial.get() + me * span;
+        std::fill_n(out, span, 0.0);
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
-            vl_tile(tiles_[i], vl, dr3, scratch.get() + me * stride, out);
+            double* work = scratch.get() + me * stride;
+            if (jit_) panel13::potential(tiles_[i], vl, dr3, work, out);
+            else vl_tile(tiles_[i], vl, dr3, work, out);
         }
         // Only contributors from this live team have been initialized.
 #pragma omp for schedule(static)
@@ -288,7 +487,8 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                 {
                     const auto k = b.offset + r * b.cols + c;
                     double sum = 0.0;
-                    for (int t = 0; t < active; ++t) sum += partial[t*size_ + k];
+                    const auto index = jit_ ? ((b.offset/panel13::w)+r)*panel13::ld+c : k;
+                    for (int t = 0; t < active; ++t) sum += partial[t*span + index];
                     hr.get_wrapper()[k] += sum;
                     if (b.reverse != size_) hr.get_wrapper()[b.reverse + c*b.rows + r] += sum;
                 }

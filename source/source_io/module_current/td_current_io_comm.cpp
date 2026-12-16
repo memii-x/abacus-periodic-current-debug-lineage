@@ -21,6 +21,8 @@
 #include "source_lcao/module_rt/zone_readout.h"
 #endif
 #include <cstdlib>
+#include <cstring>
+#include <exception>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -331,12 +333,16 @@ void ModuleIO::set_rR_from_hR(const UnitCell& ucell,
     std::vector<AdjacentAtomInfo> adjs_all;
     init_from_adj(ucell, GridD, orb, pv, adjs_all, rR);
 
-    for (int iat1 = 0; iat1 < ucell.nat; iat1++)
+    const char* mode = std::getenv("ABACUS_RT_POSITION");
+    const bool threaded = mode && std::strcmp(mode, "threads") == 0;
+    // Each bra atom owns disjoint matrix blocks. Keep every image of
+    // a given pair on the same worker, in the original neighbour order.
+    const auto fill_row = [&](int iat1)
     {
-        auto tau1 = ucell.get_tau(iat1);
-        int T1, I1;
+        int T1;
+        int I1;
         ucell.iat2iait(iat1, &I1, &T1);
-        AdjacentAtomInfo& adjs = adjs_all[iat1];
+        const AdjacentAtomInfo& adjs = adjs_all[iat1];
         for (int ad = 0; ad < adjs.adj_num + 1; ++ad)
         {
             const int T2 = adjs.ntype[ad];
@@ -361,6 +367,14 @@ void ModuleIO::set_rR_from_hR(const UnitCell& ucell,
 
             const ModuleBase::Vector3<double>& tau1 = ucell.get_tau(iat1);
             const ModuleBase::Vector3<double> tau2 = tau1 + dtau;
+            std::array<hamilt::BaseMatrix<double>*, 3> blocks;
+            if (threaded)
+            {
+                for (std::size_t axis = 0; axis < blocks.size(); ++axis)
+                {
+                    blocks[axis] = rR[axis]->find_matrix(iat1, iat2, r_index);
+                }
+            }
             for (int iw1l = 0; iw1l < row_indexes.size(); iw1l += npol)
             {
                 const int iw1 = row_indexes[iw1l] / npol;
@@ -379,7 +393,7 @@ void ModuleIO::set_rR_from_hR(const UnitCell& ucell,
                         = r_calculator.get_psi_r_psi(tau1 * ucell.lat0, T1, L1, m1, N1, tau2 * ucell.lat0, T2, L2, m2, N2);
                     for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
                     {
-                        hamilt::BaseMatrix<double>* HlocR = rR[i_alpha]->find_matrix(iat1, iat2, r_index);
+                        auto* HlocR = threaded ? blocks[i_alpha] : rR[i_alpha]->find_matrix(iat1, iat2, r_index);
                         if (HlocR != nullptr)
                         {
                             // Taoni fix 2026-07-12: HlocR uses local block indices, while row_indexes and col_indexes identify orbitals.
@@ -391,6 +405,35 @@ void ModuleIO::set_rR_from_hR(const UnitCell& ucell,
                     }
                 }
             }
+        }
+    };
+#ifdef _OPENMP
+    if (threaded)
+    {
+        std::exception_ptr error;
+#pragma omp parallel for schedule(dynamic, 1)
+        for (int iat1 = 0; iat1 < ucell.nat; ++iat1)
+        {
+            try
+            {
+                fill_row(iat1);
+            }
+            catch (...)
+            {
+#pragma omp critical(rt_position_error)
+                {
+                    if (!error) { error = std::current_exception(); }
+                }
+            }
+        }
+        if (error) { std::rethrow_exception(error); }
+    }
+    else
+#endif
+    {
+        for (int iat1 = 0; iat1 < ucell.nat; ++iat1)
+        {
+            fill_row(iat1);
         }
     }
     ModuleBase::timer::end("ModuleIO", "set_rR_from_hR");
@@ -1455,31 +1498,39 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
     {
         invalid |= !std::isfinite(current.x) || !std::isfinite(current.y) || !std::isfinite(current.z);
     }
-    Parallel_Reduce::reduce_all(invalid);
-    if (invalid != 0) { throw std::invalid_argument("Invalid commutator current output metadata/values"); }
+    const char* io = std::getenv("ABACUS_RT_IO");
+    int ranks = 1, rank = 0;
+#ifdef __MPI
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, ranks, rank);
+#endif
+    const int nk = kv.get_nks();
+    const bool team = io && std::strcmp(io, "team") == 0;
+    // In a single k pool, every rank already has the final reduced current.
+    // For a shared output directory partition the files, never the sum.
+    int flags[] = {invalid, !(team && writer_rank == rank && output_each_k && nk > 1
+                              && spin_channels == 1 && kv.get_nkstot() == nk)};
+    Parallel_Reduce::reduce_all(flags, 2);
+    if (flags[0] != 0) { throw std::invalid_argument("Invalid commutator current output metadata/values"); }
+    const bool shared = flags[1] == 0;
+    const auto emit = [&](const std::string& filename, const ModuleBase::Vector3<double>& value)
+    {
+        std::ofstream fout;
+        fout.exceptions(std::ios::badbit | std::ios::failbit);
+        fout.open(filename, std::ios::app);
+        fout << std::setprecision(16) << std::scientific << electronic_step + 1
+             << " " << value.x / volume << " " << value.y / volume << " " << value.z / volume << std::endl;
+        fout.close();
+    };
     int failed = 0;
-    if (writer_rank == 0)
+    if (output_each_k && (shared || writer_rank == 0))
     {
         try
         {
-            const auto emit = [&](const std::string& filename, const ModuleBase::Vector3<double>& value)
-            {
-                std::ofstream fout;
-                fout.exceptions(std::ios::badbit | std::ios::failbit);
-                fout.open(filename, std::ios::app);
-                fout << std::setprecision(16) << std::scientific;
-                fout << electronic_step + 1 << " " << value.x / volume << " " << value.y / volume
-                     << " " << value.z / volume << std::endl;
-                fout.close();
-            };
-            const int nk = kv.get_nks();
             int workers = 1;
 #ifdef _OPENMP
-            const char* io = std::getenv("ABACUS_RT_IO");
-            if (output_each_k && nk > 1 && io && std::string(io) == "threads" && !omp_in_parallel())
+            if (nk > 1 && io && (shared || std::strcmp(io, "threads") == 0) && !omp_in_parallel())
             {
-                const int limit = std::min(8, omp_get_max_threads());
-                workers = std::min(nk, limit);
+                workers = std::min(nk, std::min(8, omp_get_max_threads()));
 #if _OPENMP >= 200805
                 workers = std::min(workers, omp_get_thread_limit());
 #endif
@@ -1487,49 +1538,48 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
 #endif
             const auto emit_k = [&](int ik, int index)
             {
-                const int spin = kv.isk[ik] + 1;
-                const std::string filename = output_dir + "current_s" + std::to_string(spin)
+                const std::string filename = output_dir + "current_s" + std::to_string(kv.isk[ik] + 1)
                     + "k" + std::to_string(index) + "_comm.txt";
                 emit(filename, current_k[ik]);
             };
-            if (workers > 1)
+            if (workers > 1 || shared)
             {
-                // Label each spin in input order before dispatching disjoint files.
                 int count[2] = {};
                 std::vector<int> index(nk);
-                for (int k = 0; k < nk; ++k)
-                {
-                    index[k] = ++count[kv.isk[k]];
-                }
+                for (int k = 0; k < nk; ++k) { index[k] = ++count[kv.isk[k]]; }
+                const int first = shared ? rank : 0;
+                const int stride = shared ? ranks : 1;
 #ifdef _OPENMP
 #pragma omp parallel for num_threads(workers) schedule(dynamic, 1) reduction(|:failed)
 #endif
-                for (int k = 0; k < nk; ++k)
+                for (int k = first; k < nk; k += stride)
                 {
                     try { emit_k(k, index[k]); }
                     catch (...) { failed = 1; }
                 }
             }
-            else if (output_each_k)
+            else
             {
                 for (int is = 0; is < spin_channels; ++is)
                 {
                     int index = 0;
                     for (int k = 0; k < nk; ++k)
                     {
-                        if (is != kv.isk[k]) { continue; }
-                        ++index;
-                        emit_k(k, index);
+                        if (is == kv.isk[k]) { emit_k(k, ++index); }
                     }
                 }
             }
-            if (!failed)
-            {
-                ModuleBase::Vector3<double> current_total;
-                for (const auto& value : current_k) { current_total += value; }
-                const std::string filename = output_dir + "current_tot_comm.txt";
-                emit(filename, current_total);
-            }
+        }
+        catch (const std::exception&) { failed = 1; }
+    }
+    if (shared) { Parallel_Reduce::reduce_all(failed); }
+    if (!failed && writer_rank == 0)
+    {
+        try
+        {
+            ModuleBase::Vector3<double> current_total;
+            for (const auto& value : current_k) { current_total += value; }
+            emit(output_dir + "current_tot_comm.txt", current_total);
         }
         catch (const std::exception&) { failed = 1; }
     }

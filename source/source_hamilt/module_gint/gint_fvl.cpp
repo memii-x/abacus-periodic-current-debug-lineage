@@ -2,9 +2,161 @@
 #include "gint_fvl.h"
 #include "gint_common.h"
 #include "phi_operator.h"
+#include "pauli_grid.h"
+#include "source_base/module_external/blas_connector.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <limits>
+#include <sstream>
 
 namespace ModuleGint
 {
+
+namespace
+{
+// The force needs both directed matrix blocks, not twice the rho triangle.
+// Use the actual reverse entry even if the density is not exactly symmetric.
+void fill_block(const PanelAtom& from, const PanelAtom& to, const double* source,
+                const int ld, double* dense)
+{
+    for (int i = 0; i < from.width; ++i)
+    {
+        double* row = dense + std::size_t(from.start + i) * ld + to.start;
+        std::copy_n(source + i * to.width, to.width, row);
+    }
+}
+
+void force_tile(const PanelTile& tile, const BigGrid& grid, const double* dm,
+                const std::vector<std::size_t>& opposite, const double* vl, const double dr3,
+                std::vector<Vec3d>& coords, std::vector<double>& scratch, double* result)
+{
+    if (tile.orbitals.empty()) { return; }
+    const int ld = tile.cols;
+    const std::size_t area = tile.orbitals.size();
+    const std::size_t square = std::size_t(ld) * ld;
+    const std::size_t needed = 5 * area + square;
+    if (scratch.size() < needed) { scratch.resize(needed); }
+    double* phi = scratch.data();
+    double* dx = phi + area;
+    double* dy = dx + area;
+    double* dz = dy + area;
+    double* product = dz + area;
+    double* dense = product + area;
+
+    // The scalar panel contains set_phi values. The native force can use
+    // different radial interpolation. Reuse only geometry and pair support.
+    for (int i = 0; i < grid.get_atoms_num(); ++i)
+    {
+        const auto* atom = grid.get_atom(i);
+        const int at = tile.atoms[i].start;
+        grid.set_atom_relative_coords(atom, coords);
+        atom->set_phi_dphi(coords, ld, phi + at, dx + at, dy + at, dz + at);
+    }
+    for (int row = 0; row < tile.rows; ++row)
+    {
+        const double weight = vl[tile.index[row]] * dr3;
+        for (int j = 0; j < ld; ++j) { phi[row * ld + j] *= weight; }
+    }
+    std::fill_n(dense, square, 0.0);
+    for (const auto& pair : tile.density)
+    {
+        const auto& a = tile.atoms[pair.left];
+        const auto& b = tile.atoms[pair.right];
+        fill_block(a, b, dm + pair.offset, ld, dense);
+        if (pair.left != pair.right)
+        {
+            fill_block(b, a, dm + opposite[pair.offset], ld, dense);
+        }
+    }
+    // Outside a pair's row window either phi_i or grad(phi_j) vanishes.
+    // Multiplying the full tile leaves its contracted force unchanged.
+    BlasConnector::gemm('N', 'N', tile.rows, ld, ld, 1.0, phi, ld, dense, ld, 0.0, product, ld);
+    for (int i = 0; i < grid.get_atoms_num(); ++i)
+    {
+        const auto& a = tile.atoms[i];
+        const int at = 3 * grid.get_atom(i)->get_iat();
+        double x = 0.0;
+        double y = 0.0;
+        double z = 0.0;
+        for (int row = 0; row < tile.rows; ++row)
+        {
+            for (int j = 0; j < a.width; ++j)
+            {
+                const int p = row * ld + a.start + j;
+                x += product[p] * dx[p];
+                y += product[p] * dy[p];
+                z += product[p] * dz[p];
+            }
+        }
+        result[at] += 2.0 * x;
+        result[at + 1] += 2.0 * y;
+        result[at + 2] += 2.0 * z;
+    }
+}
+} // namespace
+
+bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, double dr3,
+                             ModuleBase::matrix& force) const
+{
+    const int nt = info.get_bgrids_num();
+    const int stride = 3 * info.get_nat();
+    if (tiles_.size() != std::size_t(nt) || dm.get_nnr() != size_
+        || force.nr != info.get_nat() || force.nc != 3) { return false; }
+
+    std::vector<std::size_t> opposite;
+    std::vector<double> partial;
+    try
+    {
+        opposite.resize(size_);
+        partial.resize(std::size_t(nt) * stride);
+    }
+    catch (const std::exception&) { return false; }
+    for (int p = 0; p < dm.size_atom_pairs(); ++p)
+    {
+        const auto& pair = dm.get_atom_pair(p);
+        for (int ir = 0; ir < pair.get_R_size(); ++ir)
+        {
+            const auto r = -pair.get_R_index(ir);
+            const auto* back = dm.find_matrix(pair.get_atom_j(), pair.get_atom_i(), r);
+            if (!back || back->get_row_size() != pair.get_col_size()
+                || back->get_col_size() != pair.get_row_size()) { return false; }
+            const auto index = pair.get_pointer(ir) - dm.get_wrapper();
+            opposite[index] = back->get_pointer() - dm.get_wrapper();
+        }
+    }
+    int failed = 0;
+#pragma omp parallel reduction(|:failed)
+    {
+        std::vector<Vec3d> coords;
+        std::vector<double> scratch;
+#pragma omp for schedule(dynamic)
+        for (int i = 0; i < nt; ++i)
+        {
+            if (failed) { continue; }
+            double* result = partial.data() + std::size_t(i) * stride;
+            try
+            {
+                force_tile(tiles_[i], *info.get_biggrids()[i], dm.get_wrapper(), opposite, vl, dr3,
+                           coords, scratch, result);
+            }
+            catch (const std::exception&) { failed = 1; }
+        }
+    }
+    if (failed) { return false; }
+    // Commit only after the entire local force completed. A failed plan can
+    // always fall back to the original path without double accumulation.
+    for (int j = 0; j < stride; ++j)
+    {
+        double sum = 0.0;
+        for (int i = 0; i < nt; ++i) { sum += partial[std::size_t(i) * stride + j]; }
+        force.c[j] += sum;
+    }
+    return true;
+}
 
 void Gint_fvl::cal_gint()
 {
@@ -12,7 +164,47 @@ void Gint_fvl::cal_gint()
     ModuleBase::timer::start("Gint", "cal_gint_fvl");
     init_dm_gint_();
     dm_2d_to_gint(*gint_info_, dm_vec_, dm_gint_vec_);
-    cal_fvl_svl_();
+    const char* mode = std::getenv("ABACUS_RT_FVL");
+    const bool check = mode && std::strcmp(mode, "check") == 0;
+    const bool dense = mode && std::strcmp(mode, "dense") == 0;
+    const PauliGrid* plan = nullptr;
+    if ((check || dense) && nspin_ == 1 && isforce_ && !isstress_)
+    {
+        plan = gint_info_->scalar_grid(dm_gint_vec_[0]);
+    }
+    if (plan)
+    {
+        using Clock = std::chrono::steady_clock;
+        ModuleBase::matrix candidate(*fvl_);
+        const auto start = Clock::now();
+        const bool ready = plan->scalar_force(*gint_info_, dm_gint_vec_[0], vr_eff_[0], dr3_, candidate);
+        const auto end = Clock::now();
+        if (!ready || check) { cal_fvl_svl_(); }
+        else
+        {
+            const int elements = candidate.nr * candidate.nc;
+            std::copy_n(candidate.c, elements, fvl_->c);
+        }
+        std::ostringstream row;
+        row << "RT_FVL mode=" << mode << " active=" << ready
+            << " dense_local=" << std::chrono::duration<double>(end - start).count();
+        if (check && ready)
+        {
+            const auto done = Clock::now();
+            double maximum = 0.0;
+            for (int j = 0; j < candidate.nr * candidate.nc; ++j)
+            {
+                const double delta = std::abs(candidate.c[j] - fvl_->c[j]);
+                if (!std::isfinite(delta)) { maximum = std::numeric_limits<double>::infinity(); }
+                else { maximum = std::max(maximum, delta); }
+            }
+            row << " native_local=" << std::chrono::duration<double>(done - end).count()
+                << " max_abs_local=" << maximum;
+        }
+        row << '\n';
+        std::cout << row.str();
+    }
+    else { cal_fvl_svl_(); }
     ModuleBase::timer::end("Gint", "cal_gint_fvl");
 }
 

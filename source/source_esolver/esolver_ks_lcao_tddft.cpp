@@ -1010,6 +1010,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     std::vector<double> correction;
     module_charge::DirectDensity direct_step(correction);
     bool fit = false;
+    bool spectral = false;
     module_charge::DirectDensity* direct = nullptr;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
@@ -1023,10 +1024,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     {
         const char* mode = std::getenv("ABACUS_RT_SCF");
         const bool eligible = !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics;
-        int missing[2] = {!(eligible && mode && std::string(mode) == "direct"),
-                          !(eligible && secants && mode && std::string(mode) == "secant")};
-        Parallel_Reduce::reduce_all(missing, 2);
-        fit = missing[1] == 0;
+        int missing[3] = {!(eligible && mode && std::string(mode) == "direct"),
+                          !(eligible && secants && mode && std::string(mode) == "secant"),
+                          !(eligible && secants && mode && std::string(mode) == "spectral")};
+        Parallel_Reduce::reduce_all(missing, 3);
+        spectral = missing[2] == 0;
+        fit = spectral || missing[1] == 0;
         if (fit) { secants->begin(this->totstep, this->chr.nrxx, input.mixing_ndim, input.fixed_atoms); }
         if (fit || missing[0] == 0) { direct = &direct_step; }
     }
@@ -1059,7 +1062,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (fit && !direct_step.fallback())
         {
             const bool propose = this->drho >= this->scf_thr;
-            secants->observe(this->chr.rho_save[0], this->chr.rho[0], propose, correction);
+            secants->observe(this->chr.rho_save[0], this->chr.rho[0], propose, correction, spectral);
             scf_log << "RT_SCF_FIT q=" << this->totstep << " iter=" << iter << " drho=" << this->drho
                     << " rank=" << secants->rank() << " uncovered=" << secants->uncovered()
                     << " proposed=" << !correction.empty() << '\n';
@@ -1152,7 +1155,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (direct)
     {
         if (fit && (direct_step.fallback() || !conv_esolver)) { *secants = module_rt::DensitySecants{}; }
-        scf_log << "RT_SCF q=" << this->totstep << " mode=" << (fit ? "secant" : "direct")
+        scf_log << "RT_SCF q=" << this->totstep << " mode=" << (spectral ? "spectral" : fit ? "secant" : "direct")
                 << " updates=" << direct_step.updates()
                 << " fallback=" << direct_step.fallback() << " iterations=" << this->niter << std::endl;
     }

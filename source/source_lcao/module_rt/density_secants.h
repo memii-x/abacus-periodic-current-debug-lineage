@@ -41,7 +41,7 @@ class DensitySecants
 
     // x is exactly rho_save as seen by cal_drho. y is its full trial F(x).
     // Reconstruct only a suggestion for the NEXT input, never a test residual.
-    void observe(const double* x, const double* y, bool propose, Grid& delta)
+    void observe(const double* x, const double* y, bool propose, Grid& delta, bool spectral)
     {
         delta.clear();
         uncovered_ = 1.0;
@@ -74,6 +74,16 @@ class DensitySecants
         {
             add(delta, coefficients[j], columns_[j].w);
             missing -= coefficients[j] * coefficients[j];
+        }
+        if (spectral)
+        {
+            // On the orthogonal complement only, estimate the inverse
+            // response from the most recent measured unit direction.
+            const auto& last = columns_.back();
+            double scale = dot(last.v, last.w);
+            global_sum(&scale, 1);
+            add(delta, scale, previous_r_);
+            for (int j = 0; j < rank(); ++j) { add(delta, -scale * coefficients[j], columns_[j].v); }
         }
         const double norm = coefficients.back();
         double change = dot(delta, delta);

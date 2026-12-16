@@ -1,4 +1,7 @@
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <exception>
 #include <map>
 #include "source_base/timer.h"
 #include "source_cell/cal_nelec_nband.h"
@@ -89,12 +92,16 @@ GintInfo::~GintInfo()
 void GintInfo::init_atoms_(int ntype, const Atom* atoms, const Numerical_Orbital* Phi)
 {
     ModuleBase::timer::start("GintInfo", "init_atoms");
-    int iat = 0;
+    int first = 0;
     is_atom_in_proc_.resize(ucell_->nat, false);
     atoms_.resize(ucell_->nat);
     orbs_.resize(ntype);
 
-// TODO: USE OPENMP TO PARALLELIZE THIS LOOP
+    using Hits = std::vector<std::pair<int, const GintAtom*>>;
+#ifdef _OPENMP
+    const char* mode = std::getenv("ABACUS_RT_ATOMS");
+    const bool threaded = !use_gpu_ && mode && std::strcmp(mode, "threads") == 0;
+#endif
     for(int i = 0; i < ntype; i++)
     {
         const auto& atom = atoms[i];
@@ -104,8 +111,9 @@ void GintInfo::init_atoms_(int ntype, const Atom* atoms, const Numerical_Orbital
         // rcut extends to the maximum big grids in x, y, z directions
         Vec3i ext_bgrid = biggrid_info_->max_ext_bgrid_num(atom.Rcut);
 
-        for(int j = 0; j < atom.na; j++)
+        const auto locate = [&](int j, Hits* hits)
         {
+            const int iat = first + j;
             Vec3d fraction;
             fraction.x = atom.taud[j].x * unitcell_info_->get_nbx();
             fraction.y = atom.taud[j].y * unitcell_info_->get_nby();
@@ -152,16 +160,65 @@ void GintInfo::init_atoms_(int ntype, const Atom* atoms, const Numerical_Orbital
                             r_to_atom.insert(std::make_pair(ucell_idx_rel, 
                                 GintAtom(&atom, i, j, iat, ext_atom_bgrid_idx, ucell_idx_rel, tau_in_biggrid, orb, ucell_)));
                         }
-                        if(biggrids_[bgrid_local_idx]->is_atom_on_bgrid(&r_to_atom.at(ucell_idx_rel)))
+                        const auto* image = &r_to_atom.at(ucell_idx_rel);
+                        if (biggrids_[bgrid_local_idx]->is_atom_on_bgrid(image))
                         {
-                            biggrids_[bgrid_local_idx]->add_atom(&r_to_atom.at(ucell_idx_rel));
-                            is_atom_in_proc_[iat] = true;
+                            if (hits)
+                            {
+                                hits->emplace_back(bgrid_local_idx, image);
+                            }
+                            else
+                            {
+                                biggrids_[bgrid_local_idx]->add_atom(image);
+                                is_atom_in_proc_[iat] = true;
+                            }
                         }
                     }
                 }
             }
-            iat++;
+        };
+#ifdef _OPENMP
+        if (threaded && atom.na > 1)
+        {
+            // One map and hit list per atom. Map nodes keep their addresses.
+            std::vector<Hits> pending(atom.na);
+            std::exception_ptr error;
+#pragma omp parallel for schedule(dynamic, 1)
+            for (int j = 0; j < atom.na; ++j)
+            {
+                try
+                {
+                    locate(j, &pending[j]);
+                }
+                catch (...)
+                {
+#pragma omp critical(gint_locate_atom_error)
+                    {
+                        if (!error) { error = std::current_exception(); }
+                    }
+                }
+            }
+            if (error) { std::rethrow_exception(error); }
+            // Replay type, atom, then x/y/z order. Also keep vector<bool>
+            // writes serial because unrelated bits may share a storage word.
+            for (int j = 0; j < atom.na; ++j)
+            {
+                for (const auto& hit : pending[j])
+                {
+                    biggrids_[hit.first]->add_atom(hit.second);
+                }
+                is_atom_in_proc_[first + j] = !pending[j].empty();
+            }
         }
+        else
+#endif
+        {
+            for (int j = 0; j < atom.na; ++j)
+            {
+                locate(j, nullptr);
+            }
+        }
+        first += atom.na;
     }
     ModuleBase::timer::end("GintInfo", "init_atoms");
 }
