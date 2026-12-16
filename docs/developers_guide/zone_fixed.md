@@ -686,3 +686,16 @@ ABACUS_RT_RHOG=refresh uses the native single-writer format. If the previous fil
 ABACUS_RT_PBE=fused selects the regular built-in unpolarized PBE exchange and correlation pair inside the active RT grid scope. Retain the existing gradient preparation and divergence stages. Evaluate local terms and gradient corrections in a single pass, sharing the density cube root, PW correlation and gradient norm. Preserve the two density cutoffs, the squared-gradient cutoff, signs, valence and core factors, and energy units. The original exchange and correlation entry points call the same factored arithmetic. Stress, other functionals and spin-dependent evaluation retain their existing pipelines.
 
 The calling thread retains the working vectors. Every entry read by the scalar path is filled on the current call, including zeroing all h vectors before masking. No field values are carried between geometries. On first use, compare the active point values and derivatives to the separate xc and gcxc evaluations. The verify setting repeats this check. RT_PBE reports local active counts, discrepancy and elapsed time by stage. The first comparison is outside the steady propagation window on a cold initialization.
+
+### Construct the mixed scalar panels in their destination layout
+
+ABACUS_RT_SUPPORT=direct avoids the intermediate mesh by total-orbitals
+array on scalar_mixed grids. Evaluate each atom with the unmodified
+set_phi interpolation and the same relative coordinates. For the
+points layout transpose only that atom. Represent the support of
+one image by two 64-bit words. For each pair, intersect the words
+and use the first and last set bits, including interior holes in the
+product as before. Diagonal density blocks still cover the whole
+tile. Force reuses geometry and pair ranges and retains its independent
+radial interpolation and both directions of the density matrix.
+No support mask or orbital survives a geometry update.

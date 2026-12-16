@@ -1,6 +1,7 @@
 #include "source_hamilt/module_gint/panel_response.h"
 #include "gint_info.h"
 #include "pauli_grid.h"
+#include "panel_support.h"
 #include "phi_operator.h"
 #include "source_base/timer.h"
 
@@ -1014,18 +1015,67 @@ bool run(const std::vector<PanelTile>& tiles, const Blocks& blocks, std::size_t 
 } // namespace vl_panel
 #endif
 
+// Build directly in the destination layout, without writing a full
+// [point][all orbitals] table and packing it a second time.
+struct DirectPanel
+{
+    std::vector<PanelSupport> support;
+    std::vector<Vec3d> coordinates;
+    std::vector<double> transpose;
+
+    void fill(const BigGrid& grid, PanelTile& tile, bool points)
+    {
+        static_assert(mixed::limit <= 128, "panel exceeds support capacity");
+        const int images = grid.get_atoms_num();
+        const int rows = tile.rows;
+        support.assign(images, PanelSupport{});
+        int start = 0;
+        for (int i = 0; i < images; ++i)
+        {
+            const auto* atom = grid.get_atom(i);
+            grid.set_atom_relative_coords(atom, coordinates);
+            const double radius = atom->get_rcut();
+            for (int m = 0; m < rows; ++m)
+            {
+                if (coordinates[m].norm() <= radius) { support[i].insert(m); }
+            }
+            const int width = atom->get_nw();
+            double* dest = tile.orbitals.data() + start * rows;
+            if (points)
+            {
+                transpose.resize(rows * width);
+                atom->set_phi(coordinates, width, transpose.data());
+                for (int u = 0; u < width; ++u)
+                {
+                    for (int m = 0; m < rows; ++m) { dest[u * rows + m] = transpose[m * width + u]; }
+                }
+            }
+            else { atom->set_phi(coordinates, width, dest); }
+            start += width;
+        }
+        const std::size_t half = std::size_t(images) * (images + 1) / 2;
+        tile.density.reserve(half);
+        tile.potential.reserve(half);
+    }
+};
+
 bool scalar_tile(const std::shared_ptr<BigGrid>& grid, const ScalarBank& bank,
-                 std::size_t nnr, PhiOperator& op, PanelTile& tile, bool panel, bool points)
+                 std::size_t nnr, PhiOperator& op, PanelTile& tile, bool panel, bool points,
+                 DirectPanel* direct)
 {
     // The first local tile may be empty. Keep its grid extent for dispatch.
     tile.rows = grid->get_mgrids_num();
     const int na = grid->get_atoms_num();
     if (!na) return true;
-    op.set_bgrid(grid);
-    tile.cols = op.get_cols();
+    tile.cols = grid->get_phi_len();
     grid->set_mgrids_local_idx(tile.index);
     tile.orbitals.resize(std::size_t(tile.rows) * tile.cols);
-    op.set_phi(tile.orbitals.data());
+    if (direct) { direct->fill(*grid, tile, points); }
+    else
+    {
+        op.set_bgrid(grid);
+        op.set_phi(tile.orbitals.data());
+    }
     tile.atoms.reserve(na);
     int start = 0;
     for (int outer = 0; outer < na; ++outer)
@@ -1044,8 +1094,15 @@ bool scalar_tile(const std::shared_ptr<BigGrid>& grid, const ScalarBank& bank,
             const auto image = a->get_R() - b->get_R();
             const bool upper = ia < ib || (ia == ib && forward_image(image));
             if (i > j && !upper) continue;
-            const auto span = op.pair_range(i, j);
-            const int count = span.second - span.first + 1;
+            int first = 0;
+            int count = 0;
+            if (direct) { direct->support[i].overlap(direct->support[j], first, count); }
+            else
+            {
+                const auto span = op.pair_range(i, j);
+                first = span.first;
+                count = span.second - first + 1;
+            }
             if (i != j && count <= 0) continue;
             const auto* block = bank.find_matrix(ia, ib, image);
             if (!block)
@@ -1059,12 +1116,12 @@ bool scalar_tile(const std::shared_ptr<BigGrid>& grid, const ScalarBank& bank,
             // Follow the native image ordering, not physical iat ordering, for D.
             if (i == j) tile.density.push_back({i, j, 0, tile.rows, offset});
             if (count <= 0) continue;
-            const PanelPair pair{i, j, span.first, count, offset};
+            const PanelPair pair{i, j, first, count, offset};
             if (i < j) tile.density.push_back(pair);
             if (upper) tile.potential.push_back(pair);
         }
     }
-    if (panel)
+    if (panel && !direct)
     {
         std::vector<double> raw;
         raw.swap(tile.orbitals);
@@ -1200,17 +1257,21 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         plan->tiles_.resize(info.get_bgrids_num());
     }
     catch (const std::bad_alloc&) { return {}; }
+    const char* support = std::getenv("ABACUS_RT_SUPPORT");
+    const bool direct = variable && support && std::strcmp(support, "direct") == 0;
     int bad = 0;
 #pragma omp parallel reduction(| : bad)
     {
         PhiOperator op;
+        DirectPanel workspace;
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < info.get_bgrids_num(); ++i)
         {
             try
             {
                 const bool packed = panel || variable;
-                if (!scalar_tile(info.get_biggrids()[i], bank, plan->size_, op, plan->tiles_[i], packed, plan->points_ != nullptr)) bad = 1;
+                if (!scalar_tile(info.get_biggrids()[i], bank, plan->size_, op, plan->tiles_[i], packed,
+                                 plan->points_ != nullptr, direct ? &workspace : nullptr)) { bad = 1; }
             }
             catch (const std::bad_alloc&) { bad = 1; }
         }
@@ -1236,7 +1297,7 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
          << " rho_jit_shapes=" << rho_jit << " vl_jit_shapes=" << vl_jit
          << " nnr=" << plan->size_ << " payload_bytes=" << bytes << " rho_pairs=" << plan->density_pairs_
          << " vl_pairs=" << plan->potential_pairs_ << " build_s=" << elapsed
-         << " mesh_rows=" << plan->tiles_.front().rows << '\n';
+         << " direct=" << direct << " mesh_rows=" << plan->tiles_.front().rows << '\n';
     std::cout << line.str();
     return plan;
 }

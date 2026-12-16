@@ -1,5 +1,6 @@
 #include "source_pw/module_pwdft/force_phases.h"
 #include "source_hamilt/module_gint/grid_boxes.h"
+#include "source_hamilt/module_gint/panel_support.h"
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_lcao/module_rt/density_secants.h"
@@ -8,6 +9,37 @@
 
 namespace
 {
+TEST(PanelSupportTest, MatchesGeometricRange)
+{
+    for (const int rows : {1, 36, 63, 64, 65, 125})
+    {
+        for (int start = 0; start <= rows; ++start)
+        {
+            ModuleGint::PanelSupport a;
+            ModuleGint::PanelSupport b;
+            int lo = rows;
+            int hi = -1;
+            for (int m = 0; m < rows; ++m)
+            {
+                const bool x = m >= start;
+                const bool y = (m % 3 != 2);
+                if (x) { a.insert(m); }
+                if (y) { b.insert(m); }
+                if (x && y)
+                {
+                    lo = std::min(lo, m);
+                    hi = m;
+                }
+            }
+            int first = -1;
+            int count = -1;
+            a.overlap(b, first, count);
+            ASSERT_EQ(count, hi < 0 ? 0 : hi - lo + 1);
+            if (count) { ASSERT_EQ(first, lo); }
+        }
+    }
+}
+
 class DensitySecantsTest : public ::testing::Test
 {
   protected:
