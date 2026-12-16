@@ -699,3 +699,23 @@ product as before. Diagonal density blocks still cover the whole
 tile. Force reuses geometry and pair ranges and retains its independent
 radial interpolation and both directions of the density matrix.
 No support mask or orbital survives a geometry update.
+
+### Electric field feature for the mobile scalar SCF predictor
+
+ABACUS_RT_FIT=field starts with the three features of weighted.
+For each normalized residual difference v, add rho A v and the
+directional response d and A d. Here A is the existing tent and
+rho is the nonnegative part of this step's first output.
+d contracts a periodic centered derivative of rho with the gradient
+of the inverse negative Laplacian applied to A v. In fractional
+coordinates the multiplier is i GGT h / (h^T GGT h), up to one
+common scale absorbed by the fit. Suppress the mean and Nyquist
+planes and apply a Gaussian of width 0.8 bohr. Use the same
+linear operator on the unmeasured part of the current residual.
+
+The small FFT uses every fourth point along divisible axes or every
+fifth where possible. Each rank contributes its own z planes and
+interpolates only its local slab. If unavailable use weighted.
+The auxiliary field only proposes an SCF input. It does not replace
+the Hartree or external field. Propagation, force, current, checkpoint
+and the complete-mesh acceptance condition are unchanged.

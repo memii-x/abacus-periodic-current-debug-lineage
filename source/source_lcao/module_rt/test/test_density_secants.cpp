@@ -600,6 +600,64 @@ TEST(ForcePhasesTest, SignedAxesAndAtomRows)
     }
 }
 
+#if defined(__MPI) && defined(__FFTW3)
+TEST_F(DensitySecantsTest, CoarseFieldOnDistributedPeriodicWave)
+{
+    struct Geometry
+    {
+        int nx = 20;
+        int ny = 20;
+        int nz = 0;
+        int nplane = 8;
+        int startz_current = 0;
+        int poolrank = 0;
+        MPI_Comm pool_world = POOL_WORLD;
+        double tpiba = 0.25;
+        struct Metric
+        {
+            double e11 = 1;
+            double e12 = 0;
+            double e13 = 0;
+            double e21 = 0;
+            double e22 = 1;
+            double e23 = 0;
+            double e31 = 0;
+            double e32 = 0;
+            double e33 = 1;
+        } GGT;
+    } pw;
+    int ranks = 0;
+    Parallel_Reduce::communicator_info(POOL_WORLD, ranks, pw.poolrank);
+    pw.nz = 8*ranks+8;
+    if (!pw.poolrank) { pw.nplane += 8; }
+    pw.startz_current = pw.poolrank ? 8*pw.poolrank+8 : 0;
+    const int size = pw.nx * pw.ny * pw.nplane;
+    const double angle = 2*std::acos(-1.0)/pw.nz;
+    std::vector<double> x(size);
+    for (int i = 0; i < size; ++i) { x[i] = 2 + std::cos(angle*(pw.startz_current+i%pw.nplane)); }
+    module_rt::ResponseField field;
+    module_rt::ResponseStencil stencil;
+    ASSERT_TRUE(field.init(pw));
+    ASSERT_TRUE(stencil.configure(pw, size, 4));
+    std::vector<double> grad[3];
+    stencil.reference_gradient(x, pw.nz, grad);
+    std::vector<double> result;
+    field.contract(x, grad, result);
+    for (int i = 0; i < size; ++i)
+    {
+        const int z = pw.startz_current + i%pw.nplane;
+        const double f = double(z%4)/4;
+        const double a = angle*(z-z%4);
+        const double e = -std::exp(-0.32*pw.tpiba*pw.tpiba)*((1-f)*std::sin(a) + f*std::sin(a+4*angle));
+        const double dz = -pw.nz*std::sin(4*angle)*std::sin(z*angle)/4;
+        ASSERT_NEAR(result[i], e*dz, 1.e-11);
+    }
+    std::fill(x.begin(), x.end(), 3.0);
+    field.contract(x, grad, result);
+    for (const auto value : result) { ASSERT_NEAR(value, 0.0, 1.e-12); }
+}
+#endif
+
 #ifdef __MPI
 TEST_F(DensitySecantsTest, TentAcrossUnevenBoundaries)
 {

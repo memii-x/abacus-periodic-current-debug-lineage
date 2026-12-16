@@ -81,6 +81,37 @@ class ResponseStencil
         }
     }
 
+    // Fractional derivatives of the reference charge. Use the same
+    // periodic neighbors and halo width as the smoother.
+    void reference_gradient(const Grid& rho, int nz, Grid* gradient)
+    {
+        const int count = nx_*ny_*gap_;
+        const auto faces = exchange(rho);
+        const double* low = faces.data() + (2*previous_+1)*count;
+        const double* high = faces.data() + 2*next_*count;
+        for (int k = 0; k < 3; ++k) { gradient[k].resize(rho.size()); }
+        const double scale = 0.5/gap_;
+#pragma omp parallel for schedule(static)
+        for (int line = 0; line < nx_*ny_; ++line)
+        {
+            const int x = line/ny_;
+            const int y = line%ny_;
+            const int xp = ((x+gap_)%nx_*ny_+y)*z_;
+            const int xm = ((x+nx_-gap_)%nx_*ny_+y)*z_;
+            const int yp = (x*ny_+(y+gap_)%ny_)*z_;
+            const int ym = (x*ny_+(y+ny_-gap_)%ny_)*z_;
+            for (int i = 0; i < z_; ++i)
+            {
+                const int t = line*z_+i;
+                const double upper = i+gap_ < z_ ? rho[t+gap_] : high[line*gap_+i+gap_-z_];
+                const double lower = i >= gap_ ? rho[t-gap_] : low[line*gap_+i];
+                gradient[0][t] = (rho[xp+i]-rho[xm+i])*scale*nx_;
+                gradient[1][t] = (rho[yp+i]-rho[ym+i])*scale*ny_;
+                gradient[2][t] = (upper-lower)*scale*nz;
+            }
+        }
+    }
+
     // Normalized tent on each axis, including every intervening point.
     // Apply x and y before the only exchange, so edges and corners of
     // each z slab already include the transverse weights.

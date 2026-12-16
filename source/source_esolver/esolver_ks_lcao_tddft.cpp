@@ -1036,6 +1036,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool reciprocal_fit = false;
     bool spatial_fit = false;
     bool weighted_fit = false;
+    bool field_fit = false;
     bool mesh_sequence = false;
     std::vector<int> response_layout;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
@@ -1103,13 +1104,16 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                                  !(allow && contracting && std::string(request) == "sequence"
                                    && this->pw_rhod->nx >= 4 && this->pw_rhod->ny >= 4
                                    && this->pw_rhod->nx % 2 == 0 && this->pw_rhod->ny % 2 == 0
-                                   && this->pw_rhod->nplane > 0)};
-            Parallel_Reduce::reduce_all(unavailable, 8);
+                                   && this->pw_rhod->nplane > 0),
+                                 !(blocking && std::string(study) == "field")};
+            Parallel_Reduce::reduce_all(unavailable, 9);
+            const bool no_field = unavailable[8] != 0;
             mesh_sequence = !unavailable[7];
-            if (!unavailable[6]) { weighted_fit = secants->use_weighted_stencil(*this->pw_rhod); }
+            if (!unavailable[6] || !no_field) { weighted_fit = secants->use_weighted_stencil(*this->pw_rhod); }
+            if (!no_field) { field_fit = secants->enable_field(*this->pw_rhod); }
             if (!unavailable[4]) { spatial_fit = secants->use_stencil(*this->pw_rhod, 3); }
             reciprocal_fit = !unavailable[3];
-            blocked_fit = !unavailable[2] || reciprocal_fit || !unavailable[4] || !unavailable[6];
+            blocked_fit = !unavailable[2] || reciprocal_fit || !unavailable[4] || !unavailable[6] || !no_field;
             panel_response.sampled = !unavailable[5] || mesh_sequence;
             response_ready = !unavailable[0] || !unavailable[1] || panel_response.sampled;
             panel_response.ratio = panel_response.sampled ? 0.0 : (!unavailable[0] ? 1.e-3 : 2.e-2);
@@ -1224,7 +1228,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             }
             scf_log << "RT_SCF_FIT q=" << this->totstep << " iter=" << iter << " drho=" << this->drho
                     << " rank=" << secants->rank() << " uncovered=" << secants->uncovered()
-                    << " rebase=" << rebase << " weighted=" << weighted_fit << " spatial=" << spatial_fit << " blocks=" << blocked_fit << " reciprocal=" << reciprocal_fit
+                    << " field=" << field_fit << " rebase=" << rebase << " weighted=" << weighted_fit << " spatial=" << spatial_fit << " blocks=" << blocked_fit << " reciprocal=" << reciprocal_fit
                     << " seconds=" << ac::now() - fit_start_time << " proposed=" << !correction.empty() << '\n';
         }
 

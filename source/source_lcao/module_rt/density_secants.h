@@ -3,6 +3,8 @@
 
 #include "source_base/parallel_reduce.h"
 #include "response_stencil.h"
+#include "response_field.h"
+#include <memory>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -36,6 +38,7 @@ class DensitySecants
         recycled_.clear();
         stencil_.clear();
         weighted_ = false;
+        field_.reset();
         points_ = points;
         depth_ = depth;
         last_step_ = step;
@@ -107,6 +110,17 @@ class DensitySecants
         return weighted_;
     }
 
+    template<class Layout>
+    bool enable_field(const Layout& layout)
+    {
+        if (!weighted_) { return false; }
+        std::unique_ptr<ResponseField> field(new ResponseField);
+        if (!field->init(layout)) { return false; }
+        nz_ = layout.nz;
+        field_ = std::move(field);
+        return true;
+    }
+
     // Mobile scalar steps only. Fit the same density-bin response in blocks
     // and optionally apply its transpose on unmeasured directions.
     void observe_blocks(const double* x, const double* y, bool propose, Grid& delta, bool reciprocal)
@@ -140,6 +154,12 @@ class DensitySecants
                 channels_[i] = std::max(0, std::min(groups - 1, exponent + digits));
                 previous_r_[i] = y[i] - x[i];
                 previous_y_[i] = y[i];
+            }
+            if (field_)
+            {
+                Grid rho(points_);
+                for (int i = 0; i < points_; ++i) { rho[i] = std::max(0.0,y[i]); }
+                stencil_.reference_gradient(rho, nz_, gradient_);
             }
             first_ = false;
             return;
@@ -301,6 +321,97 @@ class DensitySecants
         return merge_blocks(partial, width);
     }
 
+    // The three original weighted features, one additional density
+    // weight, and the field projected onto grad rho before/after smoothing.
+    static constexpr int features = 6;
+    static constexpr int moments = 27;
+
+    void field_features(const Grid& v)
+    {
+        stencil_.smooth(v, near_);
+        stencil_.smooth(near_, twice_);
+        field_->contract(near_, gradient_, direction_);
+        stencil_.smooth(direction_, filtered_);
+    }
+
+    void learn_field(Column& col)
+    {
+        field_features(col.v);
+        Grid partial(blocks()*moments, 0.0);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int end = std::min(points_, (k+1)*chunk);
+            double* data = partial.data()+k*moments;
+            for (int i = k*chunk; i < end; ++i)
+            {
+                const double s = amplitude_[i];
+                const double a = near_[i];
+                const double t[] = {a,s*a,s*twice_[i],s*s*a,direction_[i],filtered_[i]};
+                int pos = 0;
+                for (int r = 0; r < features; ++r)
+                {
+                    for (int j = 0; j <= r; ++j) { data[pos++] += t[r]*t[j]; }
+                    data[pos++] += t[r]*col.w[i];
+                }
+            }
+        }
+        col.cross = merge_blocks(partial, moments);
+    }
+
+    void apply_field(double scalar, Grid& delta, Grid& parts)
+    {
+        double m[features][features+1] = {};
+        for (const auto& col : columns_)
+        {
+            int pos = 0;
+            for (int i = 0; i < features; ++i)
+            {
+                for (int j = 0; j <= i; ++j) { m[i][j] += col.cross[pos++]; }
+                m[i][features] += col.cross[pos++];
+            }
+        }
+        double trace = 0.0;
+        for (int i = 0; i < features; ++i) { trace += m[i][i]; }
+        // Cholesky of the regularized normal equations.
+        double b[features] = {};
+        for (int i = 0; i < features; ++i)
+        {
+            m[i][i] += 1.e-8*trace;
+            for (int j = 0; j < i; ++j)
+            {
+                for (int h = 0; h < j; ++h) { m[i][j] -= m[i][h]*m[j][h]; }
+                m[i][j] /= m[j][j];
+                m[i][i] -= m[i][j]*m[i][j];
+                m[i][features] -= m[i][j]*b[j];
+            }
+            if (!(m[i][i] > 0.0)) { return; }
+            m[i][i] = std::sqrt(m[i][i]);
+            b[i] = m[i][features]/m[i][i];
+        }
+        for (int i = features-1; i >= 0; --i)
+        {
+            for (int j = i+1; j < features; ++j) { b[i] -= m[j][i]*b[j]; }
+            b[i] /= m[i][i];
+        }
+        field_features(remainder_);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int end = std::min(points_, (k+1)*chunk);
+            double sum = 0.0;
+            for (int i = k*chunk; i < end; ++i)
+            {
+                const double s = amplitude_[i];
+                const double h = (b[0]+s*(b[1]+s*b[3]))*near_[i] + b[2]*s*twice_[i]
+                                 + b[4]*direction_[i] + b[5]*filtered_[i];
+                delta[i] += h;
+                sum += h-scalar*remainder_[i];
+            }
+            parts[2*k] = sum;
+        }
+    }
+
     // Learn a single smooth map on the orthogonal complement. The three
     // features are A v, sqrt(rho) A v and sqrt(rho) A^2 v. Freeze rho
     // at this step's first output, including during proposal iterations.
@@ -365,6 +476,7 @@ class DensitySecants
 
     void learn_stencil(Column& col)
     {
+        if (field_) { learn_field(col); return; }
         if (weighted_) { learn_weighted(col); return; }
         stencil_.average(col.v, near_);
         stencil_.average(near_, twice_);
@@ -397,6 +509,7 @@ class DensitySecants
 
     void apply_stencil(const Grid& diagonal, double scalar, Grid& delta, Grid& parts)
     {
+        if (field_) { apply_field(scalar, delta, parts); return; }
         if (weighted_) { apply_weighted(scalar, delta, parts); return; }
         Grid total(9 * groups, 0.0);
         for (const auto& col : columns_)
@@ -498,6 +611,11 @@ class DensitySecants
         columns_.push_back(std::move(next));
     }
 
+    std::unique_ptr<ResponseField> field_;
+    int nz_ = 0;
+    Grid gradient_[3];
+    Grid direction_;
+    Grid filtered_;
     bool weighted_ = false;
     Grid amplitude_;
     ResponseStencil stencil_;
