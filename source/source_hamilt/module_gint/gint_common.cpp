@@ -1,3 +1,11 @@
+#include "source_lcao/module_rt/scalar_trial.h"
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <new>
+#include <tuple>
 #include "source_lcao/module_rt/accepted.h"
 #include "source_lcao/module_rt/route.h"
 #include "fstream"
@@ -236,6 +244,112 @@ void merge_hr_part_to_hR(const std::vector<HContainer<double>>& parts,
 // C++11-compatible helpers for dm_2d_to_gint:
 // SFINAE (enable_if) to select same-type vs cross-type code paths at compile time.
 
+#ifdef __MPI
+namespace
+{
+struct CopyRange
+{
+    const double* source;
+    double* target;
+    int count;
+};
+
+// The grid may contain only a subset of the images. Resolve every tile
+// against the actual row/column starts and its signed lattice translation.
+bool scalar_ranges(const module_rt::ScalarTrial& trial, const HContainer<double>& host,
+                   HContainer<double>& grid, std::vector<CopyRange>& ranges)
+{
+    const auto* pv = host.get_paraV();
+    if (trial.source != &host || !pv || !pv->iat2iwt_ || host.is_gamma_only() || grid.is_gamma_only()
+        || !trial.pairs || !trial.values) { return false; }
+    using Key = std::pair<int, int>;
+    std::map<Key, const module_rt::ZonePair*> blocks;
+    for (const auto& pair : *trial.pairs)
+    {
+        blocks.emplace(Key(pair.row, pair.col), &pair);
+    }
+    std::size_t covered = 0;
+    for (int p = 0; p < grid.size_atom_pairs(); ++p)
+    {
+        auto& local = grid.get_atom_pair(p);
+        const int row = pv->iat2iwt_[local.get_atom_i()];
+        const int col = pv->iat2iwt_[local.get_atom_j()];
+        const auto found = blocks.find(Key(row, col));
+        if (found == blocks.end()) { return false; }
+        const auto& pair = *found->second;
+        if (pair.rows != local.get_row_size() || pair.cols != local.get_col_size()) { return false; }
+        const int count = pair.rows * pair.cols;
+        for (int i = 0; i < local.get_R_size(); ++i)
+        {
+            const auto r = local.get_R_index(i);
+            const auto& images = pair.images;
+            const auto it = std::lower_bound(images.begin(), images.end(), r,
+                [](const module_rt::ZoneImage& x, const module_rt::ZoneImage& y) {
+                    return std::tie(x.x, x.y, x.z) < std::tie(y.x, y.y, y.z);
+                });
+            if (it == images.end() || it->x != r.x || it->y != r.y || it->z != r.z) { return false; }
+            const auto offset = pair.offset + std::size_t(it - images.begin()) * count;
+            if (offset + count > trial.values->size() || !local.get_pointer(i)) { return false; }
+            ranges.push_back({trial.values->data() + offset, local.get_pointer(i), count});
+            covered += count;
+        }
+    }
+    return covered == grid.get_nnr();
+}
+
+bool from_scalar_trial(const HContainer<double>& host, HContainer<double>& grid)
+{
+    auto* view = module_rt::ScalarTrial::active();
+    if (!view || !view->source) { return false; }
+    const auto start = ac::now();
+    std::vector<CopyRange> ranges;
+    int failed = 0;
+    try
+    {
+        failed = !scalar_ranges(*view, host, grid, ranges);
+    }
+    catch (const std::bad_alloc&) { failed = 1; }
+    const auto comm = view->source->get_paraV()->comm();
+    view->source = nullptr;
+    Parallel_Reduce::reduce_comm_in_place(&failed, 1, MPI_MAX, comm);
+    if (failed)
+    {
+        std::cout << "RT_GRID_D active=0" << std::endl;
+        return false;
+    }
+    double error = 0.0;
+    if (view->check)
+    {
+        // Check the actual local image stream and leave the reference in place.
+        hamilt::transferParallels2Serials(host, &grid);
+        for (const auto& range : ranges)
+        {
+            for (int i = 0; i < range.count; ++i)
+            {
+                const double d = std::abs(range.source[i] - range.target[i]);
+                error = std::isfinite(d) ? std::max(error, d) : std::numeric_limits<double>::infinity();
+            }
+        }
+        Parallel_Reduce::reduce_comm_in_place(&error, 1, MPI_MAX, comm);
+    }
+    else
+    {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (std::size_t i = 0; i < ranges.size(); ++i)
+        {
+            const auto& range = ranges[i];
+            std::copy_n(range.source, range.count, range.target);
+        }
+    }
+    std::cout << "RT_GRID_D active=1 elements=" << grid.get_nnr() << " ranges=" << ranges.size()
+              << " elapsed=" << ac::now() - start << " check=" << view->check << " max_abs=" << error << std::endl;
+    return true;
+}
+} // namespace
+#endif
+
 // Same-type path (TGint == TDM): transfer directly
 template<typename TGint, typename TDM>
 typename std::enable_if<std::is_same<TGint, TDM>::value>::type
@@ -249,6 +363,13 @@ gather_dm(const HContainer<TDM>& dm_src, HContainer<TGint>& dm_dst,
     dm_dst.add(dm_src);
 #endif
 }
+
+#ifdef __MPI
+void gather_dm(const HContainer<double>& dm_src, HContainer<double>& dm_dst, const GintInfo&)
+{
+    if (!from_scalar_trial(dm_src, dm_dst)) { hamilt::transferParallels2Serials(dm_src, &dm_dst); }
+}
+#endif
 
 // Cross-type path (TGint != TDM): gather into a temp of TDM, then cast
 template<typename TGint, typename TDM>

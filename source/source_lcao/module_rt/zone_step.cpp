@@ -1,3 +1,4 @@
+#include "source_lcao/module_rt/scalar_trial.h"
 #include "accepted.h"
 #include "route.h"
 #include "zone_sampling.h"
@@ -545,6 +546,23 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
     if (provides_density())
     {
         target.import_zone_channels(local, channels_.front()->layout);
+        auto* view = ScalarTrial::active();
+        if (view && channels_.size() == 1)
+        {
+            const State& state = *channels_.front();
+            const char* option = std::getenv("ABACUS_RT_GRID_D");
+            int flags[] = {!(option && std::strcmp(option, "direct") == 0),
+                           !(option && std::strcmp(option, "check") == 0)};
+            Parallel_Reduce::reduce_comm_in_place(flags, 2, MPI_MAX, state.layout.comm());
+            if (!flags[0] || !flags[1])
+            {
+                // distribute() has already reduced this entire real D(R).
+                view->source = target.get_dmr_ptr(1);
+                view->values = &state.trial.pauli;
+                view->pairs = &state.d->graph().pairs();
+                view->check = !flags[1];
+            }
+        }
     }
 }
 

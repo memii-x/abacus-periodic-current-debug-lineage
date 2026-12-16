@@ -54,6 +54,7 @@
 #include "source_lcao/module_rt/zone_step.h"
 #include "source_lcao/module_rt/density_predictor.h"
 #include "source_lcao/module_rt/density_secants.h"
+#include "source_lcao/module_rt/scalar_trial.h"
 #include "source_lcao/module_rt/position_scope.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
@@ -3197,6 +3198,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
         }
     }
 #ifdef __MPI
+    module_rt::ScalarTrial trial_view;
     if (this->zone_)
     {
         this->zone_->density(*this->dmat.dm, iteration, zone_log);

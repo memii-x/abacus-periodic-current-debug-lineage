@@ -442,3 +442,21 @@ The radial integral, electric field and charge contraction are recomputed.
 For the dipole gradient, omit only terms whose field component or
 overlap multiplier is exactly zero. The full three-axis position matrix
 for the current is still produced. No tolerance or field cutoff applies.
+
+## Scalar trial density on the real-space grid
+
+The optional CPU MPI route ABACUS_RT_GRID_D=direct is for a single scalar
+full-zone feedback channel. During weight_dm_rho the solver keeps a scoped
+view of the reduced trial D(R). The native import still populates the host
+DMR before dm2rho, including the data used by force and restart consumers.
+The grid matches global orbital starts, signed images and full tile dimensions
+against the actual target. Each rank must cover every element before any
+direct copy. A mismatch falls back to the original collective on all ranks.
+One view can supply one gather. No grid addresses or trial values survive
+the conversion. The spinor transfer and two-channel path remain separate.
+
+ABACUS_RT_GRID_D=check leaves the original gather in place and reports
+the largest absolute difference across all local grid elements and ranks.
+Only check=1 carries a measured error. With the option unset the native
+scalar gather remains in use. This optimization changes neither SCF acceptance
+nor the number of real-space quadratures.
