@@ -779,3 +779,97 @@ TEST(GridCutsTest, SplitUnevenSlabsWithEmptyOwners)
         for (std::size_t i = 0; i < hits.size(); ++i) { ASSERT_EQ(hits[i], widths[i] ? 1 : 0); }
     }
 }
+
+TEST(PeriodicTrialTest, InterlacedAliasingAndFaceTies)
+{
+    using Trial = ModuleGint::PeriodicTrial;
+    EXPECT_EQ(Trial::filter(0, 0, 0, 8, 12, 10), 4.0);
+    EXPECT_EQ(Trial::filter(2, 3, 0, 8, 12, 10), 2.0);
+    EXPECT_EQ(Trial::filter(2, 3, 3, 8, 12, 10), 0.0);
+    const auto shift = [](int x, int n) { return x >= 0 ? x-n/2 : x+n/2; };
+    for (int i = -4; i < 4; ++i)
+    {
+        for (int j = -6; j < 6; ++j)
+        {
+            for (int k = -5; k < 5; ++k)
+            {
+                const int a = shift(i,8);
+                const int b = shift(j,12);
+                const int c = shift(k,10);
+                const double f = Trial::filter(i,j,k,8,12,10);
+                EXPECT_EQ(f, Trial::filter(-i,-j,-k,8,12,10));
+                const double sum = f + Trial::filter(a,b,k,8,12,10)
+                    + Trial::filter(a,j,c,8,12,10) + Trial::filter(i,b,c,8,12,10);
+                EXPECT_NEAR(sum, 4.0, 1.e-14);
+            }
+        }
+    }
+}
+
+#if defined(__MPI) && defined(__FFTW3)
+TEST_F(DensitySecantsTest, RecoverFieldFromSuccessiveProjections)
+{
+    struct Geometry
+    {
+        int nx = 20;
+        int ny = 20;
+        int nz = 0;
+        int nplane = 8;
+        int startz_current = 0;
+        int poolrank = 0;
+        MPI_Comm pool_world = POOL_WORLD;
+        double tpiba = 0.25;
+        struct Metric
+        {
+            double e11 = 1;
+            double e12 = 0;
+            double e13 = 0;
+            double e21 = 0;
+            double e22 = 1;
+            double e23 = 0;
+            double e31 = 0;
+            double e32 = 0;
+            double e33 = 1;
+        } GGT;
+    } pw;
+    int ranks = 0;
+    Parallel_Reduce::communicator_info(POOL_WORLD, ranks, pw.poolrank);
+    pw.nz = 8*ranks+8;
+    if (!pw.poolrank) { pw.nplane += 8; }
+    pw.startz_current = pw.poolrank ? 8*pw.poolrank+8 : 0;
+    const int size = pw.nx * pw.ny * pw.nplane;
+    module_rt::DensitySecants reuse;
+    std::vector<double> x(size);
+    std::vector<double> y(size);
+    std::vector<double> other;
+    for (int step = 0; step < 2; ++step)
+    {
+        for (auto* fit : {&history, &reuse})
+        {
+            fit->begin(step, size, 3, false);
+            ASSERT_TRUE(fit->use_weighted_stencil(pw));
+            ASSERT_TRUE(fit->enable_field(pw));
+        }
+        reuse.reuse_field();
+        EXPECT_EQ(reuse.field_recoveries(), 0);
+        for (int m = 0; m < 6; ++m)
+        {
+            for (int i = 0; i < size; ++i)
+            {
+                const double a = 0.013*(i+3+pw.poolrank*107);
+                const double r = 0.01*std::sin((m+1)*a)/(m+1);
+                y[i] = 1.0 + 0.2*std::sin(0.2*a) + 0.12*r*std::cos(a);
+                x[i] = y[i]-r;
+            }
+            history.observe_blocks(x.data(), y.data(), true, delta, false, m != 3);
+            reuse.observe_blocks(x.data(), y.data(), true, other, false, m != 3);
+            ASSERT_EQ(delta.size(), other.size());
+            if (m) { ASSERT_EQ(delta.size(), x.size()); }
+            double diff = 0.0;
+            for (int i = 0; i < int(delta.size()); ++i) { diff = std::max(diff, std::abs(delta[i]-other[i])); }
+            EXPECT_LT(diff, 1.e-12);
+        }
+        EXPECT_EQ(reuse.field_recoveries(), 2);
+    }
+}
+#endif

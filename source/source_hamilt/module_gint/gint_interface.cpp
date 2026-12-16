@@ -55,8 +55,9 @@ void cal_gint_vl(
 #pragma omp parallel for schedule(static)
                 for (int i = 0; i < local->get_mgrids_num(); ++i)
                 {
-                    const int xy = local->get_mgrid_global_idx_1D(i) / nz;
-                    trial->selected[i] = (xy / ny) % 2 == 0 && (xy % ny) % 2 == 0;
+                    const int index = local->get_mgrid_global_idx_1D(i);
+                    const int xy = index / nz;
+                    trial->selected[i] = trial->mesh.selected(xy / ny, xy % ny, index % nz);
                 }
             }
             if (trial->mapped) { vr_eff = trial->mesh.field(vr_eff, trial->predict); }

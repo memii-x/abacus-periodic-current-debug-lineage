@@ -3,6 +3,9 @@
 #include "pauli_panel.h"
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <complex>
+#include <functional>
 
 namespace ModuleGint
 {
@@ -12,6 +15,46 @@ namespace ModuleGint
 class PeriodicTrial
 {
   public:
+    // Sampling all-even and all-odd sites identifies frequencies
+    // differing by a half period on any two axes. Keep the closest
+    // image in normalized mesh frequency and share exact ties.
+    static double filter(int x, int y, int z, int nx, int ny, int nz)
+    {
+        const long long a = 2LL*std::abs(x)*ny + 2LL*std::abs(y)*nx - 1LL*nx*ny;
+        const long long b = 2LL*std::abs(x)*nz + 2LL*std::abs(z)*nx - 1LL*nx*nz;
+        const long long c = 2LL*std::abs(y)*nz + 2LL*std::abs(z)*ny - 1LL*ny*nz;
+        if (a > 0 || b > 0 || c > 0) { return 0.0; }
+        return 4.0 / (1 + (a == 0) + (b == 0) + (c == 0));
+    }
+
+    template<class Basis>
+    void interlace(const Basis& basis)
+    {
+        weight_.resize(basis.npw);
+        spectrum_.resize(basis.npw);
+        for (int i = 0; i < basis.npw; ++i)
+        {
+            const auto& g = basis.gdirect[i];
+            weight_[i] = filter(int(g.x), int(g.y), int(g.z), basis.nx, basis.ny, basis.nz);
+        }
+        const Basis* pw = &basis;
+        project_ = [pw](double* values, std::complex<double>* spectrum, const double* factors)
+        {
+            pw->real2recip(values, spectrum);
+#pragma omp parallel for schedule(static)
+            for (int i = 0; i < pw->npw; ++i) { spectrum[i] *= factors[i]; }
+            pw->recip2real(spectrum, values);
+        };
+    }
+
+    bool interlaced() const { return bool(project_); }
+    double projection_seconds() const { return seconds_; }
+    bool selected(int x, int y, int z) const
+    {
+        const int parity = interlaced() ? z%2 : 0;
+        return x%2 == parity && y%2 == parity;
+    }
+
     bool init(int nx, int ny, int planes)
     {
         if (nx < 4 || ny < 4 || nx % 2 || ny % 2 || planes <= 0) { return false; }
@@ -57,12 +100,23 @@ class PeriodicTrial
     // Potential increments must see the transpose in reverse order.
     void transform(double* values, bool transpose) const
     {
+        if (project_)
+        {
+            const auto begin = std::chrono::steady_clock::now();
+            project_(values, spectrum_.data(), weight_.data());
+            seconds_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+            return;
+        }
         if (transpose) { pass(values, x_, 1, ny_ * nz_, true); }
         pass(values, y_, nx_ / 2, nz_, transpose);
         if (!transpose) { pass(values, x_, 1, ny_ * nz_, false); }
     }
 
   private:
+    std::function<void(double*, std::complex<double>*, const double*)> project_;
+    std::vector<double> weight_;
+    mutable std::vector<std::complex<double>> spectrum_;
+    mutable double seconds_ = 0.0;
     int nx_ = 0;
     int ny_ = 0;
     int nz_ = 0;

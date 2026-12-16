@@ -719,3 +719,21 @@ interpolates only its local slab. If unavailable use weighted.
 The auxiliary field only proposes an SCF input. It does not replace
 the Hartree or external field. Propagation, force, current, checkpoint
 and the complete-mesh acceptance condition are unchanged.
+
+### Reuse the field prediction within one geometry
+
+ABACUS_RT_FIT=field_reuse retains the previous four linear transforms
+of the unexplained residual u. With a growing orthonormal basis,
+u_old - u_new = (norm(Q_old (r_old-r_new)) + v^T r_new) v,
+where v is the new unit direction and Q_old the old residual projector.
+Recover the transforms of v by differencing only if this coefficient
+is well resolved. Compute the current residual transforms directly,
+so the differences are never chained. Recompute after basis eviction.
+The reference density and its gradients stay fixed within the step.
+
+ABACUS_RT_RESPONSE=interlaced selects the all-even and all-odd triples
+on iterations two and four, refreshing the full reference on three.
+Take the nearest image in normalized grid frequency, dividing among
+ties. The real even Fourier multiplier includes the factor of four
+for the sampling fraction. Apply it before sampling for potentials
+and after zero insertion for charge. Preserve complete-grid acceptance.

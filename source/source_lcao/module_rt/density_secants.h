@@ -39,6 +39,9 @@ class DensitySecants
         stencil_.clear();
         weighted_ = false;
         field_.reset();
+        reuse_ = false;
+        ready_ = false;
+        recovered_ = 0;
         points_ = points;
         depth_ = depth;
         last_step_ = step;
@@ -46,6 +49,8 @@ class DensitySecants
         uncovered_ = 1.0;
     }
 
+    void reuse_field() { reuse_ = true; }
+    int field_recoveries() const { return recovered_; }
     int rank() const { return static_cast<int>(columns_.size()); }
     double uncovered() const { return uncovered_; }
     int recycled_rank() const { return static_cast<int>(recycled_.size()); }
@@ -177,11 +182,18 @@ class DensitySecants
             previous_r_[i] = r;
             previous_y_[i] = y[i];
         }
-        if (same_map) { append_blocks(fresh); }
+        const int old_rank = rank();
+        const double length_v = same_map ? append_blocks(fresh) : 0.0;
         if (!rank()) { return; }
         const auto weights = project_blocks(previous_r_);
         const double norm = weights.back();
-        if (!(norm > 0.0 && std::isfinite(norm))) { return; }
+        const bool cached = ready_;
+        ready_ = false;
+        if (!(norm > 0.0 && std::isfinite(norm)))
+        {
+            if (field_ && length_v > 0.0) { learn_field(columns_.back(), 0.0); }
+            return;
+        }
         double missing = norm;
         for (int j = 0; j < rank(); ++j) { missing -= weights[j] * weights[j]; }
 
@@ -252,6 +264,31 @@ class DensitySecants
                     sums[j+2] = dot;
                 }
             }
+        }
+        if (field_)
+        {
+            // With the previous basis retained, the two projected residuals
+            // satisfy u_old - u_new = (length_v + v^T r_new) v. All four
+            // feature maps are linear at fixed first-iteration density.
+            const double c = length_v + weights[rank()-1];
+            const bool recover = cached && rank() == old_rank+1
+                && std::abs(c) > 1.e-3*(length_v + std::sqrt(norm));
+            if (recover)
+            {
+                saved_[0].swap(near_);
+                saved_[1].swap(twice_);
+                saved_[2].swap(direction_);
+                saved_[3].swap(filtered_);
+                field_features(remainder_);
+                learn_field(columns_.back(), 1.0/c);
+                ++recovered_;
+            }
+            else
+            {
+                if (length_v > 0.0) { learn_field(columns_.back(), 0.0); }
+                field_features(remainder_);
+            }
+            ready_ = reuse_;
         }
         if (stencil_.enabled()) { apply_stencil(stats, scalar, delta, parts); }
         const Grid factors = merge_blocks(parts, width);
@@ -334,9 +371,9 @@ class DensitySecants
         stencil_.smooth(direction_, filtered_);
     }
 
-    void learn_field(Column& col)
+    void learn_field(Column& col, double inverse)
     {
-        field_features(col.v);
+        if (!inverse) { field_features(col.v); }
         Grid partial(blocks()*moments, 0.0);
 #pragma omp parallel for schedule(static)
         for (int k = 0; k < blocks(); ++k)
@@ -346,8 +383,11 @@ class DensitySecants
             for (int i = k*chunk; i < end; ++i)
             {
                 const double s = amplitude_[i];
-                const double a = near_[i];
-                const double t[] = {a,s*a,s*twice_[i],s*s*a,direction_[i],filtered_[i]};
+                const double a = inverse ? (saved_[0][i]-near_[i])*inverse : near_[i];
+                const double b = inverse ? (saved_[1][i]-twice_[i])*inverse : twice_[i];
+                const double d = inverse ? (saved_[2][i]-direction_[i])*inverse : direction_[i];
+                const double f = inverse ? (saved_[3][i]-filtered_[i])*inverse : filtered_[i];
+                const double t[] = {a,s*a,s*b,s*s*a,d,f};
                 int pos = 0;
                 for (int r = 0; r < features; ++r)
                 {
@@ -394,7 +434,6 @@ class DensitySecants
             for (int j = i+1; j < features; ++j) { b[i] -= m[j][i]*b[j]; }
             b[i] /= m[i][i];
         }
-        field_features(remainder_);
 #pragma omp parallel for schedule(static)
         for (int k = 0; k < blocks(); ++k)
         {
@@ -476,7 +515,6 @@ class DensitySecants
 
     void learn_stencil(Column& col)
     {
-        if (field_) { learn_field(col); return; }
         if (weighted_) { learn_weighted(col); return; }
         stencil_.average(col.v, near_);
         stencil_.average(near_, twice_);
@@ -541,7 +579,7 @@ class DensitySecants
         }
     }
 
-    void append_blocks(Column& next)
+    double append_blocks(Column& next)
     {
         double before = 0.0;
         Grid partial(blocks() * 2);
@@ -579,7 +617,7 @@ class DensitySecants
             }
         }
         const auto norms = merge_blocks(partial, 2);
-        if (!(norms[0] > std::numeric_limits<double>::epsilon() * before && norms[1] < norms[0])) { return; }
+        if (!(norms[0] > std::numeric_limits<double>::epsilon() * before && norms[1] < norms[0])) { return 0.0; }
         const double scale = 1.0 / std::sqrt(norms[0]);
         const int width = 2 * groups + 1;
         Grid parts(blocks() * width, 0.0);
@@ -606,11 +644,16 @@ class DensitySecants
         {
             for (int j = 0; j < width; ++j) { next.moments[j] += parts[k * width + j]; }
         }
-        if (stencil_.enabled()) { learn_stencil(next); }
+        if (stencil_.enabled() && !field_) { learn_stencil(next); }
         if (rank() == depth_) { columns_.erase(columns_.begin()); }
         columns_.push_back(std::move(next));
+        return std::sqrt(norms[0]);
     }
 
+    bool reuse_ = false;
+    bool ready_ = false;
+    int recovered_ = 0;
+    Grid saved_[4];
     std::unique_ptr<ResponseField> field_;
     int nz_ = 0;
     Grid gradient_[3];
