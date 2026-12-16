@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_hamilt/module_gint/gint.h"
 #include "source_lcao/module_rt/zone_sampling.h"
@@ -2317,6 +2318,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     route.mark(3);
     route.gv+=route.diff(2,3);
     timing.finish();
+    const auto* detail_option = std::getenv("ABACUS_RT_FINAL_TRACE");
+    const bool detail = detail_option && std::string(detail_option) == "1" && conv_esolver;
+    const double accepted_at = detail ? ac::now() : 0.0;
 
 #ifdef __MPI
     if (this->zone_)
@@ -2442,6 +2446,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         hamiltonian->refresh(false);
     }
     route.mark(6);
+    const double published_at = detail ? ac::now() : 0.0;
     bool real_history = false;
 #ifdef __MPI
     // A response worker exports previous H(k), S(k) even in the common gauge.
@@ -2496,7 +2501,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         }
     }
 #endif
+    const double refreshed_at = detail ? ac::now() : 0.0;
     this->store_h_s_psi(force_save, real_history);
+    const double stored_at = detail ? ac::now() : 0.0;
     route.mark(7);
 
     if (conv_esolver && this->inp_->td_stype == 2)
@@ -2598,6 +2605,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         if (snapshot_failure) { throw std::runtime_error("Cannot write natural SCC vnew diagnostics"); }
     }
 
+    if (detail)
+    {
+        std::fprintf(stderr, "RT_PUBLISH q=%d iter=%d columns=%.9g refresh=%.9g store=%.9g capture=%.9g\n",
+            istep, completed_iteration, published_at-accepted_at, refreshed_at-published_at,
+            stored_at-refreshed_at, ac::now()-stored_at);
+    }
     // after_scf shifts the charge predictor. Store its input at the very
     // same point where a replay restores it; otherwise the joined step shifts it twice.
     if (conv_esolver && save_endpoint)

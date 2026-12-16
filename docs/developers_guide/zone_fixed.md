@@ -674,3 +674,9 @@ For equal peak cost prefer the assignment retaining more FFT points on their ori
 ### Keep trial interpolation on an unchanged slab
 
 With split enabled, a full x and y slab can use the periodic mesh predictor even when a repartition would not improve the peak. In the absence of a remap, accumulate into the predictor's zeroed FFT increment and add its reconstructed density once. Do not move the existing density or send an identity transfer. Redistributed layouts retain their field import and density export. Force and convergence checks still use the full grid.
+
+### Isolate accepted-iteration storage and write native density slices
+
+With ABACUS_RT_FINAL_TRACE=1, each rank reports the duration before KS finalization, the section up to and including mixing, potential update, energy evaluation and final FP output. The latter includes the density FFT and restart write. RT_RHOG splits the synchronized header open and the remaining data path. RT_PUBLISH is outside the printed SCF timer. It measures accepted columns, refresh, wavefunction storage and state capture up to the explicit endpoint-output branch. These intervals are nested and local to each participant.
+
+ABACUS_RT_RHOG=refresh uses the native single-writer format. If the previous file has the expected length, open it without truncation, write the current global header and verify both markers and every Miller index in rank order before skipping the index record. Otherwise rewrite the record. Always serialize every current spin component, including both markers. The check uses the file itself, so replacing a file or changing a layout requires no cached invalidation state. The original in-place overwrite semantics remain. Read only after the writer closes successfully.

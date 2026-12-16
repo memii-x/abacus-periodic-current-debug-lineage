@@ -1,3 +1,7 @@
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include "esolver_ks.h"
 #include "source_base/timer_wrapper.h"
 
@@ -274,6 +278,13 @@ void ESolver_KS::finish_ks_trial(UnitCell& ucell, int istep, int& iter,
     bool& conv_esolver, module_charge::DirectDensity* direct)
 {
 
+    const auto* trace = std::getenv("ABACUS_RT_FINAL_TRACE");
+    const bool detail = trace && std::strcmp(trace, "1") == 0;
+    const auto stamp = [detail]() {
+        return detail ? std::chrono::steady_clock::now().time_since_epoch().count()
+                        * (double(std::chrono::steady_clock::period::num) / std::chrono::steady_clock::period::den) : 0.;
+    };
+    const auto enter = stamp();
     // 1.1) print out band gap 
     if (!PARAM.globalv.two_fermi)
     {
@@ -339,9 +350,11 @@ void ESolver_KS::finish_ks_trial(UnitCell& ucell, int istep, int& iter,
     this->oscillate_esolver = ctx.oscillate_esolver;
     conv_esolver = ctx.conv_esolver;
 
+    const auto mixed_at = stamp();
     // 2.3) Update potentials (should be done every SF iter)
     elecstate::update_pot(ucell, this->pelec, this->chr, conv_esolver);
 
+    const auto potential_at = stamp();
     // 3.1) calculate energies
     this->pelec->cal_energies(1,
                               this->inp_->imp_sol,
@@ -370,12 +383,20 @@ void ESolver_KS::finish_ks_trial(UnitCell& ucell, int istep, int& iter,
     }
 
     // Iter finish 
+    const auto energy_at = stamp();
     ESolver_FP::iter_finish(ucell, istep, iter, conv_esolver);
+    const auto saved_at = stamp();
 
 
     // the end, print time
     double duration = ModuleBase::get_duration(iter_time, ModuleBase::get_time());
 
+    if (detail)
+    {
+        std::fprintf(stderr, "RT_FINAL q=%d iter=%d accepted=%d before=%.9g mix=%.9g pot=%.9g energy=%.9g output=%.9g total=%.9g\n",
+            istep, iter, int(conv_esolver), duration - (saved_at - enter), mixed_at - enter, potential_at - mixed_at,
+            energy_at - potential_at, saved_at - energy_at, duration);
+    }
     // print energies
     elecstate::print_etot(ucell.magnet, *pelec, conv_esolver, iter, drho,
     dkin, duration, *this->inp_, PARAM.globalv.two_fermi, diag_ethr, 0, true, this->ds_rms_);

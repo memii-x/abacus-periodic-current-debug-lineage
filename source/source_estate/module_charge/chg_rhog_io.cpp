@@ -1,3 +1,7 @@
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include "source_base/module_out/binstream.h"
 #include "source_base/vector3.h"
 #include "source_base/module_parallel/para_mpi_func.h"
@@ -40,7 +44,27 @@ void write_record(std::ofstream& out, const std::vector<T>& values)
     out.write(marker, sizeof(count));
 }
 
-bool write_gathered_records(std::ofstream& out,
+// Only skip a complete, equal record. The two integer markers count
+// elements. A different ordering or a partial read rewrites the record.
+bool same_miller_record(std::ifstream& in, std::streamoff offset, const std::vector<int>& values)
+{
+    if (!in.is_open()) { return false; }
+    in.seekg(offset);
+    int count = 0;
+    if (!in.read(reinterpret_cast<char*>(&count), sizeof(count))
+        || count != static_cast<int>(values.size())) { return false; }
+    std::vector<int> chunk(16384);
+    for (std::size_t i = 0; i < values.size(); i += chunk.size())
+    {
+        const auto n = std::min(chunk.size(), values.size() - i);
+        if (!in.read(reinterpret_cast<char*>(chunk.data()), n*sizeof(int))
+            || std::memcmp(chunk.data(), values.data()+i, n*sizeof(int))) { return false; }
+    }
+    int end = 0;
+    return in.read(reinterpret_cast<char*>(&end), sizeof(end)) && end == count;
+}
+
+bool write_gathered_records(std::ofstream& out, std::ifstream& previous, bool& reused,
                             const ModulePW::PW_Basis& basis,
                             int nspin,
                             std::complex<double>** rhog,
@@ -77,7 +101,13 @@ bool write_gathered_records(std::ofstream& out,
             offsets[r] = offsets[r - 1] + counts[r - 1];
         }
         Parallel::gatherv_root(miller.data(), triples, gathered.data(), counts.data(), offsets.data(), world);
-        if (root) { write_record(out, gathered); }
+        if (root)
+        {
+            reused = same_miller_record(previous, out.tellp(), gathered);
+            if (previous.is_open()) { previous.close(); }
+            if (reused) { out.seekp((gathered.size()+2)*sizeof(int), std::ios::cur); }
+            else { write_record(out, gathered); }
+        }
     }
     for (int r = 0; r < ranks; ++r)
     {
@@ -101,9 +131,9 @@ bool write_gathered_records(std::ofstream& out,
     return success;
 }
 
-enum Writer { header_error, sequential, single };
+enum Writer { header_error, sequential, single, refresh };
 
-int open_rhog(std::ofstream& ofs, const std::string& fchg, bool gamma_only, int count,
+int open_rhog(std::ofstream& ofs, std::ifstream& previous, const std::string& fchg, bool gamma_only, int count,
               int nspin, const ModuleBase::Matrix3& gt, const Parallel::ParaWorld& world)
 {
     int writer = sequential;
@@ -115,7 +145,20 @@ int open_rhog(std::ofstream& ofs, const std::string& fchg, bool gamma_only, int 
         {
             writer = single;
         }
-        ofs.open(fchg, std::ios::binary);
+        if (mode && std::strcmp(mode, "refresh") == 0)
+        {
+            writer = refresh;
+            previous.open(fchg, std::ios::binary | std::ios::ate);
+            const std::streamoff size = (9LL + 3LL*count + 2LL*nspin)*sizeof(int)
+                + 9*sizeof(double) + 1LL*nspin*count*sizeof(std::complex<double>);
+            if (previous && previous.tellg() == size)
+            {
+                // Opening with in|out preserves the verified length.
+                ofs.open(fchg, std::ios::binary | std::ios::in);
+            }
+            if (!ofs.is_open() && previous.is_open()) { previous.close(); }
+        }
+        if (!ofs.is_open()) { ofs.open(fchg, std::ios::binary); }
         write_record<int>(ofs, {int(gamma_only), count, nspin});
         write_record<double>(ofs, {gt.e11, gt.e12, gt.e13, gt.e21, gt.e22, gt.e23, gt.e31, gt.e32, gt.e33});
         if (writer == sequential)
@@ -432,15 +475,28 @@ bool module_charge::write_rhog(const std::string& fchg,
     }
 
     std::ofstream ofs;
-    const int writer = open_rhog(ofs, fchg, gamma_only, pw_rho->npwtot, nspin, GT, pw_world);
+    const auto* option = std::getenv("ABACUS_RT_FINAL_TRACE");
+    const bool detail = option && std::strcmp(option, "1") == 0;
+    const auto begin = std::chrono::steady_clock::now();
+    std::ifstream previous;
+    const int writer = open_rhog(ofs, previous, fchg, gamma_only, pw_rho->npwtot, nspin, GT, pw_world);
     if (writer == header_error)
     {
         warn(os_warning, pw_world, "module_charge::write_rhog", "File I/O failure: cannot open file " + fchg);
         return false;
     }
-    if (writer == single)
+    if (writer == single || writer == refresh)
     {
-        const bool success = write_gathered_records(ofs, *pw_rho, nspin, rhog, pw_world);
+        const auto opened = std::chrono::steady_clock::now();
+        bool reused = false;
+        const bool success = write_gathered_records(ofs, previous, reused, *pw_rho, nspin, rhog, pw_world);
+        if (detail)
+        {
+            const auto done = std::chrono::steady_clock::now();
+            std::fprintf(stderr, "RT_RHOG rank=%d writer=%d count=%d open=%.9g records=%.9g reused=%d ok=%d\n",
+                pw_world.rank(), writer, pw_rho->npwtot, std::chrono::duration<double>(opened-begin).count(),
+                std::chrono::duration<double>(done-opened).count(), int(reused), int(success));
+        }
         if (!success)
         {
             warn(os_warning, pw_world, "module_charge::write_rhog", "Failed to write density records to " + fchg);
