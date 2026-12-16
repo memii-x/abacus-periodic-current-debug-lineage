@@ -45,10 +45,13 @@ class ZoneStep
   public:
     using Density = module_dm::DensityMatrix<ZoneScalar, double>;
     using Wave = ZoneWave::Wave;
+    enum class Frame { None, Full, Representatives };
     static std::unique_ptr<ZoneStep> request(int step, bool compatible, bool allow_native,
-                                             bool needs_trial_dmk, bool fixed_frame);
+                                             bool needs_trial_dmk, Frame frame);
     ~ZoneStep();
     bool feedback() const { return !check_; }
+    // A representative carries a star weight, not the density of its rotated members.
+    bool provides_density() const { return feedback() && !representatives_; }
     void begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
                const hamilt::HContainer<ZoneScalar>& old_h, const hamilt::HContainer<ZoneScalar>& old_s);
     static bool collinear_layout(int spins, const std::vector<int>& isk, const ModuleBase::matrix& weights);
@@ -62,7 +65,7 @@ class ZoneStep
 
   private:
     enum class Reuse { None, Fold, Right, Series, Plane, Both };
-    ZoneStep(int step, bool check, Reuse reuse);
+    ZoneStep(int step, bool check, Reuse reuse, bool representatives);
     struct State;
     static int prefix(const ModuleBase::matrix& weights, int first, int nk);
     static Reuse interval_mode();
@@ -75,6 +78,7 @@ class ZoneStep
     int step_;
     bool check_;
     const Reuse reuse_;
+    const bool representatives_;
 };
 } // namespace module_rt
 #endif

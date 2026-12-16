@@ -1765,11 +1765,25 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
 #ifdef __MPI
         const bool spinor = std::is_same<TR, std::complex<double>>::value
             && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_);
-        const bool identity_frame = this->inp_->td_fixed_sewing_frame && this->rt_identity_full_bz_
-            && this->inp_->nspin == 1 && !this->inp_->dft_plus_u && this->inp_->fixed_atoms;
+        using Frame = module_rt::ZoneStep::Frame;
+        Frame frame = Frame::None;
+        if (this->inp_->td_fixed_sewing_frame && this->inp_->nspin == 1 && !this->inp_->dft_plus_u
+            && this->inp_->fixed_atoms)
+        {
+            if (this->inp_->td_kpoint_symmetry && !this->rt_identity_full_bz_
+                && this->kv.kstars.size() == static_cast<std::size_t>(this->kv.get_nks()))
+            {
+                frame = Frame::Representatives;
+            }
+            else if (this->rt_identity_full_bz_ && !this->inp_->td_kpoint_symmetry)
+            {
+                frame = Frame::Full;
+            }
+        }
+        const bool ordinary = !this->inp_->td_fixed_sewing_frame && !this->inp_->td_kpoint_symmetry;
         const bool scalar = std::is_same<TR, double>::value && std::is_same<Device, base_device::DEVICE_CPU>::value
             && this->inp_->propagator == 3 && apply_orthonormalization
-            && (!this->inp_->td_fixed_sewing_frame || identity_frame) && !this->inp_->td_kpoint_symmetry
+            && (ordinary || frame != Frame::None)
             && this->kv.get_nks() == this->pelec->wg.nr
             && module_rt::ZoneStep::collinear_layout(this->inp_->nspin, this->kv.isk, this->pelec->wg);
         const bool compatible = (spinor || scalar) && !this->exx_info_.info_global.cal_exx
@@ -1782,7 +1796,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const bool legacy_u = this->inp_->dft_plus_u == 2 && this->inp_->occ_mat_ctrl != 2;
         const bool needs_trial_dmk = legacy_u || this->inp_->deepks_scf;
         const bool allow_native = std::is_same<TR, double>::value;
-        this->zone_ = module_rt::ZoneStep::request(istep, compatible, allow_native, needs_trial_dmk, identity_frame);
+        this->zone_ = module_rt::ZoneStep::request(istep, compatible, allow_native, needs_trial_dmk, frame);
         if (!this->zone_ || !this->zone_->feedback())
 #endif
         {
@@ -2050,7 +2064,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
                                                this->maxniter, this->pv);
         this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log);
         route.mark(4);
-        if (conv_esolver && this->zone_->feedback())
+        if (conv_esolver && this->zone_->provides_density())
         {
 
             // This pilot retains every orbital export, real density and onsite update.
@@ -2923,7 +2937,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
 #ifdef __MPI
-    if (!this->zone_ || !this->zone_->feedback())
+    if (!this->zone_ || !this->zone_->provides_density())
 #endif
     {
         module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
@@ -3393,8 +3407,22 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     BaseCell& basecell, ModuleBase::matrix& force, ModuleBase::matrix* raw_force)
 {
+    int skip_edm = 0;
+    if (this->inp_->td_stype == 2 && this->inp_->esolver_type == "tddft")
+    {
+        const char* option = std::getenv("ABACUS_RT_SKIP_EDM");
+        skip_edm = option && std::string(option) == "1" && !this->inp_->td_sewing_diagnostics;
+        Parallel_Reduce::reduce_min(skip_edm);
+    }
     if (!this->inp_->td_kpoint_symmetry && !this->inp_->td_fixed_sewing_frame)
     {
+        // The ordinary CalEDM fallback calls dm_from_psi, leaving the cursor on the last k.
+        if (skip_edm && (this->inp_->cal_force || this->inp_->cal_stress)
+            && this->dmat.dm->edmk.empty() && this->psi->get_nk() > 0)
+        {
+            const int last_k = this->psi->get_nk() - 1;
+            this->psi->fix_k(last_k);
+        }
         ESolver_KS_LCAO<std::complex<double>, TR>::cal_force(basecell, force);
         return;
     }
@@ -3447,7 +3475,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     const auto& accepted_density = this->rt_accepted_density_->accepted_values(
         this->rt_accepted_state_->identity());
     full_density.dm->import_dmr_values(accepted_density, this->pv);
-    module_dm::edm_tddft(this->pv, full_density, *this->rt_full_grid_, this->rt_endpoint_hamilt_.get());
+    if (skip_edm)
+    {
+        // The full-grid EDM loop only advances the endpoint cursor, never the full Psi.
+        const int last_k = this->rt_full_grid_->get_nks() - 1;
+        this->rt_endpoint_hamilt_->updateHk(last_k);
+    }
+    else
+    {
+        module_dm::edm_tddft(this->pv, full_density, *this->rt_full_grid_, this->rt_endpoint_hamilt_.get());
+    }
     if (this->inp_->td_sewing_diagnostics)
     {
         std::vector<const std::complex<double>*> energy_density;

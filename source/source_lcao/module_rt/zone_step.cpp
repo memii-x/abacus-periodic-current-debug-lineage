@@ -175,13 +175,17 @@ struct ZoneStep::State
         }
     }
 
-    void solve(Reuse reuse)
+    void solve(Reuse reuse, bool representatives)
     {
         std::string failure;
         bool ok = true;
         try
         {
-            if (reuse == Reuse::None)
+            if (representatives)
+            {
+                math->propose_representatives({hr, sr, history_h, history_s}, left, trial);
+            }
+            else if (reuse == Reuse::None)
             {
                 math->propose({hr, sr, history_h, history_s}, left, trial);
             }
@@ -211,14 +215,18 @@ struct ZoneStep::State
         {
             throw std::runtime_error("Zone trial failed before density exchange " + failure);
         }
+        if (representatives)
+        {
+            return;
+        }
         d->distribute(trial.pauli, local_density);
 
         if(ac::shared().fast)grid_transfer::cache().bind(trial.pauli,d->graph(),{});
     }
 };
 
-ZoneStep::ZoneStep(int step, bool check, Reuse reuse)
-    : step_(step), check_(check), reuse_(reuse) {}
+ZoneStep::ZoneStep(int step, bool check, Reuse reuse, bool representatives)
+    : step_(step), check_(check), reuse_(reuse), representatives_(representatives) {}
 ZoneStep::~ZoneStep() = default;
 
 void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
@@ -355,8 +363,12 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
 
 void ZoneStep::sweep(State& t, Wave& wave, ModuleBase::matrix& energies)
 {
-    t.solve(reuse_);
-    t.dc = check_ ? t.wave->return_columns(t.trial.coefficients, wave, true) : 0.0;
+    t.solve(reuse_, representatives_);
+    // The host must sew each trial, even when this iteration will be rejected.
+    if (check_ || representatives_)
+    {
+        t.dc = t.wave->return_columns(t.trial.coefficients, wave, check_);
+    }
     t.bands_to_host(energies, check_);
     t.pending = true;
 }
@@ -374,7 +386,7 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
         emit(*channel, target, iteration, log);
         local.push_back(&channel->local_density);
     }
-    if (feedback())
+    if (provides_density())
     {
         target.import_zone_channels(local, channels_.front()->layout);
     }
@@ -400,6 +412,12 @@ void ZoneStep::emit(State& t, Density& target, int iteration, std::ostream& log)
                     << " backend=CPU" << std::endl;
             }
         }
+    }
+    if (representatives_)
+    {
+        report(t, iteration, 0.0, log);
+        t.delivered = true;
+        return;
     }
     double dd = 0;
     auto& local = *target.get_dmr_ptr(t.spin + 1);
@@ -433,6 +451,10 @@ void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& lo
         << "RT_ZONE step=" << step_ << " iter=" << iteration << " mode=" << (check_ ? "check" : "feedback")
         << " nk=" << t.nk << " occupied=" << t.occupied << " DMR=" << t.d->graph().size()
         << " seconds_local=" << elapsed;
+    if (representatives_)
+    {
+        row << " density=sewn";
+    }
     if (t.real_h)
     {
         row << " spin=" << t.spin << " offset=" << t.offset;
@@ -463,7 +485,11 @@ void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& lo
     }
     if (check_)
     {
-        row << " dC=" << t.dc << " dE_Ry=" << t.de << " dDMR=" << dd;
+        row << " dC=" << t.dc << " dE_Ry=" << t.de;
+        if (!representatives_)
+        {
+            row << " dDMR=" << dd;
+        }
     }
     log << row.str() << std::endl;
     if (check_ && (t.dc > 1.e-9 || t.de > 1.e-10 || dd > 1.e-10))
@@ -523,7 +549,7 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
     {
         throw std::logic_error("Zone acceptance out of sequence");
     }
-    if (accepted && !check_)
+    if (accepted && provides_density())
     {
         t.wave->return_columns(t.trial.coefficients, wave, false);
 

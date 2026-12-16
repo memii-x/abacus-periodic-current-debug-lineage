@@ -52,7 +52,7 @@ class ZoneMathRecoveryTest
         ZoneTrial actual;
         actual.coefficients.resize(4);
         actual.energies.resize(2);
-        math.solve(math.left_, actual, &h);
+        math.solve(math.left_, actual, &h, true);
         EXPECT_EQ(actual.recovered_k, 1);
         const double defect = 1.0001 * 1.0001 - 1.0;
         EXPECT_NEAR(actual.max_defect_squared, defect * defect, 1.e-14);
@@ -171,6 +171,13 @@ TEST(ZoneMath, ScalarFixedFrameReturnsPhysicalColumnsEnergyAndDensity)
     ASSERT_EQ(trial.coefficients.size(), 2u);
     ASSERT_EQ(trial.energies.size(), 1u);
     ASSERT_EQ(trial.pauli.size(), 4u);
+
+    module_rt::ZoneTrial representative;
+    representative.pauli.assign(4, 42.0);
+    math.propose_representatives(op, prev, representative);
+    EXPECT_TRUE(representative.pauli.empty());
+    EXPECT_EQ(representative.coefficients, trial.coefficients);
+    EXPECT_EQ(representative.energies, trial.energies);
 
     // Independent row-major CN solve. Both generators use A_stage, with distinct S*V.
     const double k = 2 * std::acos(-1.) * shape.points[0].x;

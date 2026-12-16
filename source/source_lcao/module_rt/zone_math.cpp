@@ -351,7 +351,8 @@ double ZoneMath::retry_point(int local, const ZoneBlocks& current_h, DenseKWorks
     return defect_squared;
 }
 
-void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlocks* current_h)
+void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlocks* current_h,
+                     bool form_density)
 {
     const bool reuse = current_h != nullptr;
     int recovered[tile_width] = {};
@@ -410,6 +411,10 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlock
             }
             Scalar* dest = out.coefficients.data() + start;
             std::copy_n(point.result.data(), columns_, dest);
+            if (!form_density)
+            {
+                return;
+            }
             const double weight = shape_.weights[local];
             if(paired_here){
                 auto* uv=plane_->stage(local);
@@ -593,7 +598,16 @@ int ZoneMath::scalar_metrics() const
 
 void ZoneMath::propose(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out)
 {
-    sweep(op.h, &op, previous, out);
+    sweep(op.h, &op, previous, out, true);
+}
+
+void ZoneMath::propose_representatives(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out)
+{
+    if (!fields_.frame)
+    {
+        throw std::logic_error("Representative propagation requires a fixed sewing frame");
+    }
+    sweep(op.h, &op, previous, out, false);
 }
 
 void ZoneMath::propose_interval(const ZoneBlocks& h, ZoneTrial& out)
@@ -602,10 +616,11 @@ void ZoneMath::propose_interval(const ZoneBlocks& h, ZoneTrial& out)
     {
         throw std::logic_error("Missing zone interval");
     }
-    sweep(h, nullptr, left_, out);
+    sweep(h, nullptr, left_, out, true);
 }
 
-void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous, ZoneTrial& out)
+void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous,
+                     ZoneTrial& out, bool form_density)
 {
     const ZoneBlocks* current_h = full ? nullptr : &h;
     const int nk = static_cast<int>(shape_.points.size());
@@ -615,7 +630,8 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
     }
     out.coefficients.resize(previous.size());
     out.energies.resize(std::size_t(nk) * shape_.occupied);
-    ZoneBlocks total(graphs_.density.size());
+    const std::size_t size = form_density ? graphs_.density.size() : 0;
+    ZoneBlocks total(size);
     out.series_hits = 0;
     out.recovered_k = 0;
     out.max_defect_squared = 0.0;
@@ -644,7 +660,11 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
             fold(graphs_.old_h, left_h_, full->old_h, 4, nullptr);
             fold(graphs_.old_s, left_s_, full->old_s, 5, nullptr);
         }
-        solve(previous, out, current_h);
+        solve(previous, out, current_h, form_density);
+        if (!form_density)
+        {
+            continue;
+        }
         if(out.plane_points && plane_->paired() && startup::same(graphs_.h,graphs_.density)){
             const int tail=start_+count_;
             if(tail%out.plane_points==0)plane_->density(tail-out.plane_points,total,density_.pairs,tail==nk);
@@ -653,6 +673,11 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
         {
             add_density(total, nullptr);
         }
+    }
+    if (!form_density)
+    {
+        out.pauli.clear();
+        return;
     }
     if (graphs_.density.kind() == ZoneBasis::Scalar)
     {

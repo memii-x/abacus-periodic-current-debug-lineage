@@ -71,7 +71,7 @@ bool ZoneStep::collinear_layout(int spins, const std::vector<int>& isk, const Mo
 }
 
 std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allow_native,
-                                            bool needs_trial_dmk, bool fixed_frame)
+                                            bool needs_trial_dmk, Frame frame)
 {
     const char* option = std::getenv("ABACUS_RT_ZONE");
     const std::string mode = option ? option : "off";
@@ -83,11 +83,14 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
     const bool native = feedback && allow_native && (!compatible || needs_trial_dmk);
     const bool allowed = off || native || (compatible && !prints_band_energy_matrix()
                                   && inactive("ABACUS_RT_K_OWNER") && inactive("ABACUS_RT_FOLD"));
-    int flags[] = {off || native, check, feedback && !native, !allowed || !(off || check || feedback)};
-    Parallel_Reduce::reduce_all(flags, 4);
-    if (flags[3] || (flags[0] > 0) + (flags[1] > 0) + (flags[2] > 0) != 1)
+    const bool representatives = frame == Frame::Representatives;
+    const bool selected = !off && !native;
+    int flags[] = {off || native, check, feedback && !native, !allowed || !(off || check || feedback),
+                   selected && representatives, selected && !representatives};
+    Parallel_Reduce::reduce_all(flags, 6);
+    if (flags[3] || (flags[4] && flags[5]) || (flags[0] > 0) + (flags[1] > 0) + (flags[2] > 0) != 1)
     {
-        throw std::invalid_argument("ABACUS_RT_ZONE requires one compatible full-zone CPU mode");
+        throw std::invalid_argument("ABACUS_RT_ZONE requires one compatible CPU propagation mode");
     }
     if (off || native)
     {
@@ -99,8 +102,8 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
         return nullptr;
     }
     // The interval cache holds physical operators, not fixed-frame operators.
-    const Reuse reuse = fixed_frame ? Reuse::None : interval_mode();
-    return std::unique_ptr<ZoneStep>(new ZoneStep(step, check, reuse));
+    const Reuse reuse = frame == Frame::None ? interval_mode() : Reuse::None;
+    return std::unique_ptr<ZoneStep>(new ZoneStep(step, check, reuse, representatives));
 }
 
 ZoneStep::Reuse ZoneStep::interval_mode()

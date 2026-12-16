@@ -2,6 +2,7 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/constants.h"
+#include "source_base/parallel_reduce.h"
 #include "source_cell/klist.h"
 #include "source_estate/module_dm/dm_holder.h"
 #include "source_estate/module_dm/density_matrix.h"
@@ -9,6 +10,9 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdlib>
+#include <string>
 #include <memory>
 #include <limits>
 #include <stdexcept>
@@ -168,6 +172,7 @@ void check_overlap_force(const int channels, const bool distribute_rows, const b
             density.dm = new module_dm::DensityMatrix<Complex,double>(&layout,channels,points.kvec_d,2,nspin);
             Endpoint endpoint(layout);
             double expected[3] = {};
+            std::vector<double> expected_terms;
             std::vector<Dense> expected_h;
             std::vector<Dense> expected_q;
             std::vector<Dense> expected_b;
@@ -208,7 +213,9 @@ void check_overlap_force(const int channels, const bool distribute_rows, const b
                     const auto second = multiply(qt,dot);
                     expected_b.push_back(d);
                     expected_y.push_back(dot);
-                    expected[dir] += (2.0*(first[0]+first[3])-second[0]-second[3]).real();
+                    const double term = (2.0*(first[0]+first[3])-second[0]-second[3]).real();
+                    expected[dir] += term;
+                    expected_terms.push_back(term);
                 }
             }
             const auto before = density.dm->get_dmk_vec();
@@ -237,7 +244,17 @@ void check_overlap_force(const int channels, const bool distribute_rows, const b
                     { EXPECT_NEAR(std::abs(actual[m][i]-wanted[i]), 0.0, 1e-14); }
                 }
             };
-            module_rt::force_rt_overlap_kernel(force,density,endpoint,points,layout,cell,derivatives,phase,a,electric_ry,observer);
+            std::vector<double> terms(expected_terms.size(), 0.0);
+            module_rt::OverlapForcePath path;
+            path.increments = &terms;
+            module_rt::force_rt_overlap_kernel(force, density, endpoint, points, layout, cell,
+                                              derivatives, phase, a, electric_ry, observer, path);
+            const int count = static_cast<int>(terms.size());
+            Parallel_Reduce::reduce_comm_in_place(terms.data(), count, MPI_SUM, layout.comm());
+            for (int i = 0; i < count; ++i)
+            {
+                EXPECT_NEAR(terms[i], expected_terms[i], 2.e-13);
+            }
             EXPECT_EQ(observed, 3*points.get_nks());
             ModuleBase::matrix unobserved(1,3);
             module_rt::force_rt_overlap_kernel(unobserved,density,endpoint,points,layout,cell,derivatives,phase,a,electric_ry,no_observer);
@@ -430,4 +447,163 @@ TEST(ForceRtOverlapKernel, SpinorCoherencesFinitePhaseAndEmptyColumns)
 TEST(ForceRtOverlapKernel, SpinorCoherencesFinitePhaseAndEmptyRows)
 {
     check_overlap_force(1, true, true);
+}
+
+namespace
+{
+class ForceMode
+{
+public:
+    ForceMode()
+    {
+        const char* prior = std::getenv("ABACUS_RT_FORCE");
+        if (prior)
+        {
+            saved_ = prior;
+            present_ = true;
+        }
+    }
+
+    ~ForceMode()
+    {
+        if (present_)
+        {
+            set(saved_.c_str());
+        }
+        else
+        {
+            set(nullptr);
+        }
+    }
+
+    void set(const char* mode) const
+    {
+#ifdef _WIN32
+        const char* value = mode ? mode : "";
+        EXPECT_EQ(0, _putenv_s("ABACUS_RT_FORCE", value));
+#else
+        if (mode)
+        {
+            EXPECT_EQ(0, setenv("ABACUS_RT_FORCE", mode, 1));
+        }
+        else
+        {
+            EXPECT_EQ(0, unsetenv("ABACUS_RT_FORCE"));
+        }
+#endif
+    }
+
+private:
+    std::string saved_;
+    bool present_ = false;
+};
+} // namespace
+
+TEST(ForceRtOverlapKernel, DiagonalSpinChannelsObserverAndFailure)
+{
+    ForceMode mode;
+    mode.set("diagonal");
+    check_overlap_force(1, false, false);
+    check_overlap_force(2, true, false);
+    check_overlap_force(1, false, true);
+}
+
+TEST(ForceRtOverlapKernel, DiagonalTwoAtomsReversedGrid)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    ASSERT_TRUE(size == 1 || size == 2 || size == 4);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    std::vector<int> ranks(size);
+    for (int i = 0; i < size; ++i)
+    {
+        ranks[i] = size - 1 - i;
+    }
+    const int rows = size == 4 ? 2 : 1;
+    const int columns = size / rows;
+    Cblacs_gridmap(&context, ranks.data(), rows, rows, columns);
+    {
+        Parallel_Orbitals layout;
+        layout.set(2, 2, 1, context);
+        const int trace[2] = {0, 1};
+        layout.set_atomic_trace(trace, 2, 2);
+        UnitCell cell;
+        Atom atom;
+        cell.atoms = &atom;
+        cell.ntype = 1;
+        cell.nat = 2;
+        cell.lat0 = 1.0;
+        cell.latvec = ModuleBase::Matrix3(1,0,0,0,1,0,0,0,1);
+        cell.a1 = {1,0,0};
+        cell.a2 = {0,1,0};
+        cell.a3 = {0,0,1};
+        cell.st.iat2it = new int[2]{0,0};
+        cell.st.iat2ia = new int[2]{0,1};
+        atom.na = 2;
+        atom.nw = 1;
+        atom.tau = {{0,0,0},{0.31,0.2,0.1}};
+        cell.set_iat2iwt_for_test({0,1}, 1);
+
+        K_Vectors points;
+        points.set_nks(1);
+        points.para_k.kpar = 1;
+        points.kvec_d.push_back({0.17,0.04,0});
+        points.isk.push_back(0);
+        const Dense h = {0.8,Complex(0.11,0.17),Complex(-0.08,0.09),1.25};
+        const Dense s = {1.4,Complex(0.2,0.1),Complex(0.2,-0.1),1.1};
+        const Dense d = {0.5,Complex(-0.08,0.04),Complex(-0.08,-0.04),0.25};
+        Endpoint endpoint(layout);
+        endpoint.append(h, s);
+        module_dm::Setup_DM<Complex> density;
+        density.dm = new module_dm::DensityMatrix<Complex,double>(&layout, 1, points.kvec_d, 1, 1);
+        density.dm->get_dmk_vec()[0] = local_block(d, layout);
+
+        // In a 2x2 grid the off-diagonal force contributions live on ranks
+        // without a diagonal element. A total trace alone misses swapped atoms.
+        hamilt::HContainer<double> derivative(&layout);
+        for (int i = 0; i < 2; ++i)
+        {
+            for (int j = 0; j < 2; ++j)
+            {
+                if (!layout.is_invalid_atom_pair(i, j))
+                {
+                    hamilt::AtomPair<double> pair(i, j, 1, 0, 0, &layout);
+                    pair.allocate(nullptr, true);
+                    pair.get_pointer(0)[0] = 0.12 + 0.03 * i + 0.14 * j;
+                    derivative.insert_pair(pair);
+                }
+            }
+        }
+        const std::vector<hamilt::HContainer<double>*> axes(3, &derivative);
+        const ModuleBase::Vector3<double> a(0.21,0,0);
+        const ModuleBase::Vector3<double> electric(0.13,0,0);
+        std::map<ModuleBase::Vector3<int>, Complex> phase;
+        phase[{1,0,0}] = std::polar(1.0,a.x);
+        const module_rt::OverlapForceObserver observer;
+        ForceMode mode;
+        mode.set(nullptr);
+        ModuleBase::matrix reference(2,3);
+        module_rt::force_rt_overlap_kernel(reference, density, endpoint, points, layout, cell,
+                                          axes, phase, a, electric, observer);
+        EXPECT_GT(std::abs(reference(0,0) - reference(1,0)), 1.e-4);
+        if (size > 1)
+        {
+            const char* choice = rank == 0 ? "diagonal" : "off";
+            mode.set(choice);
+            ModuleBase::matrix rejected(2,3);
+            EXPECT_THROW(module_rt::force_rt_overlap_kernel(rejected, density, endpoint, points, layout, cell,
+                                                          axes, phase, a, electric, observer), std::invalid_argument);
+        }
+        mode.set("diagonal");
+        ModuleBase::matrix actual(2,3);
+        module_rt::force_rt_overlap_kernel(actual, density, endpoint, points, layout, cell,
+                                          axes, phase, a, electric, observer);
+        for (int i = 0; i < 6; ++i)
+        {
+            EXPECT_NEAR(actual.c[i], reference.c[i], 2.e-13);
+        }
+    }
+    Cblacs_gridexit(context);
 }

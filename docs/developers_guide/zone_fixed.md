@@ -37,3 +37,34 @@ integration test compares a complete 14³ grid with its 504 representative
 points at a finite z-directed probe. These checks do not establish long-time
 convergence, transfer to another spin channel, or acceleration of an arbitrary
 mesh.
+
+## Representative propagation
+
+For a scalar nonmagnetic fixed-frame run with symmetry reduction, feedback
+assigns whole representative k points to ranks. Their weights include spin
+degeneracy and star multiplicity. Each iteration returns occupied columns in
+the physical endpoint frame and updates the band energies. The host forms
+the weighted density matrix and restores every star before building the
+grid density. No direct Fourier sum over representatives is used. Rejected
+trials always start again from the accepted left endpoint. The diagnostic
+density=sewn indicates this route. Its elapsed time includes restoration.
+Check mode compares returned columns and band energies against the native
+propagator. The restored density is computed by the same host in both modes.
+
+## Optional force experiments
+
+ABACUS_RT_FORCE=diagonal selects the distributed hybrid-gauge overlap
+contraction. Given the weighted stored density D and physical H, solve
+
+    S^T X = conj(H) D
+
+so X is the transpose of D^T H† S^(-1). For each local column i belonging
+to an atom, sum the real parts of 2 X_ji G_ji - D_ji P_ji over owned rows j.
+G and P retain the original overlap-gradient and field-dependent folding.
+Reduce the per-atom values. This eliminates the inverse and six square
+products used solely for their diagonals. No Hermiticity of H is assumed.
+
+ABACUS_RT_SKIP_EDM=1 skips unused energy-density construction for ordinary
+hybrid-gauge TD force evaluation. Fixed-frame diagnostic snapshots keep
+their full energy density. The force still uses the physical density and
+the original field clock. Both options default to the original behavior.

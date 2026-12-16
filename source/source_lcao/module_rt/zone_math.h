@@ -71,6 +71,9 @@ class ZoneMath
              bool series, bool planes);
     void propose(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out);
 
+    // Return physical columns and band energies. The host restores each full star.
+    void propose_representatives(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out);
+
     // Bind once after transporting the left endpoint, never across time steps.
     void bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s,
                        ZoneBlocks previous, bool fixed_right);
@@ -92,9 +95,10 @@ class ZoneMath
     };
     Table phases(const ZoneMap& graph, const ZoneVector& field, bool old) const;
     void fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot, const int* ids);
-    void sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous, ZoneTrial& out);
+    void sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous,
+               ZoneTrial& out, bool form_density);
     double retry_point(int local, const ZoneBlocks& current_h, DenseKWorkspace& point, double* energy) const;
-    void solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlocks* current_h);
+    void solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlocks* current_h, bool form_density);
     void add_density(ZoneBlocks& total, const int* ids);
     ZoneDimensions shape_;
     ZoneGeometry graphs_;
