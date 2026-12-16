@@ -978,3 +978,27 @@ TEST(StickScopeTest, RankAlignmentAndLifetime)
     }
     EXPECT_EQ(&parent, StickScope::current());
 }
+
+TEST(StickScopeTest, LocalPagesAndAlternatingAlignment)
+{
+    for (const int page : {4096,65536})
+    {
+        for (const int nz : {50,480})
+        {
+            for (const int count : {1,854,857,1810})
+            {
+                const auto pitch = ModulePW::StickScope::local_pitch(count,nz,page);
+                EXPECT_EQ(0u,pitch%page);
+                const auto needed = std::size_t(count*nz+4)*16;
+                EXPECT_GE(pitch,needed);
+                EXPECT_LT(pitch,needed+page);
+                for (int rank = 0; rank < 8; ++rank)
+                {
+                    const auto first = rank*2*pitch;
+                    EXPECT_LE(first+needed,first+pitch);
+                    EXPECT_LE(first+pitch+needed,(rank+1)*2*pitch);
+                }
+            }
+        }
+    }
+}

@@ -38,7 +38,8 @@ bool reserve_sticks(StickScope& scope, std::size_t bytes, const Parallel::ParaWo
         fd = mkstemp(file);
         if (fd >= 0)
         {
-            if (posix_fallocate(fd, 0, bytes) == 0) { path = file; }
+            const int status = scope.local ? ftruncate(fd, bytes) : posix_fallocate(fd, 0, bytes);
+            if (!status) { path = file; }
             else { unlink(file); }
         }
     }
@@ -49,7 +50,13 @@ bool reserve_sticks(StickScope& scope, std::size_t bytes, const Parallel::ParaWo
     if (fd >= 0 && !path.empty() && !fstat(fd, &info) && info.st_uid == geteuid()
         && info.st_size == static_cast<off_t>(bytes))
     {
-        data = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        // Allocate from the thread pinned to each rank, on page
+        // boundaries. Map only after backing has been reserved.
+        const std::size_t chunk = bytes/world.size();
+        if (!scope.local || !posix_fallocate(fd, chunk*world.rank(), chunk))
+        {
+            data = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        }
     }
     if (fd >= 0) { close(fd); }
     int failed = data == MAP_FAILED;
@@ -80,25 +87,62 @@ class StickView
         if (!scope || scope->unavailable || !std::is_same<T,double>::value
             || pw.gamma_only || pw.poolnproc <= 1) { return; }
         world_ = Parallel::ParaWorld::make_mpi_ptr("FFT", pw.pool_world);
-        // This collective also makes sure all readers of the previous
-        // transform have finished before any rank overwrites its lines.
+        // For the single buffer the collective below must precede
+        // every transform. Alternating buffers only need it on growth.
         const bool skip = !local || !pw.nst_per || !pw.istot2ixy || pw.nplane <= 0 || pw.nst <= 0
                    || pw.poolrank != world_->rank() || pw.poolnproc != world_->size()
                    || reinterpret_cast<std::uintptr_t>(local)%sizeof(Value) != 0;
         int shift = skip ? -1 : int(reinterpret_cast<std::uintptr_t>(local)%64/sizeof(Value));
-        std::vector<int> shifts(pw.poolnproc);
-        Parallel::allgather_int(shift, shifts.data(), *world_);
-        if (std::find(shifts.begin(), shifts.end(), -1) != shifts.end()) { return; }
-        std::size_t size = 0;
-        for (int i = 0; i < pw.poolnproc; ++i) { size += StickScope::pitch(pw.nst_per[i], pw.nz) + 4; }
-        if (!reserve_sticks(*scope, size*sizeof(Value), *world_)) { return; }
+        std::size_t bytes = 0;
+        if (scope->local)
+        {
+            if (!pw.nst_per || !pw.numz || (!scope->shifts.empty() && int(scope->shifts.size()) != pw.poolnproc)
+                || *std::min_element(pw.nst_per,pw.nst_per+pw.poolnproc) <= 0
+                || *std::min_element(pw.numz,pw.numz+pw.poolnproc) <= 0) { return; }
+            const auto max_sticks = *std::max_element(pw.nst_per,pw.nst_per+pw.poolnproc);
+            const auto pitch = StickScope::local_pitch(max_sticks, pw.nz, getpagesize());
+            bytes = 2*pitch*pw.poolnproc;
+        }
+        else
+        {
+            for (int i = 0; i < pw.poolnproc; ++i)
+            {
+                bytes += (StickScope::pitch(pw.nst_per[i], pw.nz)+4)*sizeof(Value);
+            }
+        }
+        if (!scope->local || bytes > scope->bytes)
+        {
+            scope->shifts.resize(pw.poolnproc);
+            Parallel::allgather_int(shift, scope->shifts.data(), *world_);
+            ++scope->gathers;
+            if (std::find(scope->shifts.begin(), scope->shifts.end(), -1) != scope->shifts.end())
+            {
+                if (scope->local) { scope->unavailable = true; }
+                return;
+            }
+            if (!reserve_sticks(*scope, bytes, *world_)) { return; }
+        }
         scope_ = scope;
         auto* base = static_cast<Value*>(scope->storage.get());
         segments_.resize(pw.poolnproc);
+        const auto stride = scope->bytes/(2*sizeof(Value)*pw.poolnproc);
+        const int slot = (scope->forward+scope->backward)%2;
+        if (scope->local) { base += stride*slot; }
         for (int i = 0; i < pw.poolnproc; ++i)
         {
-            segments_[i] = base + shifts[i];
-            base += StickScope::pitch(pw.nst_per[i], pw.nz) + 4;
+            segments_[i] = base + scope->shifts[i];
+            if (i+1 < pw.poolnproc)
+            {
+                base += scope->local ? 2*stride : StickScope::pitch(pw.nst_per[i], pw.nz) + 4;
+            }
+        }
+        // A different PW grid may own scratch at a different alignment.
+        // In that case execute its FFT in the native array and stage locally.
+        if (shift != scope->shifts[pw.poolrank])
+        {
+            staged_ = segments_[pw.poolrank];
+            ++scope->staged;
+            return;
         }
         local = segments_[pw.poolrank];
 #endif
@@ -123,6 +167,7 @@ class StickView
         // The inverse reads those intervals only after all z FFTs finish.
         if (!forward)
         {
+            if (staged_) { std::copy_n(in, pw.nst*pw.nz, staged_); }
 #pragma omp parallel for schedule(static)
             for (int t = 0; t < pw.nrxx; ++t) { out[t] = Value(); }
             Parallel::barrier(*world_);
@@ -131,9 +176,15 @@ class StickView
         const int n = pw.nplane;
 #pragma omp parallel
         {
+            // Visit the local segment first and rotate the starting
+            // owner to avoid all processes starting on the same pages.
+            const int start = scope_->local ? pw.poolrank : 0;
             int first = 0;
-            for (int rank = 0; rank < pw.poolnproc; ++rank)
+            for (int i = 0; i < start; ++i) { first += pw.nst_per[i]; }
+            for (int k = 0; k < pw.poolnproc; ++k)
             {
+                const int rank = (start+k)%pw.poolnproc;
+                if (rank == 0) { first = 0; }
                 Value* sticks = segments_[rank] + pw.startz_current;
                 const int count = pw.nst_per[rank];
 #pragma omp for schedule(static) nowait
@@ -147,7 +198,11 @@ class StickView
                 first += count;
             }
         }
-        if (forward) { Parallel::barrier(*world_); }
+        if (forward)
+        {
+            Parallel::barrier(*world_);
+            if (staged_) { std::copy_n(staged_, pw.nst*pw.nz, out); }
+        }
         if (!expected.empty())
         {
             const int count = forward ? pw.nst*pw.nz : pw.nrxx;
@@ -165,6 +220,7 @@ class StickView
 
   private:
     const PW_Basis& pw_;
+    Value* staged_ = nullptr;
     StickScope* scope_ = nullptr;
     std::unique_ptr<Parallel::ParaWorld> world_;
     std::vector<Value*> segments_;

@@ -789,3 +789,16 @@ On the first use in each direction compare every transferred value
 with the regular exchange. Revert to reference data and disable the
 path if they disagree. The scope ends with the MD loop. No changes
 to floating-point precision, frequency support or MPI ownership.
+
+### Place the shared FFT storage by owner
+
+ABACUS_RT_FFT_EXCHANGE=local reserves two page-rounded segments per
+rank. Each rank backs its own part of the shared file before mapping.
+Iterate owners in cyclic order starting at the current rank. A buffer
+cannot be used again until the intervening transfer's barrier, which
+all ranks enter after consuming the older buffer. Gather alignment
+offsets at allocation only. If another basis needs different alignment,
+stage that rank's contiguous sticks in its original FFT array.
+Keep the first direct/reference comparison for both directions.
+RT_STICK_PAGES shows the mapping resident on rank zero, when provided
+by Linux. It does not count physical pages absent from that mapping.

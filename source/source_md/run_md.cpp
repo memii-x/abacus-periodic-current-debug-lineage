@@ -3,6 +3,8 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <cstdint>
 #include "source_io/module_current/current_streams.h"
 
 #include "source_base/constants.h"
@@ -130,10 +132,15 @@ void md_line(MDCell& mdcell,
         && input.basis_type == "lcao" && input.td_stype == 2 && input.nspin == 1
         && (input.out_wfc_lcao == 2 || mdp.md_restart);
     const char* exchange = std::getenv("ABACUS_RT_FFT_EXCHANGE");
-    int shared = exchange && !std::strcmp(exchange,"shared") && scalar_td
-        && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1;
+    int shared = 0;
+    if (exchange && scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1)
+    {
+        if (!std::strcmp(exchange,"shared")) { shared = 1; }
+        if (!std::strcmp(exchange,"local")) { shared = 2; }
+    }
     if (scalar_td) { Parallel_Reduce::reduce_min(shared); }
     ModulePW::StickScope sticks(shared != 0);
+    sticks.local = shared == 2;
     const bool direct_replay = scalar_td && mdp.md_restart && mdcell.backing_unitcell().Coordinate == "Direct";
     if (ModuleRT::mobile_imaginary_rt(input) || direct_replay)
     {
@@ -256,9 +263,25 @@ void md_line(MDCell& mdcell,
 
     if (shared)
     {
-        std::fprintf(stderr, "RT_STICK_EXCHANGE rank=%d bytes=%zu forward=%d backward=%d checks=%d mismatch=%d unavailable=%d\n",
+        std::fprintf(stderr, "RT_STICK_EXCHANGE rank=%d bytes=%zu forward=%d backward=%d checks=%d mismatch=%d unavailable=%d gathers=%d staged=%d\n",
                      my_rank, sticks.bytes, sticks.forward, sticks.backward, sticks.checks,
-                     sticks.mismatch, int(sticks.unavailable));
+                     sticks.mismatch, int(sticks.unavailable), sticks.gathers, sticks.staged);
+#if defined(__linux__)
+        if (sticks.storage && my_rank == 0)
+        {
+            // These are pages mapped by rank zero, not a sum of RSS.
+            std::ifstream maps("/proc/self/numa_maps");
+            std::string line;
+            while (std::getline(maps, line))
+            {
+                const auto address = std::strtoull(line.c_str(), nullptr, 16);
+                if (address != reinterpret_cast<std::uintptr_t>(sticks.storage.get())) { continue; }
+                const auto pages = line.find(" N");
+                if (pages != std::string::npos) { std::fprintf(stderr,"RT_STICK_PAGES%s\n",line.c_str()+pages); }
+                break;
+            }
+        }
+#endif
     }
     delete mdrun;
     current_streams.close();
