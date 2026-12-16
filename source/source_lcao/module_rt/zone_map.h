@@ -39,6 +39,7 @@ class ZoneMap
     int size() const;
     const std::vector<ZonePair>& pairs() const { return pairs_; }
     void unpack(const std::vector<ZoneScalar>& values, std::vector<ZoneScalar>& out) const;
+    void unpack_real(const std::vector<double>& values, std::vector<ZoneScalar>& out) const;
     void extract(const std::vector<double>& global, std::vector<double>& local) const;
 
   private:

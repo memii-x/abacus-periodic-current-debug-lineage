@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -241,6 +243,23 @@ void ZoneMap::unpack(const std::vector<ZoneScalar>& values, std::vector<ZoneScal
     }
 }
 
+void ZoneMap::unpack_real(const std::vector<double>& values, std::vector<ZoneScalar>& out) const
+{
+    if (values.size() != permutation_.size())
+    {
+        throw std::invalid_argument("Real zone operator length");
+    }
+    out.resize(values.size());
+    // The constructor verifies that every destination occurs exactly once.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(values.size() >= 65536)
+#endif
+    for (int i = 0; i < static_cast<int>(values.size()); ++i)
+    {
+        out[permutation_[i]] = ZoneScalar(values[i], 0.0);
+    }
+}
+
 void ZoneMap::extract(const std::vector<double>& global, std::vector<double>& local) const
 {
     if (global.size() != permutation_.size())
@@ -257,6 +276,35 @@ void ZoneMap::extract(const std::vector<double>& global, std::vector<double>& lo
 #ifdef __MPI
 namespace
 {
+bool real_banks()
+{
+    const char* mode = std::getenv("ABACUS_RT_BANK");
+    return mode && std::strcmp(mode, "real") == 0;
+}
+
+// A permutation depends only on the complete rank-ordered AO description.
+// No pointers, communicator or operator values survive from an earlier call.
+struct ScalarIndex
+{
+    int rank = -1;
+    int basis = 0;
+    std::vector<int> keys;
+    ZoneMap mapping;
+
+    const ZoneMap& lookup(int n, int owner, const std::vector<int>& records)
+    {
+        if (rank != owner || basis != n || keys != records)
+        {
+            rank = -1;
+            mapping = ZoneMap(n, records, owner, ZoneBasis::Scalar);
+            keys = records;
+            basis = n;
+            rank = owner;
+        }
+        return mapping;
+    }
+};
+
 template<class T>
 std::vector<int> describe(const hamilt::HContainer<T>& bank, const Parallel_Orbitals& pv)
 {
@@ -326,6 +374,13 @@ ZoneLayout<T>::ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orb
     Parallel_Reduce::communicator_info(layout_.comm(), size, rank);
     const auto records = Parallel_Reduce::allgather_comm(local_keys_, layout_.comm());
     const int n = layout_.get_global_row_size();
+    if (kind == ZoneBasis::Scalar && real_banks())
+    {
+        // Only the latest graph, so a new decomposition cannot grow the cache.
+        static thread_local ScalarIndex previous;
+        map_ = previous.lookup(n, rank, records);
+        return;
+    }
     map_ = ZoneMap(n, records, rank, kind);
 }
 
@@ -377,6 +432,17 @@ template<>
 void ZoneLayout<double>::gather(const hamilt::HContainer<double>& local, std::vector<ZoneScalar>& out) const
 {
     const auto real = values(local);
+    int exchange_real = map_.kind() == ZoneBasis::Scalar && real_banks();
+    if (map_.kind() == ZoneBasis::Scalar)
+    {
+        // MPI type signatures must agree even with dissimilar rank environments.
+        Parallel_Reduce::reduce_comm_in_place(&exchange_real, 1, MPI_MIN, layout_.comm());
+    }
+    if (exchange_real)
+    {
+        map_.unpack_real(Parallel_Reduce::allgather_comm(real, layout_.comm()), out);
+        return;
+    }
     const std::vector<ZoneScalar> packed(real.begin(), real.end());
     const auto gathered = Parallel_Reduce::allgather_comm(packed, layout_.comm());
     map_.unpack(gathered, out);

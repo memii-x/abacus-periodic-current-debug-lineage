@@ -78,6 +78,7 @@ void Parallel_Reduce::reduce_comm_in_place(T* values, const int count,
     MPI_Allreduce(MPI_IN_PLACE, values, count, MPI_Type<T>::value, operation, communicator);
 }
 
+template std::vector<double> Parallel_Reduce::allgather_comm(const std::vector<double>&, MPI_Comm);
 template std::vector<int> Parallel_Reduce::allgather_comm(const std::vector<int>&, MPI_Comm);
 template std::vector<std::complex<double>> Parallel_Reduce::allgather_comm(
     const std::vector<std::complex<double>>&, MPI_Comm);

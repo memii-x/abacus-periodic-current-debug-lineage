@@ -109,6 +109,21 @@ TEST(ZoneMap, RankOrderAndEmptySource)
     EXPECT_THROW(map.unpack({3,4,1}, full), std::invalid_argument);
 }
 
+TEST(ZoneMap, RealBankPermutationClearsOldImaginaryParts)
+{
+    const std::vector<int> records = {
+        2,1, 0,0,1,2,1, 1,0,1, 1,-1,0,
+        0,0,
+        2,1, 0,0,1,2,1, 0,0,1, 1,-1,0};
+    const ZoneMap map(2, records, 2, module_rt::ZoneBasis::Scalar);
+    ZoneBlocks full(4, {0.0, 17.0});
+    ZoneBlocks reference;
+    map.unpack({3.0, -4.0, 1.25, 2.0}, reference);
+    map.unpack_real({3.0, -4.0, 1.25, 2.0}, full);
+    EXPECT_EQ(reference, full);
+    EXPECT_THROW(map.unpack_real({1.0}, full), std::invalid_argument);
+}
+
 TEST(ZoneMap, DuplicateSlotAndMissingImage)
 {
     const std::vector<int> duplicate = {4,1, 0,0,2,2,1, 0,1,0,0, 0,0,0};

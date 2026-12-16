@@ -299,3 +299,17 @@ layout until they implement the same mapping.
 These switches are independent. Validate force components against the same
 initial state and SCF algorithm before measuring the effect of a changed
 iteration history.
+
+### Real scalar operator exchange
+
+`ABACUS_RT_BANK=real` keeps distributed real scalar H(R), S(R) and
+derivative values in FP64 during rank exchange. The receiver applies the
+original permutation and sets every imaginary component to zero. All
+participating ranks must agree on the real format. Spinor and complex
+operators retain the complex exchange.
+
+Only the most recent permutation and its full rank-ordered description are
+retained per thread and element type. Reuse requires the same global
+dimension, rank, atom pairs, local orbital order and translations. Fresh
+values are packed and exchanged every time. Changing a coordinate or a
+field cannot reuse an earlier matrix element.
