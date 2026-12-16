@@ -72,6 +72,7 @@
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_lcao/module_rt/unitary_dmr_workspace.h"
 #include "source_lcao/module_rt/unitary_endpoint_hamilt.h"
+#include "source_lcao/module_rt/endpoint_overlap.h"
 #include "source_lcao/module_rt/store_hs_matrix.h"
 #include "source_lcao/rho_tau_lcao.h"
 #ifdef __EXX
@@ -3600,8 +3601,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     }
     const auto combined_observer = ModuleRT::response_force_observer(raw_force, observer);
     const auto* full_psi = &this->accepted_full_psi(ucell);
+    hamilt::Hamilt<std::complex<double>>* force_endpoint = this->rt_endpoint_hamilt_.get();
+#ifdef __MPI
+    const auto& full_weights = this->rt_accepted_state_->weights();
+    module_rt::EndpointForceView view(*this->rt_endpoint_hamilt_, *full_psi, full_weights);
+    if (this->inp_->td_fixed_sewing_frame && this->inp_->td_stype == 2 && this->inp_->nspin == 1
+        && this->inp_->device == "cpu" && !this->inp_->td_sewing_diagnostics
+        && view.enabled(this->pv, *this->rt_full_grid_))
+    {
+        force_endpoint = &view;
+    }
+#endif
     this->cal_force_with_views(basecell, force, full_density, full_psi,
-        *this->rt_full_grid_, this->rt_endpoint_hamilt_.get(), no_crystal_averaging, combined_observer, overlap_observer);
+        *this->rt_full_grid_, force_endpoint, no_crystal_averaging, combined_observer, overlap_observer);
     Parallel_Reduce::reduce_max(force_audit_failure);
     if (force_audit_failure) { throw std::runtime_error("Cannot write raw RT force diagnostics"); }
 }

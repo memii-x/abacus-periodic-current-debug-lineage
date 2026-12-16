@@ -180,6 +180,11 @@ void import_scalar(const hamilt::HContainer<T>& local, const Parallel_Orbitals& 
 }
 } // namespace
 
+void gather_scalar_bank(const hamilt::HContainer<double>& local, const Parallel_Orbitals& layout, CurrentBank& bank)
+{
+    import_scalar(local, layout, bank);
+}
+
 template<class T>
 std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<ZoneVector>& result)
 {

@@ -51,6 +51,8 @@ AddTest(
     ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/zone_wave.cpp
     ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/zone_current.cpp
     ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/zone_readout.cpp
+    ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/zone_overlap.cpp
+    ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/endpoint_overlap.cpp
   ${ABACUS_SOURCE_DIR}/source_hamilt/module_hcontainer/func_folding.cpp
   test_unitary_endpoint_hamilt.cpp
   ${ABACUS_SOURCE_DIR}/source_lcao/module_rt/td_folding.cpp

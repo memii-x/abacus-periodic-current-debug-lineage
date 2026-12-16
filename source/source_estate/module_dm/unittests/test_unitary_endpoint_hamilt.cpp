@@ -1,4 +1,6 @@
 #include "source_lcao/module_rt/unitary_endpoint_hamilt.h"
+#include "source_lcao/module_rt/endpoint_overlap.h"
+#include <cmath>
 #include "source_lcao/module_rt/real_space_hs_history.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h"
 #include "source_cell/unitcell.h"
@@ -35,6 +37,67 @@ void fill_diagonal(hamilt::HContainer<TR>& matrix, const Parallel_Orbitals& pv,
         }
     }
 }
+
+#ifdef __MPI
+void check_endpoint_overlap(ModuleRT::UnitaryEndpointHamilt& endpoint, const ModuleRT::UnitaryFullState& state,
+                            Parallel_Orbitals& layout, const K_Vectors& points, UnitCell& cell)
+{
+    layout.nbands = 2;
+    layout.ncol_bands = layout.ncol;
+    layout.nrow_bands = layout.nrow;
+    layout.nloc_wfc = layout.nloc;
+    layout.nloc_Eij = layout.nloc;
+    layout.set_desc_wfc_Eij(2, 2, layout.nrow);
+    cell.nat = 1;
+    cell.set_iat2iwt_for_test({0}, 1);
+    const auto wave = ModuleRT::make_unitary_psi(state, layout, layout);
+    wave->fix_k(1);
+    const auto bias = wave->get_psi_bias();
+    module_rt::EndpointForceView view(endpoint, *wave, state.weights());
+    const double gradient[] = {.31, -.17};
+    hamilt::HContainer<double> bank(&layout);
+    hamilt::AtomPair<double> pair(0, 0, 1, 0, 0, &layout);
+    pair.allocate(nullptr, true);
+    for (int i = 0; i < layout.nrow; ++i)
+    {
+        const int row = layout.local2global_row(i);
+        for (int j = 0; j < layout.ncol; ++j)
+        {
+            if (row == layout.local2global_col(j))
+            {
+                pair.get_pointer(0)[i * layout.ncol + j] = gradient[row];
+            }
+        }
+    }
+    bank.insert_pair(pair);
+    const std::vector<hamilt::HContainer<double>*> axes(3, &bank);
+    const ModuleBase::Vector3<double> electric(.13, 0., 0.);
+    ModuleBase::matrix force(1, 3);
+    view.contract(force, points, layout, cell, axes, electric);
+    EXPECT_EQ(wave->get_psi_bias(), bias);
+
+    // The representative has unit occupations, the two physical points have half each.
+    // The gradient contains only R=+1. Thus its partial-dot factor is E_Ry * lat0.
+    double expected = 0.;
+    for (int k = 0; k < 2; ++k)
+    {
+        const double angle = ModuleBase::TWO_PI * points.kvec_d[k].x + .2;
+        const double c = std::cos(angle);
+        const double h[] = {.8 + .4 * c, 1.6 + .6 * c};
+        const double s[] = {1.1 + .04 * c, 1.4 + .08 * c};
+        for (int i = 0; i < 2; ++i)
+        {
+            EXPECT_DOUBLE_EQ(state.weights()(k, i), .5);
+            expected += .5 * c * gradient[i] * (2. * h[i] / s[i] - .26);
+        }
+    }
+    EXPECT_GT(std::abs(expected), 1.e-4);
+    for (int d = 0; d < 3; ++d)
+    {
+        EXPECT_NEAR(force(0,d), expected, 2.e-13);
+    }
+}
+#endif
 
 template <typename TR>
 void check_real_space_endpoint(const int channels)
@@ -188,6 +251,12 @@ void check_real_space_endpoint(const int channels)
         }
     };
     verify(*endpoint);
+#ifdef __MPI
+    if (channels == 1)
+    {
+        check_endpoint_overlap(*endpoint, state, pv, full_grid, cell);
+    }
+#endif
     fill_diagonal(up, pv, 9.0, 9.0, 0.0, 0.0);
     verify(*endpoint); // independent owned endpoint matrices
     history.capture(hr, overlap, 3, field, 12);

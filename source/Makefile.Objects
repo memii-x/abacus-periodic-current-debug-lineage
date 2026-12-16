@@ -781,6 +781,7 @@ OBJS_LCAO=evolve_elec.o\
       resident_k.o\
       zone_current.o\
       zone_overlap.o\
+      endpoint_overlap.o\
       zone_readout.o\
       zone_map.o\
       zone_sampling.o\

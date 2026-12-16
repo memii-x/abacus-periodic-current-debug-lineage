@@ -310,7 +310,12 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
                 nullptr, &kv, nullptr, nullptr, orb, &ucell, orb.cutoffs(), &gd, nullptr);
             tmp_hybrid.cal_force_stress(isforce, dmR, parts.fpothybrid);
 
-            cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, cfg.overlap_observer);
+            const bool occupied = isforce && cfg.rt_tddft && cfg.device == "cpu" && !cfg.overlap_observer
+                && try_occupied_overlap(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, *psi, pelec->wg);
+            if (!occupied)
+            {
+                cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, cfg.overlap_observer);
+            }
         }
 
         // Switch back to spin channel 0

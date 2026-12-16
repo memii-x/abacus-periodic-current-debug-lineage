@@ -6,6 +6,7 @@ if(ENABLE_LCAO)
         resident_k.cpp
         zone_current.cpp
         zone_overlap.cpp
+        endpoint_overlap.cpp
         zone_readout.cpp
         zone_map.cpp
         zone_sampling.cpp

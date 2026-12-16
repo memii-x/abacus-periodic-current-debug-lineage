@@ -19,7 +19,7 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
                      const module_rt::OverlapForceObserver& observer);
 
 
-// Only the ordinary full-grid CPU spinor path can opt in. Other instantiations
+// Only ordinary full-grid CPU spinor and scalar AO paths can opt in. Other instantiations
 // and observer-equipped calls retain the distributed overlap implementation.
 template <typename T>
 bool try_occupied_overlap(ModuleBase::matrix&, const module_dm::Setup_DM<T>&, hamilt::Hamilt<T>*,

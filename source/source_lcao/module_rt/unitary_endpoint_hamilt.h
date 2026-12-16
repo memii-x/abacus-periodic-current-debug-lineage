@@ -29,6 +29,9 @@ public:
     void require_source(const UnitaryFullState& state) const;
     double band_energy(const UnitaryFullState& state) const;
     const UnitaryStateIdentity& identity() const { return identity_; }
+    // Borrow rank-local AO blocks of the already validated physical endpoint.
+    const std::vector<std::complex<double>>& local_h(int k) const { return h_.at(k); }
+    const std::vector<std::complex<double>>& local_s(int k) const { return s_.at(k); }
     void updateHk(const int ik) override;
     void matrix(hamilt::MatrixBlock<std::complex<double>>& h,
                 hamilt::MatrixBlock<std::complex<double>>& s) override;

@@ -85,3 +85,22 @@ H(k) and S(k). Retire the old provider on that step and skip the unused
 fold. The full endpoint is formed for the last step before the force,
 for replay, and whenever a consumer such as a diagnostic or the
 commutator current requires the matrices. Both options default to off.
+
+## Whole-point scalar overlap force
+
+With ABACUS_RT_FORCE=occupied the ordinary scalar or collinear CPU
+calculation assigns complete k points to ranks. Each spin uses its own
+Hamiltonian, occupied extent and exact band weights. Scalar dimensions
+are explicit and may be odd. The overlap gradients and the field
+derivative use the same physical arrival phase as the reference.
+
+ABACUS_RT_FORCE=endpoint is for the nonmagnetic fixed sewing frame.
+The force call borrows full-grid weights from the accepted state. A
+collective exchange moves existing physical endpoint H and S blocks
+to the same owners as the wavefunction columns. Never use a
+representative-only weight table on the physical grid. Solve the
+conjugate-transposed metric system for the occupied columns, contract
+the three derivatives locally and reduce per-atom contributions in
+physical k order. The endpoint itself remains read-only except for
+the ordinary k cursor. Requests for original overlap diagnostics
+retain the reference route.

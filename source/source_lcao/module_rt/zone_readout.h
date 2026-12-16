@@ -42,6 +42,8 @@ template<class T> struct CollinearReadout
 template<class T>
 std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<ZoneVector>& result);
 
+struct CurrentBank;
+void gather_scalar_bank(const hamilt::HContainer<double>& local, const Parallel_Orbitals& layout, CurrentBank& bank);
 struct CurrentFrame;
 int zone_occupied_count(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
 void gather_zone_frame(const ZoneReadout& endpoint, const ZoneWave& wave, CurrentFrame& frame);

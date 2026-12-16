@@ -26,7 +26,6 @@ using Clock = std::chrono::steady_clock;
 using Values = std::vector<ZoneScalar>;
 using zone_columns::product;
 using zone_columns::worker;
-constexpr int tile = 12;
 
 struct ForceWork
 {
@@ -163,22 +162,28 @@ void atom_diagonal(const CurrentFrame& frame, int k, int spin, const std::vector
         }
     }
 }
-} // namespace
 
-std::vector<double> local_overlap(const CurrentFrame& frame, const ZoneVector& electric_ry,
-                                  const std::vector<int>& starts, CurrentTimes& timing)
+std::vector<double> overlap_terms(const CurrentFrame& frame, const ZoneVector& electric_ry,
+                                  const std::vector<int>& starts, CurrentTimes& timing,
+                                  const bool spinor, const Values* folded_h, const Values* folded_s)
 {
+    const int tile = spinor ? 12 : 16;
     const int n = frame.n;
     const int b = frame.bands;
     const int nk = static_cast<int>(frame.points.size());
-    if (n <= 0 || n % 2 || b <= 0 || b > n || frame.weights.size() != std::size_t(nk) * b
+    if (n <= 0 || (spinor && n % 2) || b <= 0 || b > n || frame.weights.size() != std::size_t(nk) * b
         || frame.coefficients.size() != std::size_t(nk) * n * b || starts.size() < 2
         || starts.front() != 0 || starts.back() != n || !std::is_sorted(starts.begin(), starts.end()))
     {
         throw std::invalid_argument("Overlap force layout");
     }
+    const std::size_t square = static_cast<std::size_t>(n) * n;
+    if (folded_h && (folded_h->size() != square * nk || folded_s->size() != square * nk))
+    {
+        throw std::invalid_argument("Scalar overlap endpoint dimensions");
+    }
     std::array<Values, 5> compact;
-    int spin = 2;
+    int spin = spinor ? 2 : 1;
     for (int offset : starts)
     {
         if (offset % 2)
@@ -217,8 +222,20 @@ std::vector<double> local_overlap(const CurrentFrame& frame, const ZoneVector& e
         const auto begin = Clock::now();
         const int count = std::min(tile, nk - start);
         std::fill_n(buffer.begin(), count * stride, ZoneScalar{});
+        if (folded_h)
+        {
+            // LU overwrites S. Keep the accepted endpoint arrays read-only.
+            for (int k = 0; k < count; ++k)
+            {
+                const std::size_t offset = (start + k) * square;
+                auto* dest = buffer.data() + k * stride;
+                std::copy_n(folded_h->data() + offset, square, dest);
+                std::copy_n(folded_s->data() + offset, square, dest + square);
+            }
+        }
         std::exception_ptr error;
-        for (int bank = 0; bank < 5; ++bank)
+        const int first_bank = folded_h ? 2 : 0;
+        for (int bank = first_bank; bank < 5; ++bank)
         {
             const int block_spin = bank == 0 ? 1 : spin;
             const auto& source = block_spin == 1 ? frame.banks[bank].values : compact[bank];
@@ -273,5 +290,25 @@ std::vector<double> local_overlap(const CurrentFrame& frame, const ZoneVector& e
         timing.trace += std::chrono::duration<double>(Clock::now() - assembled).count();
     }
     return result;
+}
+} // namespace
+
+std::vector<double> local_overlap(const CurrentFrame& frame, const ZoneVector& electric_ry,
+                                  const std::vector<int>& starts, CurrentTimes& timing)
+{
+    return overlap_terms(frame, electric_ry, starts, timing, true, nullptr, nullptr);
+}
+
+std::vector<double> scalar_overlap(const CurrentFrame& frame, const ZoneVector& electric_ry,
+                                   const std::vector<int>& starts, CurrentTimes& timing)
+{
+    return overlap_terms(frame, electric_ry, starts, timing, false, nullptr, nullptr);
+}
+
+std::vector<double> scalar_overlap_folded(const CurrentFrame& frame, const ZoneVector& electric_ry,
+                                          const std::vector<int>& starts, CurrentTimes& timing,
+                                          const std::vector<ZoneScalar>& h, const std::vector<ZoneScalar>& s)
+{
+    return overlap_terms(frame, electric_ry, starts, timing, false, &h, &s);
 }
 } // namespace module_rt
