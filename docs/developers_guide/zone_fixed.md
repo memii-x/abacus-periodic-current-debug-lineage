@@ -330,3 +330,18 @@ every exported wavefunction column and the live first and last k updates.
 The next step folds the history at its own phase. Explicit H/S outputs,
 periodic checkpoint steps and the response worker retain dense history.
 No field, occupation or coordinate is kept fixed between steps.
+
+### Optional density construction at convergence and on the grid
+
+* `ABACUS_RT_DMK=zone` also permits an ordinary unsewn, single-spin
+  fixed-occupation feedback endpoint. At acceptance the k owners assemble
+  the occupied columns before releasing the current trial. Each BLACS rank
+  constructs its own weighted density rectangles. The host wavefunction
+  export still runs. In this mode `check` uses a temporary preview to
+  compare the rectangles and keeps the native result. Trials that do not
+  have the required layout retain the original density reconstruction.
+* `ABACUS_RT_RHO=cluster` groups consecutive full-row products for a single
+  target atom image. A LIBXSMM offset reduction writes into that target.
+  Short groups, partial row windows and unavailable kernel shapes continue
+  through the existing scalar products. The potential integration order
+  and force kernels are independent of this choice.

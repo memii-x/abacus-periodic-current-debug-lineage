@@ -52,6 +52,96 @@ bool forward_image(const Vec3i& r)
 }
 
 
+namespace mixed
+{
+std::size_t padded(std::size_t position);
+}
+
+// Sum consecutive D_ij^T Phi_i^T terms into the same padded Y_j. An ordinary
+// batch of independent GEMMs cannot write a shared output. The offset BRGEMM
+// interface keeps the product order and reuses the existing packed buffers.
+struct RhoCluster
+{
+    int ready = 0;
+    std::size_t reductions = 0;
+    std::size_t terms = 0;
+#ifdef ABACUS_GINT_XSMM
+    libxsmm_gemmfunction functions[2][2] = {};
+
+    void bind(int rows, bool variable)
+    {
+        const auto config = libxsmm_create_gemm_batch_reduce_config(
+            LIBXSMM_GEMM_BATCH_REDUCE_OFFSET, 0, 0, 0);
+        const int types = variable ? 2 : 1;
+        for (int a = 0; a < types; ++a)
+        {
+            const int pitch = a == 0 ? 16 : 32;
+            for (int b = 0; b < types; ++b)
+            {
+                const int inner = b == 0 ? 13 : 27;
+                const auto shape = libxsmm_create_gemm_shape(pitch, rows, inner, pitch, inner, pitch,
+                    LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64);
+                functions[a][b] = libxsmm_dispatch_brgemm(shape, LIBXSMM_GEMM_FLAG_NONE,
+                                                        LIBXSMM_GEMM_PREFETCH_NONE, config);
+                if (functions[a][b]) { ++ready; }
+            }
+        }
+    }
+
+    template<bool Variable>
+    bool add(const PanelTile& tile, int j, int pitch, const double* dm, double* y, std::size_t& next)
+    {
+        const auto& pairs = tile.density;
+        if (next + 2 >= pairs.size() || pairs[next + 2].right != j) { return false; }
+        const auto& first = pairs[next];
+        if (first.first != 0 || first.rows != tile.rows) { return false; }
+        const int inner = tile.atoms[first.left].width;
+        const auto kernel = functions[pitch == 32][inner == 27];
+        if (!kernel) { return false; }
+
+        // The pinned LIBXSMM API uses signed 64-bit byte offsets and an
+        // unsigned 64-bit count independently of the BLAS integer ABI.
+        constexpr int capacity = 32;
+        long long matrix[capacity];
+        long long orbital[capacity];
+        unsigned long long count = 0;
+        while (count < capacity && next + count < pairs.size())
+        {
+            const auto& pair = pairs[next + count];
+            if (pair.right != j || pair.first != 0 || pair.rows != tile.rows) { break; }
+            const auto& left = tile.atoms[pair.left];
+            if (left.width != inner) { break; }
+            const std::size_t a = Variable ? mixed::padded(pair.offset) : (pair.offset / 13) * 16;
+            const std::size_t b = std::size_t(left.start) * tile.rows;
+            matrix[count] = static_cast<long long>(a * sizeof(double));
+            orbital[count] = static_cast<long long>(b * sizeof(double));
+            ++count;
+        }
+        if (count < 3) { return false; }
+        libxsmm_gemm_param args{};
+        args.op.tertiary = &count;
+        args.a.primary = const_cast<double*>(dm);
+        args.a.secondary = matrix;
+        args.b.primary = const_cast<double*>(tile.orbitals.data());
+        args.b.secondary = orbital;
+        args.c.primary = y;
+        kernel(&args);
+        next += count;
+        ++reductions;
+        terms += count;
+        return true;
+    }
+#else
+    void bind(int, bool) {}
+
+    template<bool Variable>
+    bool add(const PanelTile&, int, int, const double*, double*, std::size_t&)
+    {
+        return false;
+    }
+#endif
+};
+
 // One Si-like image is [mesh][13]. Only private outputs and the input
 // density bank have three padding lanes; no padding reaches the host.
 namespace panel13
@@ -141,7 +231,7 @@ const Kernels<rows,w,ld>& potential_kernels()
 }
 
 template<int rows>
-void density(const PanelTile& t, const double* d, double* y, double* rho)
+void density(const PanelTile& t, const double* d, double* y, double* rho, RhoCluster* cluster)
 {
     if (t.orbitals.empty()) return;
     const auto& kernels = density_kernels<rows>();
@@ -152,6 +242,7 @@ void density(const PanelTile& t, const double* d, double* y, double* rho)
         std::fill_n(y, ld * rows, 0.0);
         while (next < t.density.size() && t.density[next].right == j)
         {
+            if (cluster && cluster->add<false>(t, j, ld, d, y, next)) { continue; }
             const auto& p = t.density[next++];
             const double* xi = t.orbitals.data() + t.atoms[p.left].start * rows;
             // Y_j = sum_i D_ij^T Phi_i^T, in the native left-index order.
@@ -202,7 +293,7 @@ struct Shape
     int points;
     int rho_jit;
     int vl_jit;
-    void (*density)(const PanelTile&, const double*, double*, double*);
+    void (*density)(const PanelTile&, const double*, double*, double*, RhoCluster*);
     void (*potential)(const PanelTile&, const double*, double, double*, double*);
 };
 
@@ -347,7 +438,7 @@ void pack(const ScalarBank& dm, double* dst, int workers)
     }
 }
 
-void density(const PanelTile& t, const double* dm, double* y, double* rho)
+void density(const PanelTile& t, const double* dm, double* y, double* rho, RhoCluster* cluster)
 {
     if (t.orbitals.empty()) return;
     const Products& table = kernels<false>();
@@ -360,6 +451,7 @@ void density(const PanelTile& t, const double* dm, double* y, double* rho)
         std::fill_n(y, t.rows * ld, 0.0);
         while (next < t.density.size() && t.density[next].right == j)
         {
+            if (cluster && cluster->add<true>(t, j, ld, dm, y, next)) { continue; }
             const auto& pair = t.density[next++];
             const auto& left = t.atoms[pair.left];
             const double* phi = t.orbitals.data() + left.start * t.rows + pair.first * left.width;
@@ -678,13 +770,39 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
             }
         }
     }
-#pragma omp parallel for schedule(dynamic) num_threads(workers)
-    for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
+    const char* option = std::getenv("ABACUS_RT_RHO");
+    const bool requested = (jit_ || variable_) && option && std::strcmp(option, "cluster") == 0;
+    RhoCluster table;
+    if (requested)
     {
+        const int rows = tiles_.front().rows;
+        table.bind(rows, variable_);
+    }
+    std::size_t reductions = 0;
+    std::size_t terms = 0;
+#pragma omp parallel num_threads(workers) reduction(+ : reductions, terms)
+    {
+        // Dispatch is serial. Workers own both their scratch and their counters.
+        RhoCluster local = table;
+        RhoCluster* cluster = local.ready ? &local : nullptr;
         double* work = scratch.get() + stride * worker_id();
-        if (jit_) shape->density(tiles_[i], packed.get(), work, rho);
-        else if (variable_) mixed::density(tiles_[i], packed.get(), work, rho);
-        else rho_tile(tiles_[i], dm.get_wrapper(), work, rho);
+#pragma omp for schedule(dynamic)
+        for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
+        {
+            if (jit_) shape->density(tiles_[i], packed.get(), work, rho, cluster);
+            else if (variable_) mixed::density(tiles_[i], packed.get(), work, rho, cluster);
+            else rho_tile(tiles_[i], dm.get_wrapper(), work, rho);
+        }
+        reductions += local.reductions;
+        terms += local.terms;
+    }
+    if (requested)
+    {
+        std::ostringstream line;
+        line << "RT_RHO_CLUSTER mesh_rows=" << tiles_.front().rows << " kernels=" << table.ready
+             << " pairs=" << density_pairs_ << " clustered=" << terms << " batches=" << reductions
+             << " calls=" << density_pairs_ - terms + reductions << '\n';
+        std::cout << line.str();
     }
     ModuleBase::timer::end("PauliGrid","scalar_density");
     return true;

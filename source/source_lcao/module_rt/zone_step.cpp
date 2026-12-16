@@ -382,7 +382,7 @@ void ZoneStep::sweep(State& t, Wave& wave, ModuleBase::matrix& energies)
 bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::matrix& weights,
                                   const Wave& wave, Density& target, std::ostream& log) const
 {
-    if (!representatives_ || !feedback()) { return false; }
+    if (!feedback()) { return false; }
     const char* mode = std::getenv("ABACUS_RT_DMK");
     const bool use = mode && std::strcmp(mode, "zone") == 0;
     const bool compare = mode && std::strcmp(mode, "check") == 0;
@@ -390,12 +390,20 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     Parallel_Reduce::reduce_all(choices, 3);
     if ((choices[0] > 0) + (choices[1] > 0) + (choices[2] > 0) != 1)
     {
+        if (!representatives_) { return false; }
         throw std::invalid_argument("Rank-inconsistent ABACUS_RT_DMK selection");
     }
     if (!use && !compare) { return false; }
 
-    // Only the single-channel fixed-frame route supplies representatives.
-    collective(channels_.size() == 1, "Missing representative channel");
+    // Representatives need Q before trial restoration. Ordinary scalar k owners
+    // supply Q only after their real-space density has already been accepted.
+    const auto available = [this](bool local, const char* reason) {
+        int missing = !local;
+        Parallel_Reduce::reduce_all(missing);
+        if (missing && representatives_) { throw std::runtime_error(reason); }
+        return missing == 0;
+    };
+    if (!available(channels_.size() == 1, "Missing representative channel")) { return false; }
     const State& t = *channels_.front();
     const auto& layout = t.layout;
     const int n = layout.get_global_row_size();
@@ -405,13 +413,41 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     const std::size_t extent = std::size_t(n) * occ;
     const std::size_t local_size = std::size_t(nr) * nc;
     auto& blocks = target.get_dmk_vec();
-    bool ok = step == step_ && t.pending && !t.delivered && t.iteration == iteration
+    const bool expected_phase = representatives_ ? !t.delivered : t.delivered;
+    bool ok = step == step_ && t.pending && expected_phase && t.iteration == iteration
         && t.offset == 0 && weights.nr == t.nk && weights.nc == t.bands
         && prefix(weights, 0, t.nk) == occ && wave.get_nk() == t.nk
         && blocks.size() == std::size_t(t.nk) && t.trial.coefficients.size() == t.wave->count() * extent;
     for (const auto& block : blocks) { ok = ok && block.size() == local_size; }
-    collective(ok, "Mismatched representative density trial");
-    if (compare) { module_dm::dm_from_psi(&layout, weights, wave, target); }
+    if (!representatives_)
+    {
+        ok = ok && t.real_h && t.spin == 0 && t.wave->first() >= 0
+            && t.wave->first() + t.wave->count() <= t.nk && layout.desc[8] == nr
+            && wave.get_k_first() && wave.get_nbasis() == nr && wave.get_nbands() == layout.ncol_bands;
+        if (compare) { ok = ok && nr > 0 && wave.get_nbands() > 0 && wave.get_pointer(); }
+    }
+    if (!available(ok, "Mismatched representative density trial")) { return false; }
+    if (compare)
+    {
+        // The ordinary host wave is one step behind until finish(). Export a
+        // private preview for the native comparison without overwriting it.
+        std::unique_ptr<Wave> preview;
+        if (!representatives_)
+        {
+            try
+            {
+                preview.reset(new Wave(wave));
+            }
+            catch (const std::exception&)
+            {
+                ok = false;
+            }
+            if (!available(ok, "DMK preview allocation failed")) { return false; }
+            t.wave->return_columns(t.trial.coefficients, *preview, false);
+        }
+        const Wave& reference = preview ? *preview : wave;
+        module_dm::dm_from_psi(&layout, weights, reference, target);
+    }
     const auto start = Clock::now();
 
     // ZoneWave already checked n*occ*nk against the collective count limit.
@@ -433,14 +469,14 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
         errors.resize(t.nk);
     }
     catch (const std::exception&) { ok = false; }
-    collective(ok, "Representative density allocation failed");
+    if (!available(ok, "Representative density allocation failed")) { return false; }
     const std::size_t offset = extent * t.wave->first();
     std::copy(t.trial.coefficients.begin(), t.trial.coefficients.end(), columns.begin() + offset);
     const int size = static_cast<int>(columns.size());
     Parallel_Reduce::reduce_comm_in_place(columns.data(), size, MPI_SUM, layout.comm());
 
     // Match dm_from_psi: Q = [wg conj(C)] C^T in column-major BLACS storage.
-    // The full star weight is retained here. Only sewing divides by star size.
+    // Keep the full physical weight. For representatives only sewing divides by star size.
     const ZoneScalar one(1.0);
     const ZoneScalar zero(0.0);
 #ifdef _OPENMP
@@ -478,8 +514,9 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     const int last = t.nk - 1;
     wave.fix_k(last);
     std::ostringstream row;
+    const char* tag = representatives_ ? "RT_REP_DMK" : "RT_ACCEPT_DMK";
     row << std::scientific << std::setprecision(16)
-        << "RT_REP_DMK step=" << step << " iter=" << iteration << " mode=" << mode
+        << tag << " step=" << step << " iter=" << iteration << " mode=" << mode
         << " nk=" << t.nk << " occupied=" << occ
         << " seconds_local=" << std::chrono::duration<double>(Clock::now() - start).count();
     if (compare)

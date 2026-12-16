@@ -2171,6 +2171,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     {
         ModuleRT::require_unitary_scf_progress(conv_esolver, this->oscillate_esolver, completed_iteration,
                                                this->maxniter, this->pv);
+        // At acceptance the k owners still have their physical columns. finish()
+        // exports those columns to the host and releases the owner storage.
+        const auto& input = *this->inp_;
+        const bool ordinary = conv_esolver && this->zone_->provides_density() && input.nspin == 1
+            && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
+            && input.smearing_method == "fixed" && !input.ocp && !input.dft_plus_u && !input.deepks_scf;
+        const bool owner_dmk = ordinary && this->zone_->representative_dmk(
+            istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
         this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log);
         route.mark(4);
         if (conv_esolver && this->zone_->provides_density())
@@ -2184,8 +2192,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
                 && cur && std::string(cur)=="zone" && this->inp_->td_stype==2
                 && this->inp_->nspin==4 && !this->inp_->td_kpoint_symmetry
                 && !this->inp_->td_fixed_sewing_frame;
-            if(!route.deferred)
-            module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+            if (!route.deferred && !owner_dmk)
+            {
+                module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+            }
         }
     }
 #endif
