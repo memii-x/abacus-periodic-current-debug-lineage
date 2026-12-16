@@ -8,6 +8,12 @@
 #include "source_estate/module_charge/xc_grid_share.h"
 #include "source_base/timer.h"
 #include "xc_functional.h"
+#include "pbe_point.h"
+#include "xc_grad_internal.h"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 #include "xc_functional_ncgga_sf.h"
 
@@ -18,6 +24,82 @@
 #endif
 #endif
 
+
+namespace
+{
+// Scalar built-in PBE only. Preserve the two density cutoffs, the
+// gradient cutoff, signed energies, valence weights and the Ry conversion.
+void pbe_grid(const GradCorrParams& params, ModuleBase::matrix& v, double& etxc, double& vtxc, bool verify,
+              GradCorrBuffers& buf)
+{
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    const auto& chr = *params.chr;
+    const int nrxx = params.rhopw->nrxx;
+    gradcorr_prepare_rho(params, v, buf);
+    const auto prepared = Clock::now();
+    double ge = 0.0;
+    double gv = 0.0;
+    double error = 0.0;
+    int used = 0;
+    int active = 0;
+#pragma omp parallel for reduction(+:etxc,vtxc,ge,gv,used,active) reduction(max:error) schedule(static)
+    for (int i = 0; i < nrxx; ++i)
+    {
+        const double signed_rho = buf.rhotmp1[i];
+        const double rho = std::abs(signed_rho);
+        buf.h1[i] = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+        if (!(rho > 1.e-10)) { continue; }
+        ++used;
+        const double root = std::pow(rho, 1.0/3.0);
+        const double rs = 0.62035049089940 / root;
+        double ex, vx, ec, vc;
+        XC_Functional::slater(rs, ex, vx);
+        XC_Functional::pw(rs, 0, ec, vc);
+        const double e = ex + ec;
+        const double u = vx + vc;
+        v(0, i) = 2.0 * u;
+        etxc += 2.0 * e * signed_rho;
+        vtxc += v(0, i) * chr.rho[0][i];
+        if (verify)
+        {
+            double a, b;
+            XC_Functional::xc(rho, a, b);
+            error = std::max(error, std::max(std::abs(a-e), std::abs(b-u)));
+        }
+        if (!(rho > 1.e-6)) { continue; }
+        const double square = buf.gdr1[i].norm2();
+        if (square < 1.e-10) { continue; }
+        ++active;
+        const double norm = std::sqrt(square);
+        double sx, sx1, sx2, sc, sc1, sc2;
+        ModuleXC::PBE::exchange(rho, root, norm, 0, sx, sx1, sx2);
+        ModuleXC::PBE::correlation(rho, rs, norm, 0, ec, vc, sc, sc1, sc2);
+        const double s = sx + sc;
+        const double v1 = sx1 + sc1;
+        const double v2 = sx2 + sc2;
+        if (verify)
+        {
+            double a, b, c;
+            XC_Functional::gcxc(rho, square, a, b, c);
+            error = std::max(error, std::max(std::abs(a-s), std::max(std::abs(b-v1), std::abs(c-v2))));
+        }
+        v(0, i) += ModuleBase::e2 * v1;
+        buf.h1[i] = ModuleBase::e2 * v2 * buf.gdr1[i];
+        gv += ModuleBase::e2 * v1 * (signed_rho - chr.rho_core[i]);
+        ge += ModuleBase::e2 * s * (signed_rho >= 0.0 ? 1.0 : -1.0);
+    }
+    const auto evaluated = Clock::now();
+    std::vector<double> stress;
+    gradcorr_assemble_vxc(params, gv, ge, vtxc, etxc, stress, v, buf);
+    const auto done = Clock::now();
+    std::fprintf(stderr, "RT_PBE rank=%d n=%d local=%d gradient=%d check=%d max=%.9g prepare=%.9g eval=%.9g finish=%.9g\n",
+        params.rhopw->poolrank, nrxx, used, active, int(verify), error,
+        std::chrono::duration<double>(prepared-start).count(),
+        std::chrono::duration<double>(evaluated-prepared).count(),
+        std::chrono::duration<double>(done-evaluated).count());
+}
+} // namespace
 
 // [etxc, vtxc, v] = XC_Functional::v_xc(...)
 std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
@@ -72,7 +154,31 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
     double e2 = 2.0;
     double vanishing_charge = 1.0e-10;
 
-    if (nspin == 1 || ( nspin ==4 && !domag && !domag_z))
+    const char* mode = std::getenv("ABACUS_RT_PBE");
+    const auto* scope = module_charge::XCGridScope::current();
+    const bool verify = mode && std::strcmp(mode, "verify") == 0;
+    const bool fused = scope && scope->enabled() && nspin == 1 && !domag && !domag_z && gga_grad == 0
+        && func_type == 2 && func_id.size() == 2 && func_id[0] == XC_GGA_X_PBE && func_id[1] == XC_GGA_C_PBE
+        && !get_need_laplacian() && nrxx == chr->rhopw->nrxx && mode && (verify || std::strcmp(mode, "fused") == 0);
+    if (fused)
+    {
+        GradCorrParams args{};
+        args.chr = chr;
+        args.rhopw = chr->rhopw;
+        args.ucell = ucell;
+        args.nspin = args.nspin0 = 1;
+        args.fac = 1.0;
+        args.func_type = func_type;
+        args.func_id = func_id;
+        args.hybrid_alpha = hybrid_alpha;
+        args.hse_omega = hse_omega;
+        static thread_local bool first = true;
+        // Bind the caller's storage before entering the worker team.
+        static thread_local GradCorrBuffers workspace;
+        pbe_grid(args, v, etxc, vtxc, verify || first, workspace);
+        first = false;
+    }
+    else if (nspin == 1 || ( nspin ==4 && !domag && !domag_z))
     {
         // spin-unpolarized case
 #ifdef _OPENMP
@@ -196,7 +302,10 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
     // the dummy variable dum contains gradient correction to stress
     // which is not used here
     std::vector<double> dum;
-    gradcorr(etxc, vtxc, v, chr, chr->rhopw, ucell, dum, false, nspin, domag, domag_z, gga_grad, hybrid_alpha, hse_omega);
+    if (!fused)
+    {
+        gradcorr(etxc, vtxc, v, chr, chr->rhopw, ucell, dum, false, nspin, domag, domag_z, gga_grad, hybrid_alpha, hse_omega);
+    }
 
     // parallel code : collect vtxc,etxc
     // mohan add 2008-06-01

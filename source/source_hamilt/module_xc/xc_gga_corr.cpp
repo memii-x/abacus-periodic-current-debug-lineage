@@ -1,3 +1,4 @@
+#include "pbe_point.h"
 // This file contains realizations of gradient correction to correlation part
 // Spin unpolarized ones:
 //  1. perdew86 : P86
@@ -130,43 +131,11 @@ void XC_Functional::pbec(
     double &v1c,
     double &v2c)
 {
-    const double ga = 0.0310906908696548950;
-    const double be[2] = {0.06672455060314922, 0.046};
-
-    const double third = 1.0 / 3.0;
-    const double pi34 = 0.62035049089940;
-    const double xkf = 1.9191582926775130;
-    const double xks = 1.1283791670955130;
-
-    // pi34=(3/4pi)^(1/3), xkf=(9 pi/4)^(1/3), xks= sqrt(4/pi)
+    const double rs = 0.62035049089940 / pow(rho, 1.0/3.0);
     double ec = 0.0;
     double vc = 0.0;
-
-    const double rs = pi34 / pow(rho, third);
-
     XC_Functional::pw(rs, 0, ec, vc);
-
-    const double kf = xkf / rs;
-    const double ks = xks * sqrt(kf);
-    const double t = sqrt(grho) / (2.0 * ks * rho);
-    const double expe = exp(- ec / ga);
-    const double af = be[iflag] / ga * (1.0 / (expe - 1.0));
-    const double bf = expe * (vc - ec);
-    const double y = af * t * t;
-    const double xy = (1.0 + y) / (1.0 + y + y * y);
-
-    const double x = 1.0 + y + y * y;
-    const double qy = y * y * (2.0 + y) / (x * x);
-    const double s1 = 1.0 + be[iflag] / ga * t * t * xy;
-    const double h0 = ga * log(s1);
-    const double dh0 = be[iflag] * t * t / s1 * (- 7.0 / 3.0 * xy - qy * (af * bf /be[iflag] - 7.0 / 3.0));
-    const double ddh0 = be[iflag] / (2.0 * ks * ks * rho) * (xy - qy) / s1;
-
-    sc = rho * h0;
-    v1c = h0 + dh0;
-    v2c = ddh0;
-
-    return;
+    ModuleXC::PBE::correlation(rho, rs, sqrt(grho), iflag, ec, vc, sc, v1c, v2c);
 }
 
 // Lee Yang Parr: gradient correction part
