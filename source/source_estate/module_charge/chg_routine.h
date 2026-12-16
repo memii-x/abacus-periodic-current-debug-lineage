@@ -50,7 +50,7 @@ class DirectDensity
     DirectDensity(const std::vector<double>& correction, bool fit_start)
         : correction_(&correction), fit_start_(fit_start) {}
 
-    enum class Progress { PerTrial, SinceStart };
+    enum class Progress { PerTrial, SinceStart, Contracting };
     DirectDensity(const std::vector<double>& correction, Progress policy)
         : correction_(&correction), fit_start_(true), progress_(policy) {}
 
@@ -61,7 +61,11 @@ class DirectDensity
         // difference has already been tested for physical convergence.
         const bool cumulative = progress_ == Progress::SinceStart;
         const double target = 0.1 * (cumulative ? envelope_ : previous_);
-        const bool contracts = updates_ == 0 || (residual <= target && (!cumulative || residual < previous_));
+        // A usable measured inverse action and a decreasing raw residual
+        // allow a new input without prescribing a decade of progress.
+        const bool contracting = progress_ == Progress::Contracting;
+        const bool contracts = updates_ == 0 || (contracting ? has_fit && residual < previous_
+            : residual <= target && (!cumulative || residual < previous_));
         // The first plain trial measures the first secant. Allow that fit once
         // on a decreasing residual, then require the full two-step reduction.
         const bool first_fit = fit_start_ && updates_ == 1 && has_fit && residual < previous_;

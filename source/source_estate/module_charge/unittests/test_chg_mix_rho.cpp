@@ -521,3 +521,35 @@ TEST(PairedFieldsTest, RequiresInversionClosureWithoutNyquist)
     set(2, 0, 0, 0);
     EXPECT_FALSE(PairedFields::closed(4, 3, 6, bands));
 }
+
+
+TEST_F(ChargeMixRhoTest, ContractingInverseUsesRawDecreaseAndRetiresOnStall)
+{
+    Charge_Mixing cm;
+    setup_mixing(cm, 1, 2, false);
+    setup_charge(1);
+    using Update = module_charge::DirectDensity;
+    std::vector<double> correction;
+    Update trial(correction, Update::Progress::Contracting);
+    const auto run = [&](double norm)
+    {
+        for (int i = 0; i < pw_basis.nrxx; ++i)
+        {
+            charge.rho_save[0][i] = 1.0;
+            charge.rho[0][i] = 2.0;
+        }
+        trial.update(charge, cm, norm);
+    };
+    run(1.e-5);
+    correction.assign(pw_basis.nrxx, 0.25);
+    run(2.e-6);
+    run(3.e-7);
+    EXPECT_EQ(trial.updates(), 3);
+    EXPECT_FALSE(trial.fallback());
+    EXPECT_DOUBLE_EQ(charge.rho_save[0][0], 2.0);
+    EXPECT_DOUBLE_EQ(charge.rho[0][0], 2.25);
+    run(3.e-7);
+    EXPECT_TRUE(trial.fallback());
+    run(1.e-10);
+    EXPECT_EQ(trial.updates(), 3);
+}

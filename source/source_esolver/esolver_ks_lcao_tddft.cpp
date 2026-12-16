@@ -1028,6 +1028,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool density_channels = false;
     bool recycle = false;
     bool cumulative = false;
+    bool contracting = false;
     ModuleGint::PanelResponse panel_response;
     bool response_ready = false;
     bool blocked_fit = false;
@@ -1048,18 +1049,20 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const bool fresh = ordinary && !input.fixed_atoms && this->chr.nrxx > 0;
         const bool mobile = eligible && secants && fresh && input.estep_per_md == 1
             && input.mdp.md_type == "nve" && !ucell.cell_parameter_updated;
-        int missing[8] = {!(eligible && mode && std::string(mode) == "direct"),
+        int missing[9] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "channels"),
                           !(mobile && mode && std::string(mode) == "recycle"),
                           !(mobile && mode && std::string(mode) == "recycle_channels"),
-                          !(mobile && mode && std::string(mode) == "cumulative")};
-        Parallel_Reduce::reduce_all(missing, 8);
+                          !(mobile && mode && std::string(mode) == "cumulative"),
+                          !(mobile && mode && std::string(mode) == "contracting")};
+        Parallel_Reduce::reduce_all(missing, 9);
+        contracting = missing[8] == 0;
         cumulative = missing[7] == 0;
         recycle = missing[5] == 0 || missing[6] == 0;
-        density_channels = cumulative || missing[4] == 0 || missing[6] == 0;
+        density_channels = contracting || cumulative || missing[4] == 0 || missing[6] == 0;
         fit_start = density_channels || missing[3] == 0;
         spectral = fit_start || missing[2] == 0 || recycle;
         fit = spectral || missing[1] == 0;
@@ -1096,10 +1099,28 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         }
     }
     using Update = module_charge::DirectDensity;
-    Update direct_step = cumulative ? Update(correction, Update::Progress::SinceStart)
+    Update direct_step = contracting ? Update(correction, Update::Progress::Contracting)
+                                    : cumulative ? Update(correction, Update::Progress::SinceStart)
                                     : Update(correction, fit_start);
     module_charge::DirectDensity* direct = enabled ? &direct_step : nullptr;
     const std::string& endpoint_directory = PARAM.globalv.global_out_dir;
+    // A diagnostic run can retain the actual input/output pairs for
+    // offline comparisons without modifying the iteration or its state.
+    const char* sample = std::getenv("ABACUS_RT_FIT_SAMPLE");
+    std::ofstream trace;
+    if (sample && std::string(sample) == "mesh" && blocked_fit && !response_ready)
+    {
+        const auto& pw = *this->pw_rhod;
+        if (pw.nx * pw.ny * pw.nplane == this->chr.nrxx)
+        {
+            const std::string path = endpoint_directory + "fit_" + std::to_string(this->totstep)
+                + "_" + std::to_string(pw.poolrank) + ".bin";
+            trace.open(path, std::ios::binary | std::ios::out);
+            const int stride = pw.nxyz > 1000000 ? 4 : 3;
+            const int header[] = {pw.nx, pw.ny, pw.nz, pw.startz_current, pw.nplane, stride};
+            trace.write(reinterpret_cast<const char*>(header), sizeof(header));
+        }
+    }
     for (int iter = 1; iter <= this->maxniter; ++iter)
     {
 
@@ -1145,6 +1166,26 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             micro_enabled = missing == 0;
         }
 
+        if (trace.is_open())
+        {
+            const auto& pw = *this->pw_rhod;
+            const int stride = pw.nxyz > 1000000 ? 4 : 3;
+            const int first = (stride - pw.startz_current % stride) % stride;
+            std::vector<double> snapshot;
+            for (int i = 0; i < pw.nx; i += stride)
+            {
+                for (int j = 0; j < pw.ny; j += stride)
+                {
+                    const int start = (i * pw.ny + j) * pw.nplane;
+                    for (int k = first; k < pw.nplane; k += stride)
+                    {
+                        snapshot.push_back(this->chr.rho_save[0][start + k]);
+                        snapshot.push_back(this->chr.rho[0][start + k]);
+                    }
+                }
+            }
+            trace.write(reinterpret_cast<const char*>(snapshot.data()), snapshot.size() * sizeof(double));
+        }
         if (fit && !direct_step.fallback())
         {
             const auto fit_start_time = ac::now();
@@ -1254,7 +1295,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (direct)
     {
         if (fit && (!conv_esolver || (direct_step.fallback() && !recycle))) { *secants = module_rt::DensitySecants{}; }
-        const char* strategy = cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
+        const char* strategy = contracting ? "contracting" : cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
             : density_channels ? "channels" : fit_start ? "spectral_start"
             : spectral ? "spectral" : fit ? "secant" : "direct";
         scf_log << "RT_SCF q=" << this->totstep << " mode=" << strategy

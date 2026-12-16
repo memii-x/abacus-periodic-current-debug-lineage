@@ -572,3 +572,21 @@ Hartree, gradient and divergence value. Only records with check=1
 represent measured differences. PairedFieldsTest covers missing partners,
 holes and Nyquist planes. The engineering trials include a full-grid
 field comparison on Si and end-to-end force and current comparisons.
+
+## Declining-residual proposal policy and small traces
+
+For supported mobile scalar steps ABACUS_RT_SCF=contracting continues
+the measured inverse update while it supplies a usable correction and
+the unmodified charge residual decreases. The first step still supplies
+the raw iterate. A stalled or invalid update retires to the existing
+mixer for that step. This changes the iteration path, never the physical
+stopping test. ContractingInverseUsesRawDecreaseAndRetiresOnStall checks
+the original saved charge and the one-way fallback.
+
+ABACUS_RT_FIT_SAMPLE=mesh is an optional diagnostic for the full blocked
+path only. It samples the raw input and output of every electronic
+iteration into fit_STEP_RANK.bin in the output directory. Each file
+contains six native ints (nx, ny, nz, first z, local z extent, stride)
+then interleaved double pairs at the sampled global mesh indices in xyz
+order, z varying fastest. Decimation is diagnostic only. Timings of a run
+using this option include its extra I/O.
