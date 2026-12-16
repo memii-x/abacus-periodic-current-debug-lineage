@@ -1008,10 +1008,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     const bool ordinary = !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry;
     const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;
     std::vector<double> correction;
-    module_charge::DirectDensity direct_step(correction);
+    bool enabled = false;
     bool fit = false;
     bool spectral = false;
-    module_charge::DirectDensity* direct = nullptr;
+    bool fit_start = false;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
         && input.precision == "double" && input.gint_precision == "double" && !input.imp_sol && !input.sc_mag_switch
@@ -1024,15 +1024,20 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     {
         const char* mode = std::getenv("ABACUS_RT_SCF");
         const bool eligible = !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics;
-        int missing[3] = {!(eligible && mode && std::string(mode) == "direct"),
+        const bool fresh = ordinary && !input.fixed_atoms && this->chr.nrxx > 0;
+        int missing[4] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
-                          !(eligible && secants && mode && std::string(mode) == "spectral")};
-        Parallel_Reduce::reduce_all(missing, 3);
-        spectral = missing[2] == 0;
+                          !(eligible && secants && mode && std::string(mode) == "spectral"),
+                          !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start")};
+        Parallel_Reduce::reduce_all(missing, 4);
+        fit_start = missing[3] == 0;
+        spectral = fit_start || missing[2] == 0;
         fit = spectral || missing[1] == 0;
         if (fit) { secants->begin(this->totstep, this->chr.nrxx, input.mixing_ndim, input.fixed_atoms); }
-        if (fit || missing[0] == 0) { direct = &direct_step; }
+        enabled = fit || missing[0] == 0;
     }
+    module_charge::DirectDensity direct_step(correction, fit_start);
+    module_charge::DirectDensity* direct = enabled ? &direct_step : nullptr;
     const std::string& endpoint_directory = PARAM.globalv.global_out_dir;
     for (int iter = 1; iter <= this->maxniter; ++iter)
     {
@@ -1155,7 +1160,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (direct)
     {
         if (fit && (direct_step.fallback() || !conv_esolver)) { *secants = module_rt::DensitySecants{}; }
-        scf_log << "RT_SCF q=" << this->totstep << " mode=" << (spectral ? "spectral" : fit ? "secant" : "direct")
+        const char* strategy = fit_start ? "spectral_start" : spectral ? "spectral" : fit ? "secant" : "direct";
+        scf_log << "RT_SCF q=" << this->totstep << " mode=" << strategy
                 << " updates=" << direct_step.updates()
                 << " fallback=" << direct_step.fallback() << " iterations=" << this->niter << std::endl;
     }

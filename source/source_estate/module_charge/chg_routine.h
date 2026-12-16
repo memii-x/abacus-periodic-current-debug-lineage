@@ -47,21 +47,26 @@ class DirectDensity
     DirectDensity() = default;
     // The enclosing electronic step owns the optional next-input correction.
     explicit DirectDensity(const std::vector<double>& correction) : correction_(&correction) {}
+    DirectDensity(const std::vector<double>& correction, bool fit_start)
+        : correction_(&correction), fit_start_(fit_start) {}
 
     void update(Charge& charge, Charge_Mixing& mixer, double residual)
     {
-        // Require a tenfold drop on subsequent trials. On the first miss, feed
-        // this real input/output pair to the original mixer and stay with it.
-        const bool contracts = updates_ == 0 || residual <= 0.1 * previous_;
-        if (!fallback_ && std::isfinite(residual) && residual > 0.0 && contracts)
+        const bool has_fit = correction_ && correction_->size() == static_cast<std::size_t>(charge.nrxx);
+        const double target = 0.1 * previous_;
+        const bool contracts = updates_ == 0 || residual <= target;
+        // The first plain trial measures the first secant. Allow that fit once
+        // on a decreasing residual, then require the full two-step reduction.
+        const bool first_fit = fit_start_ && updates_ == 1 && has_fit && residual < previous_;
+        if (!fallback_ && std::isfinite(residual) && residual > 0.0 && (contracts || first_fit))
         {
             // Same pre-normalization output as mix_rho saves for delta_escf.
             charge.save_rho_before_sum_band();
-            if (correction_ && correction_->size() == static_cast<std::size_t>(charge.nrxx))
+            if (has_fit)
             {
                 for (int i = 0; i < charge.nrxx; ++i) { charge.rho[0][i] += (*correction_)[i]; }
             }
-            previous_ = residual;
+            previous_ = contracts ? residual : target;
             ++updates_;
             return;
         }
@@ -77,6 +82,7 @@ class DirectDensity
     bool fallback_ = false;
     double previous_ = 0.0;
     const std::vector<double>* correction_ = nullptr;
+    bool fit_start_ = false;
 };
 
 void chgmixing_ks_trial(const int iter,

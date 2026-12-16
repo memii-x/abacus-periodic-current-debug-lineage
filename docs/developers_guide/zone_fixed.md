@@ -243,3 +243,13 @@ size check, contraction fallback, full residual and convergence test all
 remain in force. Discard fit history at ionic boundaries and on restart.
 These environment options are independent engineering controls. No
 combination is implicitly selected by the number of atoms or ranks.
+
+ABACUS_RT_SCF=spectral_start is an opt-in experiment for ordinary mobile
+scalar steps that already qualify for spectral fitting. The first plain
+trial supplies a direction. If the second residual decreases and a bounded
+correction is available, try that correction once even when the residual
+has decreased by less than a factor of ten. In that case the next residual
+must be at most one percent of the first to stay on this path. A miss sends
+the current input and output pair to the original mixer for the rest of
+the step. The convergence threshold is unchanged. The sequence of trial
+densities can change, so check the resulting forces for the target system.

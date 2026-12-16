@@ -263,6 +263,72 @@ TEST_F(ChargeMixRhoTest, DirectDensityFallsBackOnCurrentPairForRestOfStep)
     EXPECT_EQ(cm.get_rho_mdata().ndim_history, 0);
 }
 
+TEST_F(ChargeMixRhoTest, FirstSecantMustRecoverTwoStepBudget)
+{
+    Charge_Mixing cm;
+    setup_mixing(cm, 1, 2, false);
+    setup_charge(1);
+    std::vector<double> delta;
+    module_charge::DirectDensity trial(delta, true);
+    const auto pair = [&](double input, double output) {
+        for (int ir = 0; ir < pw_basis.nrxx; ++ir)
+        {
+            charge.rho_save[0][ir] = input;
+            charge.rho[0][ir] = output;
+        }
+    };
+    pair(1.0, 2.0);
+    trial.update(charge, cm, 1e-5);
+    pair(2.0, 3.0);
+    delta.assign(pw_basis.nrxx, 0.25);
+    trial.update(charge, cm, 1.8e-6);
+    ASSERT_FALSE(trial.fallback());
+    EXPECT_EQ(charge.rho[0][0], 3.25);
+    EXPECT_EQ(charge.rho_save[0][0], 3.0);
+    // A tenfold drop from the last trial alone would have passed.
+    pair(3.25, 4.25);
+    trial.update(charge, cm, 1.4e-7);
+    EXPECT_TRUE(trial.fallback());
+    EXPECT_NEAR(charge.rho[0][0], 3.95, 1e-12);
+    EXPECT_EQ(charge.rho_save[0][0], 4.25);
+    pair(3.95, 4.95);
+    trial.update(charge, cm, 1e-9);
+    EXPECT_EQ(trial.updates(), 2);
+}
+
+TEST_F(ChargeMixRhoTest, FirstSecantNeedsAProposalAndADrop)
+{
+    Charge_Mixing cm;
+    setup_mixing(cm, 1, 2, false);
+    setup_charge(1);
+    for (int ir = 0; ir < pw_basis.nrxx; ++ir)
+    {
+        charge.rho_save[0][ir] = 1.0;
+        charge.rho[0][ir] = 2.0;
+    }
+    std::vector<double> delta;
+    module_charge::DirectDensity missing(delta, true);
+    missing.update(charge, cm, 1e-5);
+    missing.update(charge, cm, 1.8e-6);
+    EXPECT_TRUE(missing.fallback());
+
+    module_charge::DirectDensity growing(delta, true);
+    growing.update(charge, cm, 1e-5);
+    delta.assign(pw_basis.nrxx, 0.25);
+    growing.update(charge, cm, 1.1e-5);
+    EXPECT_TRUE(growing.fallback());
+
+    delta.clear();
+    module_charge::DirectDensity ok(delta, true);
+    ok.update(charge, cm, 1e-5);
+    delta.assign(pw_basis.nrxx, 0.25);
+    ok.update(charge, cm, 1.8e-6);
+    ok.update(charge, cm, 8e-8);
+    EXPECT_EQ(ok.updates(), 3);
+    ok.update(charge, cm, 1e-8);
+    EXPECT_TRUE(ok.fallback());
+}
+
 TEST_F(ChargeMixRhoTest, DirectDensityCorrectionIsNotSavedAsRawOutput)
 {
     Charge_Mixing cm;
