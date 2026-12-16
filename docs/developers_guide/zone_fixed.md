@@ -431,3 +431,14 @@ only if the measured residual decreases and is within that cumulative
 budget. Otherwise return to the configured host mixer. The host checks
 the real input and output densities against its original SCF threshold
 before selecting any next trial. This rule changes the iteration path.
+
+### Position integral angular work
+
+`ABACUS_RT_DIPOLE=angular` reuses the real solid harmonics of the two
+most recent displacements per degree, per thread and per recurrence in
+the two-center position integral. All three Cartesian coordinates must
+match byte for byte. The value and gradient entries are independent.
+The radial integral, electric field and charge contraction are recomputed.
+For the dipole gradient, omit only terms whose field component or
+overlap multiplier is exactly zero. The full three-axis position matrix
+for the current is still produced. No tolerance or field cutoff applies.

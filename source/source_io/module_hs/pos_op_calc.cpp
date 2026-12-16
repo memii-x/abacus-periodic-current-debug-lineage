@@ -2,6 +2,8 @@
 
 #include "source_base/timer.h"
 #include "source_base/ylm.h"
+#include <cstdlib>
+#include <cstring>
 
 PosOpCalc::PosOpCalc(const PosOpBasis& basis) : basis_(basis)
 {
@@ -55,31 +57,26 @@ ModuleBase::Vector3<double> PosOpCalc::pos_grad_matrix(const ModuleBase::Vector3
     double factor = sqrt(ModuleBase::FOUR_PI / 3.0);
     const ModuleBase::Vector3<double>& distance = R2 - R1;
 
-    ModuleBase::Vector3<double> grad_o = basis_.get_center2_orb11().at(T1).at(T2).at(L1).at(N1).at(L2).at(N2).cal_grad_overlap(origin_point, distance, m1, m2);
-
-    ModuleBase::Vector3<double> grad_rx = -1 * factor
-                                          * basis_.get_center2_orb21_r().at(T1).at(T2).at(L1).at(N1).at(L2).at(N2).cal_grad_overlap(origin_point,
-                                                                                                                                      distance,
-                                                                                                                                      m1,
-                                                                                                                                      1,
-                                                                                                                                      m2); // m =  1
-
-    ModuleBase::Vector3<double> grad_ry = -1 * factor
-                                          * basis_.get_center2_orb21_r().at(T1).at(T2).at(L1).at(N1).at(L2).at(N2).cal_grad_overlap(origin_point,
-                                                                                                                                      distance,
-                                                                                                                                      m1,
-                                                                                                                                      2,
-                                                                                                                                      m2); // m = -1
-
-    ModuleBase::Vector3<double> grad_rz = factor
-                                          * basis_.get_center2_orb21_r().at(T1).at(T2).at(L1).at(N1).at(L2).at(N2).cal_grad_overlap(origin_point,
-                                                                                                                                      distance,
-                                                                                                                                      m1,
-                                                                                                                                      0,
-                                                                                                                                      m2); // m =  0
-
-    ModuleBase::Vector3<double> temp_prp = Efield[0] * grad_rx + Efield[1] * grad_ry + Efield[2] * grad_rz + (Efield * (R1 - dR)) * grad_o;
-
+    static const char* const option = std::getenv("ABACUS_RT_DIPOLE");
+    static const bool sparse = option && std::strcmp(option, "angular") == 0;
+    const double multiplier = Efield * (R1 - dR);
+    using Vector = ModuleBase::Vector3<double>;
+    Vector grad_o(0.0, 0.0, 0.0);
+    if (!sparse || multiplier != 0.0)
+    {
+        const auto& overlap = basis_.get_center2_orb11().at(T1).at(T2).at(L1).at(N1).at(L2).at(N2);
+        grad_o = overlap.cal_grad_overlap(origin_point, distance, m1, m2);
+    }
+    const auto& position = basis_.get_center2_orb21_r().at(T1).at(T2).at(L1).at(N1).at(L2).at(N2);
+    // Only an exactly zero field component can suppress a gradient.
+    const auto axis = [&](int d, int m, double scale) -> Vector {
+        if (sparse && Efield[d] == 0.0) { return Vector(0.0, 0.0, 0.0); }
+        return scale * position.cal_grad_overlap(origin_point, distance, m1, m, m2);
+    };
+    const Vector grad_rx = axis(0, 1, -factor);
+    const Vector grad_ry = axis(1, 2, -factor);
+    const Vector grad_rz = axis(2, 0, factor);
+    const Vector temp_prp = Efield[0] * grad_rx + Efield[1] * grad_ry + Efield[2] * grad_rz + multiplier * grad_o;
     return temp_prp;
 }
 

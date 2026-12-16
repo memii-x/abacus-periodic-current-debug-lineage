@@ -12,9 +12,77 @@
 #include "source_base/ylm.h"
 
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 namespace
 {
+// Calls for the same orbital pair sweep over angular components, often
+// alternating the ordered pair and its reverse. The radial tables can
+// change independently and are never retained here.
+struct AngularValues
+{
+    bool ready = false;
+    double displacement[3] = {};
+    std::vector<double> y;
+    std::vector<double> dy;
+
+    bool matches(const double* xyz) const
+    {
+        return ready && std::memcmp(displacement, xyz, sizeof(displacement)) == 0;
+    }
+
+    void compute(int degree, const double* xyz, bool derivatives)
+    {
+        ready = false;
+        if (derivatives)
+        {
+            const auto n = static_cast<std::size_t>(degree + 1) * (degree + 1);
+            y.assign(n, 0.0);
+            dy.assign(3 * n, 0.0);
+            ModuleBase::Ylm::grad_rl_sph_harm(degree, xyz[0], xyz[1], xyz[2], y.data(), dy.data());
+        }
+        else
+        {
+            y.clear();
+            ModuleBase::Ylm::rl_sph_harm(degree, xyz[0], xyz[1], xyz[2], y);
+        }
+        std::memcpy(displacement, xyz, sizeof(displacement));
+        ready = true;
+    }
+};
+
+struct AngularPair
+{
+    AngularValues entries[2];
+    int next = 0;
+};
+
+const AngularValues& angular_values(int degree, const ModuleBase::Vector3<double>& displacement,
+                                    bool derivatives, AngularValues& temporary)
+{
+    const double xyz[] = {displacement.x, displacement.y, displacement.z};
+    static const char* const option = std::getenv("ABACUS_RT_DIPOLE");
+    static const bool enabled = option && std::strcmp(option, "angular") == 0;
+    if (!enabled)
+    {
+        temporary.compute(degree, xyz, derivatives);
+        return temporary;
+    }
+    static thread_local std::vector<AngularPair> cache[2];
+    auto& levels = cache[derivatives ? 1 : 0];
+    if (levels.size() <= static_cast<std::size_t>(degree)) { levels.resize(degree + 1); }
+    auto& pair = levels[degree];
+    for (const auto& entry : pair.entries)
+    {
+        if (entry.matches(xyz)) { return entry; }
+    }
+    AngularValues& fresh = pair.entries[pair.next];
+    fresh.compute(degree, xyz, derivatives);
+    pair.next ^= 1;
+    return fresh;
+}
+
 double radial_interpolant_gradient(const std::vector<double>& table, const int size,
                                    const double interval, const double radius)
 {
@@ -129,12 +197,8 @@ double Center2_Orb::Orb11::cal_overlap(const ModuleBase::Vector3<double>& RA,
     const int LA = this->nA.getL();
     const int LB = this->nB.getL();
 
-    std::vector<double> rly;
-    ModuleBase::Ylm::rl_sph_harm(LA + LB, // max LAB
-                                 delta_R.x,
-                                 delta_R.y,
-                                 delta_R.z,
-                                 rly);
+    AngularValues temporary;
+    const auto& rly = angular_values(LA + LB, delta_R, false, temporary).y;
 
     double overlap = 0.0;
     const int idx1 = this->MGT.get_lm_index(LA, mA);
@@ -220,16 +284,9 @@ ModuleBase::Vector3<double> Center2_Orb::Orb11::cal_grad_overlap_impl(
     const int idx2 = this->MGT.get_lm_index(LB, mB);
     const double* Gaunt_Coefficients_ptr = &(this->MGT.Gaunt_Coefficients(idx1, idx2, 0));
 
-    const int LAB2 = (LA + LB + 1) * (LA + LB + 1);
-    std::vector<double> rly(LAB2);
-    std::vector<ModuleBase::Vector3<double>> grly;
-    std::vector<double> tmp_grly(LAB2 * 3);
-    ModuleBase::Ylm::grad_rl_sph_harm(LA + LB, delta_R.x, delta_R.y, delta_R.z, rly.data(), tmp_grly.data());
-    grly.reserve(LAB2);
-    for (int i=0; i<LAB2; ++i)
-    {
-        grly.emplace_back(tmp_grly[i*3], tmp_grly[i*3+1], tmp_grly[i*3+2]);
-    }
+    AngularValues temporary;
+    const auto& angular = angular_values(LA + LB, delta_R, true, temporary);
+    const auto& rly = angular.y;
 
     ModuleBase::Vector3<double> grad_overlap(0.0, 0.0, 0.0);
 
@@ -249,7 +306,8 @@ ModuleBase::Vector3<double> Center2_Orb::Orb11::cal_grad_overlap_impl(
             const double ylm_solid = rly[idx3];
             const double ylm_real = (distance > tiny2) ? ylm_solid / pow(distance, LAB) : ylm_solid;
 
-            const ModuleBase::Vector3<double> gylm_solid = grly[idx3];
+            const double* g = angular.dy.data() + 3 * idx3;
+            const ModuleBase::Vector3<double> gylm_solid(g[0], g[1], g[2]);
             const ModuleBase::Vector3<double> gylm_real
                 = (distance > tiny2) ? gylm_solid / pow(distance, LAB) : gylm_solid;
 
