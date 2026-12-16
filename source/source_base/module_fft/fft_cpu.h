@@ -102,6 +102,17 @@ class FFT_CPU : public FFT_BASE<FPTYPE>
         void clearfft(fftw_plan& plan);
         void clearfft(fftwf_plan& plan);
 
+        // Optional in-place batch plans. Each pair contains a full
+        // block and a possible tail for the same transform stride.
+        struct LineBatch
+        {
+            fftw_plan forward[2] = {};
+            fftw_plan backward[2] = {};
+            int width = 0;
+        };
+        LineBatch x_lines_;
+        LineBatch z_lines_;
+
         fftw_plan planzfor  = NULL;
         fftw_plan planzbac  = NULL;
         fftw_plan planxfor1 = NULL;

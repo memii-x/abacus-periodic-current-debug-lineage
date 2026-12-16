@@ -755,3 +755,19 @@ participants. Destruction of the outstanding future also waits during
 unwinding, with no collective in a destructor. Without an eligible
 scope or on checkpoint steps, use synchronous refresh. Trace records
 for writer 4 report gather time, root I/O and the join separately.
+
+### Parallel line batches for CPU FFTs
+
+ABACUS_RT_FFT_BATCH=lines divides in-place double complex x and z
+line transforms among the existing OpenMP workers. Only the complex
+x-first CPU layout opts in. Keep normal FFTW plans for other layouts,
+external buffers, small batches, and unavailable plans. The y stage
+and plane/stick redistribution are unchanged. Build plans before
+entering parallel regions and destroy them with the other CPU plans.
+
+For x, each independent transform starts one element later and has
+stride ny times local planes. Use 256 transforms per batch when at
+least 4096 lines are present and 64 otherwise. For z, the sticks
+are contiguous and the batch size is 64. Both start offsets preserve
+base alignment. Plan nonempty tails separately. Use one MKL thread
+per transform team member and no nested OpenMP.

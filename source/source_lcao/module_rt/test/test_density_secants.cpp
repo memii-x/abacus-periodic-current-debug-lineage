@@ -1,3 +1,4 @@
+#include "source_base/module_fft/fft_cpu.h"
 #include "source_estate/module_charge/charge_write_scope.h"
 #include "source_pw/module_pwdft/force_phases.h"
 #include "source_hamilt/module_gint/grid_boxes.h"
@@ -902,3 +903,52 @@ TEST(ChargeWriteTest, OnlyOneInteriorWriteAndJoinWithinForce)
     EXPECT_TRUE(force.finish());
     EXPECT_EQ(1, joined);
 }
+
+#ifdef __FFTW3
+TEST(ScalarFFTTest, InPlaceLineBatchesAndTails)
+{
+    using Complex = std::complex<double>;
+    for (int planes : {8, 9})
+    {
+        const int nx = 16;
+        const int ny = 24;
+        const int nz = 18;
+        const int sticks = 120 + planes;
+        ModuleBase::FFT_CPU<double> fft(0);
+        fft.initfft(nx, ny, nz, nx/2-1, nx/2, sticks, planes, 1, false, true);
+        fft.setupFFT();
+        auto* p = fft.get_auxr_data();
+        auto* z = fft.get_auxg_data();
+        const int size = nx*ny*planes;
+        std::fill_n(p, size, Complex());
+        for (int k = 0; k < planes; ++k) { p[k] = Complex(k+1, 2-k); }
+        fft.fftxyfor(p, p);
+        double err = 0.0;
+        for (int i = 0; i < size; ++i)
+        {
+            err = std::max(err, std::abs(p[i]-Complex(i%planes+1, 2-i%planes)));
+        }
+        fft.fftxybac(p, p);
+        for (int i = 0; i < size; ++i)
+        {
+            const auto want = i < planes ? double(nx*ny)*Complex(i+1, 2-i) : Complex();
+            err = std::max(err, std::abs(p[i]-want));
+        }
+        std::fill_n(z, nz*sticks, Complex());
+        for (int k = 0; k < sticks; ++k) { z[k*nz] = Complex(k+1, 2-k); }
+        fft.fftzfor(z, z);
+        for (int i = 0; i < nz*sticks; ++i)
+        {
+            err = std::max(err, std::abs(z[i]-Complex(i/nz+1, 2-i/nz)));
+        }
+        fft.fftzbac(z, z);
+        for (int i = 0; i < nz*sticks; ++i)
+        {
+            const auto want = i%nz == 0 ? double(nz)*Complex(i/nz+1, 2-i/nz) : Complex();
+            err = std::max(err, std::abs(z[i]-want));
+        }
+        fft.clear();
+        EXPECT_LT(err, 1.e-10);
+    }
+}
+#endif

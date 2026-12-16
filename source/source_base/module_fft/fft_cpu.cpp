@@ -1,5 +1,11 @@
 #include "fft_cpu.h"
 #include "fftw3.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#if defined(_OPENMP) && !defined(__KML)
+#include <omp.h>
+#endif
 namespace ModuleBase
 {
 
@@ -39,6 +45,46 @@ void FFT_CPU<FPTYPE>::initfft(int nx_in,
     const int nsz = this->nz * this->ns;
     this->maxgrids = (nsz > nrxx) ? nsz : nrxx;
 }
+namespace
+{
+// Split the independent transforms, never an individual FFT. Every
+// chunk starts at a multiple of 64 bytes from the original plan base.
+// The final partial chunk gets its own plan with no padding.
+template <class Batch>
+void plan_lines(Batch& plans, std::complex<double>* input, int length, int count,
+                int stride, int distance, int width)
+{
+    if (count <= width || length < 1) { return; }
+    auto* data = reinterpret_cast<fftw_complex*>(input);
+    for (int tail = 0; tail < 2; ++tail)
+    {
+        const int n = tail ? count % width : width;
+        if (!n) { continue; }
+        const auto make = [&](int sign)
+        {
+            return fftw_plan_many_dft(1, &length, n, data, nullptr, stride, distance,
+                                      data, nullptr, stride, distance, sign, FFTW_ESTIMATE);
+        };
+        plans.forward[tail] = make(FFTW_FORWARD);
+        plans.backward[tail] = make(FFTW_BACKWARD);
+        if (!plans.forward[tail] || !plans.backward[tail]) { return; }
+    }
+    plans.width = width;
+}
+
+void execute_lines(const fftw_plan* plans, int width, int count, int distance, std::complex<double>* input)
+{
+#if defined(_OPENMP) && !defined(__KML)
+#pragma omp parallel for schedule(static)
+#endif
+    for (int first = 0; first < count; first += width)
+    {
+        auto* data = reinterpret_cast<fftw_complex*>(input + first*distance);
+        fftw_execute_dft(plans[count-first < width], data, data);
+    }
+}
+}
+
 template <>
 void FFT_CPU<double>::setupFFT()
 {
@@ -294,6 +340,16 @@ void FFT_CPU<double>::setupFFT()
                                                 flag);
         }
     }
+#if defined(_OPENMP) && !defined(__KML)
+    const char* mode = std::getenv("ABACUS_RT_FFT_BATCH");
+    if (mode && !std::strcmp(mode, "lines") && !gamma_only && xprime && omp_get_max_threads() > 1)
+    {
+        plan_lines(x_lines_, z_auxr, nx, npy, npy, 1, npy >= 4096 ? 256 : 64);
+        plan_lines(z_lines_, z_auxg, nz, ns, 1, nz, 64);
+        std::fprintf(stderr, "RT_FFT_LINES nx=%d ny=%d nz=%d planes=%d sticks=%d xwidth=%d zwidth=%d\n",
+                     nx, ny, nz, nplane, ns, x_lines_.width, z_lines_.width);
+    }
+#endif
     return;
 }
 
@@ -310,6 +366,15 @@ void FFT_CPU<double>::clearfft(fftw_plan& plan)
 template <>
 void FFT_CPU<double>::cleanFFT()
 {
+    for (int i = 0; i < 2; ++i)
+    {
+        clearfft(x_lines_.forward[i]);
+        clearfft(x_lines_.backward[i]);
+        clearfft(z_lines_.forward[i]);
+        clearfft(z_lines_.backward[i]);
+    }
+    x_lines_.width = 0;
+    z_lines_.width = 0;
     clearfft(planzfor);
     clearfft(planzbac);
     clearfft(planxfor1);
@@ -355,7 +420,11 @@ void FFT_CPU<double>::fftxyfor(std::complex<double>* in, std::complex<double>* o
     if (this->xprime)
     {
         
-        fftw_execute_dft(planxfor1_, (fftw_complex*)in, (fftw_complex*)out);
+        if (x_lines_.width && in == z_auxr && out == in)
+        {
+            execute_lines(x_lines_.forward, x_lines_.width, npy_, 1, in);
+        }
+        else { fftw_execute_dft(planxfor1_, (fftw_complex*)in, (fftw_complex*)out); }
 #if defined(_OPENMP) && !defined(__KML)
         #pragma omp parallel for
 #endif
@@ -412,7 +481,11 @@ void FFT_CPU<double>::fftxybac(std::complex<double>* in,std::complex<double>* ou
         {
             fftw_execute_dft(planybac_, (fftw_complex*)&in[i * npy_], (fftw_complex*)&out[i * npy_]);
         }
-        fftw_execute_dft(planxbac1_, (fftw_complex*)in, (fftw_complex*)out);
+        if (x_lines_.width && in == z_auxr && out == in)
+        {
+            execute_lines(x_lines_.backward, x_lines_.width, npy_, 1, in);
+        }
+        else { fftw_execute_dft(planxbac1_, (fftw_complex*)in, (fftw_complex*)out); }
     }
     else
     {
@@ -431,13 +504,21 @@ void FFT_CPU<double>::fftxybac(std::complex<double>* in,std::complex<double>* ou
 template <>
 void FFT_CPU<double>::fftzfor(std::complex<double>* in, std::complex<double>* out) const
 {
-    fftw_execute_dft(this->planzfor, (fftw_complex*)in, (fftw_complex*)out);
+    if (z_lines_.width && in == z_auxg && out == in)
+    {
+        execute_lines(z_lines_.forward, z_lines_.width, ns, nz, in);
+    }
+    else { fftw_execute_dft(this->planzfor, (fftw_complex*)in, (fftw_complex*)out); }
 }
 
 template <>
 void FFT_CPU<double>::fftzbac(std::complex<double>* in, std::complex<double>* out) const
 {
-    fftw_execute_dft(this->planzbac, (fftw_complex*)in, (fftw_complex*)out);
+    if (z_lines_.width && in == z_auxg && out == in)
+    {
+        execute_lines(z_lines_.backward, z_lines_.width, ns, nz, in);
+    }
+    else { fftw_execute_dft(this->planzbac, (fftw_complex*)in, (fftw_complex*)out); }
 }
 
 template <>
