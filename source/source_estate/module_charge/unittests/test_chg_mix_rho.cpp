@@ -498,3 +498,26 @@ TEST_F(ChargeMixRhoTest, XCGridHasNoStateAcrossForceWindows)
     }
     EXPECT_EQ(XCGridScope::current(), nullptr);
 }
+
+TEST(PairedFieldsTest, RequiresInversionClosureWithoutNyquist)
+{
+    using module_charge::PairedFields;
+    std::vector<int> bands(3*4*3);
+    const auto set = [&](int x, int y, int lo, int hi) {
+        auto* a = bands.data() + 3*(x*3+y);
+        a[0] = hi-lo+1;
+        a[1] = lo;
+        a[2] = hi;
+    };
+    set(0, 0, -2, 2);
+    set(1, 1, -2, 0);
+    EXPECT_FALSE(PairedFields::closed(4, 3, 6, bands));
+    set(3, 2, 0, 2);
+    EXPECT_TRUE(PairedFields::closed(4, 3, 6, bands));
+    EXPECT_FALSE(PairedFields::closed(4, 3, 4, bands));
+    --bands[0];
+    EXPECT_FALSE(PairedFields::closed(4, 3, 6, bands));
+    ++bands[0];
+    set(2, 0, 0, 0);
+    EXPECT_FALSE(PairedFields::closed(4, 3, 6, bands));
+}

@@ -6,6 +6,40 @@
 
 namespace elecstate
 {
+namespace
+{
+void plan_real_fields(const ModulePW::PW_Basis& pw, module_charge::XCGridScope& scope)
+{
+    const char* option = std::getenv("ABACUS_RT_FFT");
+    const bool supported = pw.nx == pw.fftnx && pw.ny == pw.fftny && pw.nz == pw.fftnz
+        && pw.ig2isz && pw.is2fftixy && pw.gdirect && pw.nmaxgr >= std::max(pw.nrxx, pw.npw)
+        && pw.nxy > 0 && pw.nxy <= std::numeric_limits<int>::max() / 3;
+    int missing[] = {!(supported && option && std::strcmp(option, "pair") == 0),
+                     !(supported && option && std::strcmp(option, "check") == 0)};
+#ifdef __MPI
+    Parallel_Reduce::reduce_all(missing, 2);
+#endif
+    if (missing[0] && missing[1]) { return; }
+    std::vector<int> sticks(3 * pw.nxy, 0);
+    for (int g = 0; g < pw.npw; ++g)
+    {
+        const int xy = pw.is2fftixy[pw.ig2isz[g] / pw.nz];
+        const int z = static_cast<int>(pw.gdirect[g].z);
+        int* band = sticks.data() + 3*xy;
+        band[1] = band[0] ? std::min(band[1], z) : z;
+        band[2] = band[0] ? std::max(band[2], z) : z;
+        ++band[0];
+    }
+#ifdef __MPI
+    Parallel_Reduce::reduce_pool(sticks.data(), static_cast<int>(sticks.size()));
+#endif
+    if (module_charge::PairedFields::closed(pw.nx, pw.ny, pw.nz, sticks))
+    {
+        scope.configure_pairs(pw.nmaxgr, !missing[1]);
+    }
+    else { std::fprintf(stderr, "RT_FFT_PAIR inactive=asymmetric_support\n"); }
+}
+} // namespace
 
 void init_scf(const UnitCell& ucell,
               const Parallel_Grid& pgrid,
@@ -46,6 +80,7 @@ void init_scf(const UnitCell& ucell,
 #endif
         }
         grid->reset(pelec->charge, &ucell, use == 1);
+        if (use == 1) { plan_real_fields(*pelec->charge->rhopw, *grid); }
     }
 
     //! renormalize the charge density

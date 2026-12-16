@@ -547,3 +547,28 @@ panel predictor is explicitly requested.
 DensitySecantsTest compares the blocked and serial updates across history
 eviction and a partial last block. It also checks measured directions and
 the lifetime of the reciprocal correction.
+
+## Paired PBE transforms
+
+ABACUS_RT_XC=grid and ABACUS_RT_FFT=pair allow the CPU scalar PBE
+path to carry independent real fields in a complex FFT. At each grid
+initialization, reduce the endpoints and sizes of the distributed z
+sticks. Require the inversion partner of every occupied interval, with
+no holes and no Nyquist plane. The original common path remains available
+without this option and on grids failing these conditions.
+
+Pack the x and y gradients as (-Gy + i Gx) rho(G). Once the core has
+been transformed in the current geometry, combine the inverse of VH
+with the z derivative by passing VH(G) - Gz rho(G). Only the real part
+of that inverse is used for the Hartree potential. Its imaginary part
+is consumed by the gradient of the same effective-potential evaluation.
+The scale 2 pi / a is applied when the gradients are unpacked.
+For divergence, transform hx + i hy and hz separately, then invert
+(Gy + i Gx) FFT(hx + i hy) + i Gz FFT(hz) and keep the scaled real part.
+The curl contribution remains imaginary for inversion-closed support.
+
+ABACUS_RT_FFT=check retains the original fields and compares every local
+Hartree, gradient and divergence value. Only records with check=1
+represent measured differences. PairedFieldsTest covers missing partners,
+holes and Nyquist planes. The engineering trials include a full-grid
+field comparison on Si and end-to-end force and current comparisons.

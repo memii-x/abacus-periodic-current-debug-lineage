@@ -81,7 +81,66 @@ void gradcorr_prepare_rho(
         buf.h1.resize(rhopw->nrxx);
     }
 
-    XC_Functional::grad_rho(buf.rhogsum1.data(), buf.gdr1.data(), rhopw, ucell->tpiba);
+    auto* pair = grid && nspin == 1 && fac == 1.0 && !is_stress && !params.use_libxc && params.func_type == 2
+                     ? grid->derivative_pair(chr, rhopw, ucell) : nullptr;
+    if (!pair || pair->check)
+    {
+        XC_Functional::grad_rho(buf.rhogsum1.data(), buf.gdr1.data(), rhopw, ucell->tpiba);
+    }
+    if (pair)
+    {
+        using Complex = std::complex<double>;
+        auto* work = pair->field.data();
+        const double scale = ucell->tpiba;
+        // i Gx rho + i (i Gy rho)
+#pragma omp parallel for schedule(static)
+        for (int g = 0; g < rhopw->npw; ++g)
+        {
+            const auto& a = rhopw->gcar[g];
+            work[g] = Complex(-a.y, a.x) * buf.rhogsum1[g];
+        }
+        rhopw->recip2real(work, work);
+        if (pair->check)
+        {
+            for (int i = 0; i < rhopw->nrxx; ++i)
+            {
+                pair->compare(1, work[i].real() * scale, buf.gdr1[i].x);
+                pair->compare(1, work[i].imag() * scale, buf.gdr1[i].y);
+            }
+        }
+        else
+        {
+#pragma omp parallel for schedule(static)
+            for (int i = 0; i < rhopw->nrxx; ++i)
+            {
+                buf.gdr1[i].x = work[i].real() * scale;
+                buf.gdr1[i].y = work[i].imag() * scale;
+            }
+        }
+        if (pair->z_ready && have_core && have_valence) { ++pair->shared_z; }
+        else
+        {
+#pragma omp parallel for schedule(static)
+            for (int g = 0; g < rhopw->npw; ++g)
+            {
+                work[g] = Complex(0.0, rhopw->gcar[g].z) * buf.rhogsum1[g];
+            }
+            rhopw->recip2real(work, work);
+#pragma omp parallel for schedule(static)
+            for (int i = 0; i < rhopw->nrxx; ++i) { pair->z[i] = work[i].real(); }
+        }
+        if (pair->check)
+        {
+            for (int i = 0; i < rhopw->nrxx; ++i) { pair->compare(1, pair->z[i] * scale, buf.gdr1[i].z); }
+        }
+        else
+        {
+#pragma omp parallel for schedule(static)
+            for (int i = 0; i < rhopw->nrxx; ++i) { buf.gdr1[i].z = pair->z[i] * scale; }
+        }
+        pair->z_ready = false;
+        ++pair->gradients;
+    }
 
     if(need_laplacian)
     {

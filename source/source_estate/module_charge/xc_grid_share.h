@@ -2,7 +2,9 @@
 #define MODULE_CHARGE_XC_GRID_SHARE_H
 
 #include <algorithm>
+#include <cmath>
 #include <complex>
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -18,6 +20,53 @@ namespace module_charge
 // A synchronous MD force evaluation owns all storage. A thread-local pointer
 // connects its legacy virtual potential callbacks without changing their ABI.
 // There is no history across force calls, including restart and geometry moves.
+// The real and imaginary parts of a complex inverse transform may
+// carry independent real fields only for inversion-closed Fourier support.
+struct PairedFields
+{
+    using Complex = std::complex<double>;
+    bool enabled = false;
+    bool check = false;
+    bool z_ready = false;
+    int hartree = 0;
+    int gradients = 0;
+    int divergences = 0;
+    int shared_z = 0;
+    double errors[3] = {};
+    std::vector<Complex> field;
+    std::vector<Complex> spectrum;
+    std::vector<double> z;
+
+    // A full complex PW layout assigns each entire (x,y) stick to one
+    // rank. Each record holds count, lowest z and highest z, in signed
+    // coordinates. Count must cover the interval without a hole.
+    static bool closed(int nx, int ny, int nz, const std::vector<int>& sticks)
+    {
+        if (nx <= 0 || ny <= 0 || nz <= 0 || sticks.size() != 3u * std::size_t(nx) * ny) { return false; }
+        for (int x = 0; x < nx; ++x)
+        {
+            for (int y = 0; y < ny; ++y)
+            {
+                const auto* a = sticks.data() + 3 * (x * ny + y);
+                if (!a[0]) { continue; }
+                if (2*x == nx || 2*y == ny || 2*a[1] <= -nz || 2*a[2] >= nz
+                    || a[2] - a[1] + 1 != a[0]) { return false; }
+                const int mx = x ? nx - x : 0;
+                const int my = y ? ny - y : 0;
+                const auto* b = sticks.data() + 3 * (mx * ny + my);
+                if (a[0] != b[0] || a[1] != -b[2] || a[2] != -b[1]) { return false; }
+            }
+        }
+        return true;
+    }
+
+    void compare(int kind, double a, double b)
+    {
+        const double err = std::abs(a-b);
+        errors[kind] = std::isfinite(err) ? std::max(errors[kind], err) : std::numeric_limits<double>::infinity();
+    }
+};
+
 class XCGridScope
 {
     using Complex = std::complex<double>;
@@ -38,6 +87,12 @@ class XCGridScope
     ~XCGridScope()
     {
         slot() = previous_;
+        if (paired_.enabled)
+        {
+            std::fprintf(stderr, "RT_FFT_PAIR check=%d vh=%d grad=%d shared_z=%d div=%d err_vh=%.9g err_grad=%.9g err_div=%.9g\n",
+                         int(paired_.check), paired_.hartree, paired_.gradients, paired_.shared_z,
+                         paired_.divergences, paired_.errors[0], paired_.errors[1], paired_.errors[2]);
+        }
         const char* trace = std::getenv("ABACUS_RT_XC_TRACE");
         if (enabled() && trace && std::strcmp(trace, "1") == 0)
         {
@@ -53,6 +108,8 @@ class XCGridScope
     template <typename Density>
     void reset(const Density* chg, const UnitCell* cell, bool enable)
     {
+        paired_.enabled = false;
+        paired_.z_ready = false;
         owner_ = enable ? chg : nullptr;
         cell_ = cell;
         ready_ = false;
@@ -70,12 +127,36 @@ class XCGridScope
         ng_ = chg->rhopw->npw;
     }
 
+    void configure_pairs(int size, bool compare)
+    {
+        paired_.field.resize(size);
+        paired_.spectrum.resize(ng_);
+        paired_.z.resize(nr_);
+        paired_.check = compare;
+        paired_.enabled = true;
+    }
+
+    PairedFields* hartree_pair(const Complex* valence, const Complex*& core)
+    {
+        if (!in_potential_ || !paired_.enabled || !valence_valid_ || !core_valid_
+            || valence != valence_g_) { return nullptr; }
+        core = core_g_;
+        return &paired_;
+    }
+
+    PairedFields* derivative_pair(const Charge* chg, const ModulePW::PW_Basis* grid, const UnitCell* cell)
+    {
+        return in_potential_ && prepared_ && paired_.enabled && chg == owner_ && grid == grid_ && cell == cell_
+                   ? &paired_ : nullptr;
+    }
+
     void next_is_converged(const Charge* chg)
     {
         final_ = enabled() && chg == owner_;
     }
     void begin(const Charge* chg, const UnitCell* cell)
     {
+        paired_.z_ready = false;
         in_potential_ = enabled() && owner_ == chg && cell_ == cell;
         valence_valid_ = false;
         prepared_ = false;
@@ -166,6 +247,7 @@ class XCGridScope
         return std::memcmp(saved.data(), data, saved.size() * sizeof(T)) == 0;
     }
 
+    PairedFields paired_;
     XCGridScope* previous_ = nullptr;
     const Charge* owner_ = nullptr;
     const ModulePW::PW_Basis* grid_ = nullptr;

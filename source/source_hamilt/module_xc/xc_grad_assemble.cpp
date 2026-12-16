@@ -1,3 +1,4 @@
+#include "source_estate/module_charge/xc_grid_share.h"
 // Final stage of the gradient-correction pipeline: assemble the kernel
 // contribution into vtxc/etxc/stress_gga/v, subtract the core density,
 // and restore the nspin = 4 non-collinear case via spin rotation.
@@ -99,7 +100,49 @@ void gradcorr_assemble_vxc(const GradCorrParams& params,
         {
             if(is==0)
             {
-                XC_Functional::grad_dot(buf.h1.data(), dh.data(), rhopw, ucell->tpiba);
+                auto* grid = module_charge::XCGridScope::current();
+                auto* pair = grid && nspin == 1 && fac == 1.0 && !use_libxc && params.func_type == 2
+                                 ? grid->derivative_pair(chr, rhopw, ucell) : nullptr;
+                if (!pair || pair->check)
+                {
+                    XC_Functional::grad_dot(buf.h1.data(), dh.data(), rhopw, ucell->tpiba);
+                }
+                if (pair)
+                {
+                    // Re[(d/dx - i d/dy)(h_x + i h_y)] = div_xy h.
+                    // Only the real inverse is consumed. The unused curl
+                    // channel does not enter any subsequent functional.
+                    using Complex = std::complex<double>;
+                    auto* work = pair->field.data();
+                    auto* spectrum = pair->spectrum.data();
+#pragma omp parallel for schedule(static)
+                    for (int i = 0; i < rhopw->nrxx; ++i)
+                    {
+                        work[i] = Complex(buf.h1[i].x, buf.h1[i].y);
+                    }
+                    rhopw->real2recip(work, spectrum);
+#pragma omp parallel for schedule(static)
+                    for (int i = 0; i < rhopw->nrxx; ++i) { work[i] = Complex(buf.h1[i].z, 0.0); }
+                    rhopw->real2recip(work, work);
+#pragma omp parallel for schedule(static)
+                    for (int g = 0; g < rhopw->npw; ++g)
+                    {
+                        const auto& a = rhopw->gcar[g];
+                        spectrum[g] = Complex(a.y, a.x) * spectrum[g] + Complex(0.0, a.z) * work[g];
+                    }
+                    rhopw->recip2real(spectrum, work);
+                    const double scale = ucell->tpiba;
+                    if (pair->check)
+                    {
+                        for (int i = 0; i < rhopw->nrxx; ++i) { pair->compare(2, work[i].real() * scale, dh[i]); }
+                    }
+                    else
+                    {
+#pragma omp parallel for schedule(static)
+                        for (int i = 0; i < rhopw->nrxx; ++i) { dh[i] = work[i].real() * scale; }
+                    }
+                    ++pair->divergences;
+                }
             }
             if(is==1)
             {

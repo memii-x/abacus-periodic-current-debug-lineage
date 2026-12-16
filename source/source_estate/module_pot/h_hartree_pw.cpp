@@ -78,7 +78,29 @@ ModuleBase::matrix H_Hartree_pw::v_hartree(const UnitCell &cell,
     //==========================================
     // transform hartree potential to real space
     //==========================================
-    rho_basis->recip2real(vh_g.data(), Porter.data());
+    // The first call still needs the round-tripped core transform. Once it
+    // exists, the imaginary channel can return the z derivative for PBE.
+    const std::complex<double>* core = nullptr;
+    auto* pair = grid ? grid->hartree_pair(transformed, core) : nullptr;
+    if (!pair || pair->check) { rho_basis->recip2real(vh_g.data(), Porter.data()); }
+    if (pair)
+    {
+        auto* work = pair->check ? pair->field.data() : Porter.data();
+#pragma omp parallel for schedule(static)
+        for (int g = 0; g < rho_basis->npw; ++g)
+        {
+            vh_g[g] -= rho_basis->gcar[g].z * (transformed[g] + core[g]);
+        }
+        rho_basis->recip2real(vh_g.data(), work);
+#pragma omp parallel for schedule(static)
+        for (int i = 0; i < rho_basis->nrxx; ++i) { pair->z[i] = work[i].imag(); }
+        if (pair->check)
+        {
+            for (int i = 0; i < rho_basis->nrxx; ++i) { pair->compare(0, work[i].real(), Porter[i].real()); }
+        }
+        pair->z_ready = true;
+        ++pair->hartree;
+    }
 
     //==========================================
     // Add hartree potential to the xc potential
