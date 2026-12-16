@@ -58,19 +58,7 @@ class ResponseStencil
         const int xy = nx_ * ny_;
         const int count = xy * gap_;
         result.resize(input.size());
-        edge_.resize(2 * count);
-#pragma omp parallel for schedule(static)
-        for (int line = 0; line < xy; ++line)
-        {
-            const auto* row = input.data() + line * z_;
-            std::copy_n(row, gap_, edge_.data() + line * gap_);
-            std::copy_n(row + z_ - gap_, gap_, edge_.data() + count + line * gap_);
-        }
-#ifdef __MPI
-        const auto faces = Parallel_Reduce::allgather_comm(edge_, comm_);
-#else
-        const auto& faces = edge_;
-#endif
+        const auto faces = exchange(input);
         const double* low = faces.data() + (2 * previous_ + 1) * count;
         const double* high = faces.data() + 2 * next_ * count;
 #pragma omp parallel for schedule(static)
@@ -90,6 +78,64 @@ class ResponseStencil
                 result[line*z_ + i] = (input[xp+i] + input[xm+i] + input[yp+i] + input[ym+i]
                                        + above + below) / 6.0;
             }
+        }
+    }
+
+    // Normalized tent on each axis, including every intervening point.
+    // Apply x and y before the only exchange, so edges and corners of
+    // each z slab already include the transverse weights.
+    void smooth(const Grid& input, Grid& result)
+    {
+        const int xy = nx_ * ny_;
+        const int count = xy * gap_;
+        result.resize(input.size());
+        plane_.resize(input.size());
+        const int center = gap_ + 1;
+        const double scale = 1.0 / (center * center);
+        for (int axis = 0; axis < 2; ++axis)
+        {
+            const double* src = axis == 0 ? input.data() : result.data();
+            double* dst = axis == 0 ? result.data() : plane_.data();
+            const int span = axis == 0 ? nx_ : ny_;
+            const int width = axis == 0 ? ny_ * z_ : z_;
+            const int lines = axis == 0 ? nx_ : xy;
+#pragma omp parallel for schedule(static)
+            for (int line = 0; line < lines; ++line)
+            {
+                const int row = line % span;
+                const double* base = src + (line - row) * width;
+                double* out = dst + line * width;
+                for (int i = 0; i < width; ++i) { out[i] = center * src[line * width + i]; }
+                for (int h = 1; h <= gap_; ++h)
+                {
+                    const double* plus = base + (row + h) % span * width;
+                    const double* minus = base + (row - h + span) % span * width;
+                    for (int i = 0; i < width; ++i) { out[i] += (center - h) * (plus[i] + minus[i]); }
+                }
+                for (int i = 0; i < width; ++i) { out[i] *= scale; }
+            }
+        }
+        const auto faces = exchange(plane_);
+        const double* low = faces.data() + (2 * previous_ + 1) * count;
+        const double* high = faces.data() + 2 * next_ * count;
+#pragma omp parallel for schedule(static)
+        for (int line = 0; line < xy; ++line)
+        {
+            const double* row = plane_.data() + line * z_;
+            double* out = result.data() + line * z_;
+            for (int i = 0; i < z_; ++i) { out[i] = center * row[i]; }
+            for (int h = 1; h <= gap_; ++h)
+            {
+                const double weight = center - h;
+                for (int i = 0; i < h; ++i)
+                {
+                    out[i] += weight * low[line * gap_ + gap_ - h + i];
+                    out[z_ - h + i] += weight * high[line * gap_ + i];
+                }
+                for (int i = h; i < z_; ++i) { out[i] += weight * row[i-h]; }
+                for (int i = 0; i < z_-h; ++i) { out[i] += weight * row[i+h]; }
+            }
+            for (int i = 0; i < z_; ++i) { out[i] *= scale; }
         }
     }
 
@@ -119,6 +165,26 @@ class ResponseStencil
     }
 
   private:
+    Grid exchange(const Grid& input)
+    {
+        const int xy = nx_ * ny_;
+        const int count = xy * gap_;
+        edge_.resize(2 * count);
+#pragma omp parallel for schedule(static)
+        for (int line = 0; line < xy; ++line)
+        {
+            const auto* row = input.data() + line * z_;
+            std::copy_n(row, gap_, edge_.data() + line * gap_);
+            std::copy_n(row + z_ - gap_, gap_, edge_.data() + count + line * gap_);
+        }
+#ifdef __MPI
+        return Parallel_Reduce::allgather_comm(edge_, comm_);
+#else
+        return edge_;
+#endif
+    }
+
+    Grid plane_;
     bool active_ = false;
     int nx_ = 0;
     int ny_ = 0;

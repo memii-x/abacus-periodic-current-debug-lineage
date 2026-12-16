@@ -634,3 +634,11 @@ On the scalar CPU RT route, `ABACUS_RT_CC=phases` asks the LCAO force driver to 
 Check row dimensions, current unit harmonics and the Miller-to-Cartesian mapping before using the view. On a mismatch use direct trigonometry. No field or per-atom phase matrix is saved across calls. This uses three integers per local G vector plus views into existing storage. The original entry points still call the direct implementation. The GPU path and checkpoint format stay unchanged.
 
 `RT_PW_PHASE` records local wall times including the reductions. With force tracing on, `RT_FVL_SPLIT` separately records setup before the worker loop and mean worker seconds spent preparing weighted orbitals and derivatives or contracting directed density blocks and accumulating forces. The means exclude waiting between tiles. Do not add them to the enclosing force timer.
+
+### Density-weighted spatial response for scalar RT proposals
+
+`ABACUS_RT_FIT=weighted` keeps the current-step secant subspace intact. For a measured orthonormal residual-change column v and the associated output change w, fit w to three fields: A v, s A v, and s A² v. Here s is the square root of the nonnegative part of this step's first output density. A is a normalized, separable, periodic tent of radius four mesh intervals. Transverse passes run locally before the z face exchange. The two scales include every intervening point, unlike fixed-offset neighbors.
+
+Accumulate the three-by-three moments over all retained columns and ranks. Use a diagonal shift of 1e-8 times their trace to regularize the small fit. Apply the learned map only to the unmeasured residual component and keep the established charge correction, size check, direct-update fallback and true residual stopping rule. Unsuitable slab shapes use the block fit. No training file is read at runtime and no coefficients cross an ionic step. The optional trial mesh approximation is independent.
+
+Tests compare a periodic impulse to the analytic tensor-product response across unequal rank slabs, check constant preservation and exercise the correction and acceptance branches.

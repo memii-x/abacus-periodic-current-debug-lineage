@@ -529,3 +529,52 @@ TEST(ForcePhasesTest, SignedAxesAndAtomRows)
         }
     }
 }
+
+#ifdef __MPI
+TEST_F(DensitySecantsTest, TentAcrossUnevenBoundaries)
+{
+    struct Slab
+    {
+        int nx = 9;
+        int ny = 10;
+        int nz = 0;
+        int nplane = 0;
+        int startz_current = 0;
+        int poolrank = 0;
+        MPI_Comm pool_world = POOL_WORLD;
+    } pw;
+    int ranks = 0;
+    Parallel_Reduce::communicator_info(POOL_WORLD, ranks, pw.poolrank);
+    pw.nz = 5*ranks + 4;
+    pw.nplane = pw.poolrank == 0 ? 9 : 5;
+    pw.startz_current = pw.poolrank == 0 ? 0 : 5*pw.poolrank + 4;
+    const int size = pw.nx * pw.ny * pw.nplane;
+    module_rt::ResponseStencil stencil;
+    ASSERT_TRUE(stencil.configure(pw, size, 4));
+    std::vector<double> input(size, 0.0), result;
+    if (!pw.poolrank) { input[0] = 1.0; }
+    stencil.smooth(input, result);
+    const auto weight = [](int i, int n) { return std::max(0, 5 - std::min(i, n-i)) / 25.0; };
+    for (int i = 0; i < size; ++i)
+    {
+        const double expected = weight(i / pw.nplane / pw.ny, pw.nx)
+            * weight(i / pw.nplane % pw.ny, pw.ny)
+            * weight(pw.startz_current + i % pw.nplane, pw.nz);
+        EXPECT_NEAR(result[i], expected, 1.e-15);
+    }
+    std::fill(input.begin(), input.end(), 1.0);
+    stencil.smooth(input, result);
+    for (double x : result) { EXPECT_NEAR(x, 1.0, 1.e-15); }
+
+    history.begin(1, size, 4, false);
+    ASSERT_TRUE(history.use_weighted_stencil(pw));
+    std::vector<double> zero(size, 0.0), next(size, 1.0);
+    next[0] += 0.05;
+    history.observe_blocks(zero.data(), input.data(), true, delta, false);
+    history.observe_blocks(input.data(), next.data(), true, delta, false);
+    ASSERT_EQ(delta.size(), input.size());
+    for (double x : delta) { EXPECT_TRUE(std::isfinite(x)); }
+    history.observe_blocks(input.data(), next.data(), false, delta, false);
+    EXPECT_TRUE(delta.empty());
+}
+#endif

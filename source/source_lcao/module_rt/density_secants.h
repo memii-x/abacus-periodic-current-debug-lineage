@@ -35,6 +35,7 @@ class DensitySecants
         }
         recycled_.clear();
         stencil_.clear();
+        weighted_ = false;
         points_ = points;
         depth_ = depth;
         last_step_ = step;
@@ -99,6 +100,13 @@ class DensitySecants
         return stencil_.configure(layout, points_, gap);
     }
 
+    template<class Layout>
+    bool use_weighted_stencil(const Layout& layout)
+    {
+        weighted_ = stencil_.configure(layout, points_, 4);
+        return weighted_;
+    }
+
     // Mobile scalar steps only. Fit the same density-bin response in blocks
     // and optionally apply its transpose on unmeasured directions.
     void observe_blocks(const double* x, const double* y, bool propose, Grid& delta, bool reciprocal)
@@ -113,9 +121,11 @@ class DensitySecants
             channels_.resize(points_);
             previous_r_.resize(points_);
             previous_y_.resize(points_);
+            if (weighted_) { amplitude_.resize(points_); }
 #pragma omp parallel for schedule(static)
             for (int i = 0; i < points_; ++i)
             {
+                if (weighted_) { amplitude_[i] = std::sqrt(std::max(0.0, y[i])); }
                 int exponent = -digits;
                 if (y[i] > 0.0 && std::isfinite(y[i])) { std::frexp(y[i], &exponent); }
                 channels_[i] = std::max(0, std::min(groups - 1, exponent + digits));
@@ -282,8 +292,71 @@ class DensitySecants
         return merge_blocks(partial, width);
     }
 
+    // Learn a single smooth map on the orthogonal complement. The three
+    // features are A v, sqrt(rho) A v and sqrt(rho) A^2 v. Freeze rho
+    // at this step's first output, including during proposal iterations.
+    void learn_weighted(Column& col)
+    {
+        stencil_.smooth(col.v, near_);
+        stencil_.smooth(near_, twice_);
+        Grid partial(9 * blocks(), 0.0);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int end = std::min(points_, (k+1) * chunk);
+            double* m = partial.data() + 9*k;
+            for (int i = k*chunk; i < end; ++i)
+            {
+                const double a = near_[i];
+                const double b = amplitude_[i] * a;
+                const double c = amplitude_[i] * twice_[i];
+                m[0] += a*a;
+                m[1] += a*b;
+                m[2] += a*c;
+                m[3] += b*b;
+                m[4] += b*c;
+                m[5] += c*c;
+                m[6] += a*col.w[i];
+                m[7] += b*col.w[i];
+                m[8] += c*col.w[i];
+            }
+        }
+        col.cross = merge_blocks(partial, 9);
+    }
+
+    void apply_weighted(double scalar, Grid& delta, Grid& parts)
+    {
+        double m[9] = {};
+        for (const auto& col : columns_)
+        {
+            for (int j = 0; j < 9; ++j) { m[j] += col.cross[j]; }
+        }
+        const double ridge = 1.e-8 * (m[0] + m[3] + m[5]);
+        m[0] += ridge;
+        m[3] += ridge;
+        m[5] += ridge;
+        double beta[3] = {};
+        ResponseStencil::solve(m, beta);
+        stencil_.smooth(remainder_, near_);
+        stencil_.smooth(near_, twice_);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int end = std::min(points_, (k+1) * chunk);
+            double sum = 0.0;
+            for (int i = k*chunk; i < end; ++i)
+            {
+                const double value = beta[0]*near_[i] + amplitude_[i]*(beta[1]*near_[i] + beta[2]*twice_[i]);
+                delta[i] += value;
+                sum += value - scalar*remainder_[i];
+            }
+            parts[2*k] = sum;
+        }
+    }
+
     void learn_stencil(Column& col)
     {
+        if (weighted_) { learn_weighted(col); return; }
         stencil_.average(col.v, near_);
         stencil_.average(near_, twice_);
         const int width = 9 * groups;
@@ -315,6 +388,7 @@ class DensitySecants
 
     void apply_stencil(const Grid& diagonal, double scalar, Grid& delta, Grid& parts)
     {
+        if (weighted_) { apply_weighted(scalar, delta, parts); return; }
         Grid total(9 * groups, 0.0);
         for (const auto& col : columns_)
         {
@@ -415,6 +489,8 @@ class DensitySecants
         columns_.push_back(std::move(next));
     }
 
+    bool weighted_ = false;
+    Grid amplitude_;
     ResponseStencil stencil_;
     Grid near_;
     Grid twice_;
