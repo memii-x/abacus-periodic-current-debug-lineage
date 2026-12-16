@@ -261,3 +261,13 @@ offset p begins at p + floor(p/4), leaving space for the padded rows
 because both stride ratios are below 5/4. Only the physical columns
 enter H and the density contraction. Other species widths or tiles
 above 125 points use the ordinary scalar plan.
+
+ABACUS_RT_SLAB=pair can redistribute local quadrature for a four-rank
+CPU scalar PBE trajectory. It leaves the FFT grid unchanged. Use ranks
+0 and 1 on one socket and 2 and 3 on the other. An outer rank with no
+orbital support can take an adjacent segment of the inner rank's planes.
+The full-grid support counts are checked at every geometry change before
+publishing the new integration boxes. The potential travels to the helper
+and its density increment returns to the FFT owner. Local force terms
+retain their usual reduction. Other grid consumers must use the original
+layout until they implement the same mapping.

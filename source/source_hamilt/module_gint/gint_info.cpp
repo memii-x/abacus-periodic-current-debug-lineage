@@ -8,6 +8,13 @@
 #include "gint_info.h"
 #include "gint_type.h"
 #include "pauli_grid.h"
+#ifdef __MPI
+#include "source_base/module_parallel/para_world.h"
+#include "source_base/parallel_reduce.h"
+#include <algorithm>
+#include <cstdio>
+#include <limits>
+#endif
 #include "source_base/memory_recorder.h"
 
 namespace ModuleGint
@@ -68,6 +75,125 @@ GintInfo::GintInfo(
     #endif
 }
 
+#ifdef __MPI
+const DivideInfo* GintInfo::paired_grid() const
+{
+    return divide_info_ && divide_info_->get_is_redivided() ? divide_info_.get() : nullptr;
+}
+
+void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int step)
+{
+    if (pool.size() != 4) { return; }
+    const auto original = localcell_info_;
+    const int rank = pool.rank();
+    const int nz = unitcell_info_->get_nbz();
+    const int bz = biggrid_info_->get_nmz();
+    const int count = unitcell_info_->get_bgrids_num();
+    const int expected = rank * (nz / 4) + std::min(rank, nz % 4);
+    const int length = nz / 4 + (rank < nz % 4);
+    const char* mode = std::getenv("ABACUS_RT_SLAB");
+    int enabled = mode && std::strcmp(mode, "pair") == 0 && !panels_ && !paired_grid()
+        && !use_gpu_ && !gamma_only_ && nspin_ == 1 && exec_precision_ == GintPrecision::fp64
+        && original->get_startidx_bx() == 0 && original->get_startidx_by() == 0
+        && original->get_nbx() == unitcell_info_->get_nbx() && original->get_nby() == unitcell_info_->get_nby()
+        && original->get_startidx_bz() == expected && original->get_nbz() == length
+        && nz * bz == unitcell_info_->get_nmz() && count > 0 && count < std::numeric_limits<int>::max();
+    Parallel_Reduce::reduce_comm_in_place(&enabled, 1, MPI_MIN, pool.comm());
+    if (!enabled) { return; }
+
+    // The original FFT boxes are disjoint. A positive entry is an actual
+    // BigGrid hit, including periodic images, even on a zero-width atom.
+    const auto measure = [&](std::vector<int>& widths, long long& images, double& cost) {
+        int hits = 0;
+        for (int i = 0; i < get_bgrids_num(); ++i)
+        {
+            const auto& grid = biggrids_[i];
+            if (grid->get_atoms().empty()) { continue; }
+            ++hits;
+            const int global = localcell_info_->get_bgrid_global_idx_1D(i);
+            images += grid->get_atoms_num();
+            const int width = grid->get_phi_len();
+            widths[global] = std::max(1, width);
+            cost += double(width) * width;
+        }
+        return hits;
+    };
+    std::vector<int> before(count, 0);
+    long long old_images = 0;
+    double old_work = 0.0;
+    const int old_hits = measure(before, old_images, old_work);
+    Parallel_Reduce::reduce_comm_in_place(before.data(), count, MPI_SUM, pool.comm());
+
+    auto next = std::make_shared<DivideInfo>(*divide_info_);
+    std::vector<std::shared_ptr<BigGrid>> previous;
+    std::vector<bool> old_atoms = is_atom_in_proc_;
+    bool changed = false;
+    int failed = 0;
+    try
+    {
+        changed = next->pair_slabs(pool, before, step);
+        if (changed)
+        {
+            // Use a single active BigGrid layout. Existing image maps live in
+            // this geometry and their map nodes retain stable addresses.
+            previous.swap(biggrids_);
+            localcell_info_ = next->get_localcell_info();
+            BigGrid::init_localcell_info(localcell_info_);
+            const int blocks = localcell_info_->get_bgrids_num();
+            biggrids_.reserve(blocks);
+            for (int i = 0; i < blocks; ++i) { biggrids_.push_back(std::make_shared<BigGrid>(i)); }
+            is_atom_in_proc_.assign(ucell_->nat, false);
+            init_atoms_(ucell_->ntype, ucell_->atoms, nullptr);
+        }
+    }
+    catch (const std::exception&) { failed = 1; }
+
+    // The new cut must reproduce the exact support of every original block.
+    // No rank publishes new matrix owners before this collective check.
+    std::vector<int> after(count + 1, 0);
+    int new_hits = old_hits;
+    long long new_images = 0;
+    double new_work = 0.0;
+    if (!failed) { new_hits = measure(after, new_images, new_work); }
+    after[count] = failed;
+    const int check_count = count + 1;
+    Parallel_Reduce::reduce_comm_in_place(after.data(), check_count, MPI_SUM, pool.comm());
+    const bool mismatch = after[count] || !std::equal(before.begin(), before.end(), after.begin());
+    if (mismatch)
+    {
+        if (changed)
+        {
+            localcell_info_ = original;
+            BigGrid::init_localcell_info(original);
+            previous.swap(biggrids_);
+            is_atom_in_proc_.swap(old_atoms);
+        }
+        new_hits = old_hits;
+        new_images = old_images;
+        new_work = old_work;
+        changed = false;
+    }
+    if (changed)
+    {
+        divide_info_ = next;
+        const long long trace_bytes = sizeof(int) * trace_lo_.size();
+        const long long map_bytes = sizeof(int) * ijr_info_.size();
+        ModuleBase::Memory::record("GintInfo::trace_lo_", -trace_bytes, true);
+        ModuleBase::Memory::record("GintInfo::ijr_info_", -map_bytes, true);
+        init_trace_lo_(*ucell_, nspin_);
+        init_ijr_info_(*ucell_, gd);
+    }
+    const int begin = localcell_info_->get_startidx_bz() * bz;
+    const int end = begin + localcell_info_->get_nbz() * bz;
+    const int moved = changed ? next->transfer_planes() : 0;
+    std::printf("RT_SLAB step=%d rank=%d active=%d peer=%d fft_begin=%d fft_end=%d grid_begin=%d grid_end=%d "
+                "old_hits=%d new_hits=%d moved_planes=%d failed=%d old_images=%lld new_images=%lld "
+                "old_work=%.0f new_work=%.0f\n",
+                step, rank, int(changed), rank ^ 1, expected * bz, (expected + length) * bz, begin, end,
+                old_hits, new_hits, moved, int(mismatch), old_images, new_images, old_work, new_work);
+}
+#endif
+
 // Called by the serial driver before the worker region. At first use
 // the preceding geometry and its cached orbitals have been released.
 const PauliGrid* GintInfo::pauli_grid()
@@ -105,7 +231,8 @@ void GintInfo::init_atoms_(int ntype, const Atom* atoms, const Numerical_Orbital
     for(int i = 0; i < ntype; i++)
     {
         const auto& atom = atoms[i];
-        orbs_[i] = Phi[i];
+        // A second pass over this same geometry already owns the orbitals.
+        if (Phi) { orbs_[i] = Phi[i]; }
         const auto *orb = &orbs_[i];
 
         // rcut extends to the maximum big grids in x, y, z directions

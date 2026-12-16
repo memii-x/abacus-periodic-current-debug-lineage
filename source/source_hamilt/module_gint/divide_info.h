@@ -3,6 +3,9 @@
 #include "biggrid_info.h"
 #include "unitcell_info.h"
 #include "localcell_info.h"
+#include <vector>
+
+namespace Parallel { class ParaWorld; }
 
 namespace ModuleGint
 {
@@ -20,6 +23,14 @@ class DivideInfo
     std::shared_ptr<const LocalCellInfo> get_localcell_info() const { return localcell_info_; }
     bool get_is_redivided() const { return is_redivided_; }
     
+#ifdef __MPI
+    bool pair_slabs(const Parallel::ParaWorld& pool, const std::vector<int>& widths, int step);
+    const double* import_field(const double* fft) const;
+    double* begin_density() const;
+    void export_density(double* fft) const;
+    int transfer_planes() const;
+#endif
+
     private:
     // if the grid is redivided, is_redeiided_ is true
     bool is_redivided_;
@@ -49,6 +60,10 @@ class DivideInfo
 
     // the localcell info
     std::shared_ptr<const LocalCellInfo> localcell_info_;
+#ifdef __MPI
+    struct Exchange;
+    std::shared_ptr<Exchange> exchange_;
+#endif
 };
 
 }

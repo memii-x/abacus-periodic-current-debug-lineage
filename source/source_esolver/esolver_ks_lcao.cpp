@@ -13,6 +13,9 @@
 #include "source_lcao/lcao_domain.h" // need DeePKS_init
 #include "source_lcao/force_stress_lcao.h"
 #include "source_hamilt/module_gint/gint.h"
+#ifdef __MPI
+#include "source_base/module_parallel/para_world.h"
+#endif
 #include "source_estate/elecstate_lcao.h"
 #include "source_lcao/hamilt_lcao.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
@@ -170,6 +173,21 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
         PARAM.globalv.domag,
         this->inp_->device == "gpu",
         this->inp_->nstream));
+#ifdef __MPI
+    // The scalar grid interface maps local potentials, density increments
+    // and Pulay forces. Wavefunction plots and dH/dR use separate grid APIs.
+    const auto& slab = *this->inp_;
+    if (slab.esolver_type == "tddft" && slab.calculation == "md" && slab.device == "cpu"
+        && slab.precision == "double" && slab.gint_precision == "double"
+        && slab.nspin == 1 && slab.kpar == 1 && slab.bndpar == 1 && slab.dft_functional == "pbe"
+        && !slab.mixing_tau && !slab.shg_imag_time && !slab.td_fixed_sewing_frame && !slab.td_kpoint_symmetry
+        && slab.out_pchg.empty() && slab.out_wfc_norm.empty() && slab.out_wfc_re_im.empty() && !slab.out_ldos[0]
+        && !slab.out_mat_dh[0] && !slab.out_mat_dh_vl[0] && !slab.out_mat_dh_vh[0] && !slab.out_mat_dh_vxc[0])
+    {
+        const auto pool = Parallel::ParaWorld::make_mpi("gint_slabs", this->pw_big->pool_world);
+        gint_info_->pair_slabs(pool, this->gd, istep);
+    }
+#endif
     ModuleGint::Gint::set_gint_info(gint_info_.get());
 
     // 7) For each atom, calculate the adjacent atoms in different cells

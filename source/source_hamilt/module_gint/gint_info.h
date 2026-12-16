@@ -75,6 +75,10 @@ class GintInfo
     GintPrecision get_exec_precision() const { return exec_precision_; }
     int get_nspin() const { return nspin_; }
     bool get_domag() const { return domag_; }
+#ifdef __MPI
+    void pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int step);
+    const DivideInfo* paired_grid() const;
+#endif
     const PauliGrid* pauli_grid();
     const PauliGrid* scalar_grid(const HContainer<double>& bank);
     bool use_gpu() const { return use_gpu_; }

@@ -37,6 +37,10 @@ void cal_gint_vl(
     } else
 #endif
     {
+#ifdef __MPI
+        const auto* split = Gint::get_gint_info().paired_grid();
+        if (split) { vr_eff = split->import_field(vr_eff); }
+#endif
         Gint_vl gint_vl(vr_eff, hR);
         gint_vl.cal_gint();
     }
@@ -111,6 +115,17 @@ void cal_gint_rho(
     } else
 #endif
     {
+#ifdef __MPI
+        const auto* split = Gint::get_gint_info().paired_grid();
+        if (split)
+        {
+            double* local = split->begin_density();
+            Gint_rho mapped(dm_vec, nspin, &local, is_dm_symm);
+            mapped.cal_gint();
+            split->export_density(rho[0]);
+            return;
+        }
+#endif
         Gint_rho gint_rho(dm_vec, nspin, rho, is_dm_symm);
         gint_rho.cal_gint();
     }
@@ -163,6 +178,17 @@ void cal_gint_fvl(
     } else
 #endif
     {
+#ifdef __MPI
+        const auto* split = Gint::get_gint_info().paired_grid();
+        if (split)
+        {
+            const double* local = split->import_field(vr_eff[0]);
+            const std::vector<const double*> field{local};
+            Gint_fvl mapped(nspin, field, dm_vec, isforce, isstress, fvl, svl);
+            mapped.cal_gint();
+            return;
+        }
+#endif
         Gint_fvl gint_fvl(nspin, vr_eff, dm_vec, isforce, isstress, fvl, svl);
         gint_fvl.cal_gint();
     }
