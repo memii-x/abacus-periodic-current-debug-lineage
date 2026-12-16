@@ -211,9 +211,10 @@ the wavefunction or the checkpoint. A restart learns new directions.
 
 ## Additional scalar CPU options
 
-For compact grids of 64 points and uniformly 13 orbitals per atom,
+For uniformly 13 orbitals per atom and tiles of 27, 36, 60, 64, 75 or 125 points,
 ABACUS_RT_GRID=scalar13 packs the private density and potential blocks
-with leading dimension 16. Padding does not enter output matrices. Kernels
+with leading dimension 16. Each tile keeps its physical row count, including
+empty local tiles used to determine the stride. Padding stays private. Kernels
 can use the configured LIBXSMM dispatch or ordinary BLAS. Other geometries
 fall back to the scalar plan. ABACUS_RT_ATOMS=threads discovers image
 hits in parallel within species, then attaches them in original atom order.

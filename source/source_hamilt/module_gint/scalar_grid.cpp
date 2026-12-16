@@ -58,7 +58,6 @@ namespace panel13
 {
 constexpr int w = 13;
 constexpr int ld = 16;
-constexpr int rows = 64;
 
 bool supported(GintInfo& info, const ScalarBank& bank)
 {
@@ -69,7 +68,10 @@ bool supported(GintInfo& info, const ScalarBank& bank)
         const auto& pair = bank.get_atom_pair(static_cast<int>(k));
         if (pair.get_row_size() != w || pair.get_col_size() != w) return false;
     }
-    for (const auto& g : info.get_biggrids())
+    const auto& grids = info.get_biggrids();
+    if (grids.empty()) return false;
+    const int rows = grids.front()->get_mgrids_num();
+    for (const auto& g : grids)
     {
         if (g->get_mgrids_num() != rows) return false;
         for (const auto* a : g->get_atoms()) if (a->get_nw() != w) return false;
@@ -77,6 +79,7 @@ bool supported(GintInfo& info, const ScalarBank& bank)
     return true;
 }
 
+template<int rows>
 struct Kernels
 {
     int ready = 0;
@@ -123,22 +126,25 @@ struct Kernels
 };
 
 // Function pointers only. No geometry, state or MPI layout lives here.
-const Kernels& density_kernels()
+template<int rows>
+const Kernels<rows>& density_kernels()
 {
-    static const Kernels table(false);
+    static const Kernels<rows> table(false);
     return table;
 }
 
-const Kernels& potential_kernels()
+template<int rows>
+const Kernels<rows>& potential_kernels()
 {
-    static const Kernels table(true);
+    static const Kernels<rows> table(true);
     return table;
 }
 
+template<int rows>
 void density(const PanelTile& t, const double* d, double* y, double* rho)
 {
     if (t.orbitals.empty()) return;
-    const auto& kernels = density_kernels();
+    const auto& kernels = density_kernels<rows>();
     double total[rows] = {};
     std::size_t next = 0;
     for (int j = 0; j < static_cast<int>(t.atoms.size()); ++j)
@@ -149,7 +155,7 @@ void density(const PanelTile& t, const double* d, double* y, double* rho)
             const auto& p = t.density[next++];
             const double* xi = t.orbitals.data() + t.atoms[p.left].start * rows;
             // Y_j = sum_i D_ij^T Phi_i^T, in the native left-index order.
-            kernels.add<false>(p.rows, d + (p.offset/w)*ld, xi + p.first*w, y + p.first*ld);
+            kernels.template add<false>(p.rows, d + (p.offset/w)*ld, xi + p.first*w, y + p.first*ld);
         }
         const double* xj = t.orbitals.data() + t.atoms[j].start * rows;
         for (int m = 0; m < rows; ++m)
@@ -162,10 +168,11 @@ void density(const PanelTile& t, const double* d, double* y, double* rho)
     for (int m = 0; m < rows; ++m) rho[t.index[m]] += total[m];
 }
 
+template<int rows>
 void potential(const PanelTile& t, const double* v, double dr3, double* weighted, double* out)
 {
     if (t.orbitals.empty()) return;
-    const auto& kernels = potential_kernels();
+    const auto& kernels = potential_kernels<rows>();
     double weight[rows];
     for (int m = 0; m < rows; ++m) weight[m] = v[t.index[m]] * dr3;
     std::fill_n(weighted, rows * ld, 0.0);
@@ -183,8 +190,41 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
             const auto& p = t.potential[next++];
             const double* xi = t.orbitals.data() + t.atoms[p.left].start * rows;
             // Native row-major H_ij is column-major H_ij^T.
-            kernels.add<true>(p.rows, weighted + p.first*ld, xi + p.first*w, out + (p.offset/w)*ld);
+            kernels.template add<true>(p.rows, weighted + p.first*ld, xi + p.first*w, out + (p.offset/w)*ld);
         }
+    }
+}
+// PauliPanel::pack stores each atom at start * rows. Keep the physical
+// row count in both kernels and the per-worker stride. Only the AO width
+// is padded. Dispatch once per grid call, outside the worker loop.
+struct Shape
+{
+    int points;
+    int rho_jit;
+    int vl_jit;
+    void (*density)(const PanelTile&, const double*, double*, double*);
+    void (*potential)(const PanelTile&, const double*, double, double*, double*);
+};
+
+template<int rows>
+const Shape* shape()
+{
+    static const Shape entry{rows, density_kernels<rows>().ready, potential_kernels<rows>().ready,
+                             &density<rows>, &potential<rows>};
+    return &entry;
+}
+
+const Shape* select(int rows)
+{
+    switch (rows)
+    {
+    case 27: return shape<27>();
+    case 36: return shape<36>();
+    case 60: return shape<60>();
+    case 64: return shape<64>();
+    case 75: return shape<75>();
+    case 125: return shape<125>();
+    default: return nullptr;
     }
 }
 } // namespace panel13
@@ -192,10 +232,11 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
 bool scalar_tile(const std::shared_ptr<BigGrid>& grid, const ScalarBank& bank,
                  std::size_t nnr, PhiOperator& op, PanelTile& tile, bool panel)
 {
+    // The first local tile may be empty. Keep its grid extent for dispatch.
+    tile.rows = grid->get_mgrids_num();
     const int na = grid->get_atoms_num();
     if (!na) return true;
     op.set_bgrid(grid);
-    tile.rows = op.get_rows();
     tile.cols = op.get_cols();
     grid->set_mgrids_local_idx(tile.index);
     tile.orbitals.resize(std::size_t(tile.rows) * tile.cols);
@@ -323,7 +364,13 @@ const PauliGrid* GintInfo::scalar_grid(const HContainer<double>& bank)
 std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const Bank& bank)
 {
     const auto start = std::chrono::steady_clock::now();
-    const bool panel = panel13::supported(info, bank);
+    const panel13::Shape* shape = nullptr;
+    if (panel13::supported(info, bank))
+    {
+        const int rows = info.get_biggrids().front()->get_mgrids_num();
+        shape = panel13::select(rows);
+    }
+    const bool panel = shape != nullptr;
     std::shared_ptr<PauliGrid> plan;
     try
     {
@@ -383,15 +430,16 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         plan->density_pairs_ += tile.density.size();
         plan->potential_pairs_ += tile.potential.size();
     }
-    const int rho_jit = panel ? panel13::density_kernels().ready : 0;
-    const int vl_jit = panel ? panel13::potential_kernels().ready : 0;
+    const int rho_jit = panel ? shape->rho_jit : 0;
+    const int vl_jit = panel ? shape->vl_jit : 0;
     const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
     std::ostringstream line;
     line << "RT_GRID_PLAN mode=" << (panel ? "scalar13" : "scalar")
          << " blocks=" << plan->tiles_.size() << " orbitals=" << values
          << " rho_jit_shapes=" << rho_jit << " vl_jit_shapes=" << vl_jit
          << " nnr=" << plan->size_ << " payload_bytes=" << bytes << " rho_pairs=" << plan->density_pairs_
-         << " vl_pairs=" << plan->potential_pairs_ << " build_s=" << elapsed << '\n';
+         << " vl_pairs=" << plan->potential_pairs_ << " build_s=" << elapsed
+         << " mesh_rows=" << plan->tiles_.front().rows << '\n';
     std::cout << line.str();
     return plan;
 }
@@ -399,7 +447,8 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
 bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
 {
     if (dm.get_nnr() != size_) return false;
-    const auto stride = jit_ ? std::size_t(panel13::ld * panel13::rows) : max_tile(tiles_);
+    const auto* shape = jit_ ? panel13::select(tiles_.front().rows) : nullptr;
+    const auto stride = shape ? std::size_t(panel13::ld * shape->points) : max_tile(tiles_);
     const int workers = teamsize();
     std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers]);
     if (!scratch) return false;
@@ -443,7 +492,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
     {
         double* work = scratch.get() + stride * worker_id();
-        if (jit_) panel13::density(tiles_[i], packed.get(), work, rho);
+        if (jit_) shape->density(tiles_[i], packed.get(), work, rho);
         else rho_tile(tiles_[i], dm.get_wrapper(), work, rho);
     }
     ModuleBase::timer::end("PauliGrid","scalar_density");
@@ -453,7 +502,8 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
 bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
 {
     if (hr.get_nnr() != size_) return false;
-    const auto stride = jit_ ? std::size_t(panel13::ld * panel13::rows) : max_tile(tiles_);
+    const auto* shape = jit_ ? panel13::select(tiles_.front().rows) : nullptr;
+    const auto stride = shape ? std::size_t(panel13::ld * shape->points) : max_tile(tiles_);
     const int workers = teamsize();
     std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers]);
     const auto span = jit_ ? (size_/panel13::w)*panel13::ld : size_;
@@ -473,7 +523,7 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
             double* work = scratch.get() + me * stride;
-            if (jit_) panel13::potential(tiles_[i], vl, dr3, work, out);
+            if (jit_) shape->potential(tiles_[i], vl, dr3, work, out);
             else vl_tile(tiles_[i], vl, dr3, work, out);
         }
         // Only contributors from this live team have been initialized.
