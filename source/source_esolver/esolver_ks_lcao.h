@@ -63,6 +63,8 @@ class ESolver_KS_LCAO : public ESolver_KS
     virtual void hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr) override;
 
     virtual void iter_finish(UnitCell& ucell, const int istep, int& iter, bool& conv_esolver) override;
+    void finish_lcao_trial(UnitCell& ucell, int istep, int& iter, bool& conv_esolver,
+                           module_charge::DirectDensity* direct);
 
     virtual void after_scf(UnitCell& ucell, const int istep, const bool conv_esolver) override;
 

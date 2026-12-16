@@ -87,10 +87,13 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     virtual void hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr) override;
 
-    void store_h_s_psi(UnitCell& ucell, const int istep, const int iter, const bool conv_esolver);
+    void store_h_s_psi(bool save, bool real_history);
 
     void iter_finish(UnitCell& ucell, const int istep, const int estep, const int estep_max, int& iter,
                      bool& conv_esolver, const std::string& endpoint_directory, bool defer_endpoint);
+    void finish_rt_trial(UnitCell& ucell, int istep, int estep, int estep_max, int& iter, bool& conv_esolver,
+                         const std::string& endpoint_directory, bool defer_endpoint,
+                         module_charge::DirectDensity* direct);
 
     virtual void after_scf(UnitCell& ucell, const int istep, const bool conv_esolver) override;
 
@@ -133,7 +136,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
   private:
     // Explicit worker lifecycle, written only by the response entry points.
-    // Ordinary runner() never consults these controls.
+    // The response path always retains the dense previous H/S image.
     enum class ResponseWorkerPhase { Unprepared, Prepared, Accepted, Failed, Finished };
     ResponseWorkerPhase response_phase_ = ResponseWorkerPhase::Unprepared;
     // Initialized once when preparing a response worker; empty preserves dense Berry.

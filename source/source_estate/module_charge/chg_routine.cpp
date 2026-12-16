@@ -14,6 +14,19 @@ void module_charge::chgmixing_ks(const int iter,
         ScfMixingCtx& ctx,
         const Input_para& inp)
 {
+    chgmixing_ks_trial(iter, ucell, pelec, chr, rhopw, p_chgmix, ctx, inp, nullptr);
+}
+
+void module_charge::chgmixing_ks_trial(const int iter,
+        UnitCell& ucell,
+        elecstate::ElecState* pelec,
+        Charge &chr,
+        const ModulePW::PW_Basis& rhopw,
+        Charge_Mixing* p_chgmix,
+        ScfMixingCtx& ctx,
+        const Input_para& inp,
+        DirectDensity* direct)
+{
     const double& hsolver_error = ctx.hsolver_error;
     const double& scf_thr = ctx.scf_thr;
     const double& scf_ene_thr = ctx.scf_ene_thr;
@@ -87,6 +100,10 @@ void module_charge::chgmixing_ks(const int iter,
                 && drho <= inp.mixing_restart)
             {
                 // do not mix charge density
+            }
+            else if (direct)
+            {
+                direct->update(chr, *p_chgmix, drho);
             }
             else
             {

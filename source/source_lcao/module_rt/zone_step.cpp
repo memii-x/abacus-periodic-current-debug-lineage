@@ -8,6 +8,11 @@
 #include "real_space_hs_history.h"
 #include "source_base/constants.h"
 #include "source_base/matrix.h"
+#include "source_base/module_external/blas_connector.h"
+#include "source_estate/module_dm/dm_from_psi.h"
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include "source_base/parallel_reduce.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_estate/module_dm/density_matrix.h"
@@ -17,6 +22,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iomanip>
 #include <limits>
 #include <ostream>
@@ -371,6 +377,119 @@ void ZoneStep::sweep(State& t, Wave& wave, ModuleBase::matrix& energies)
     }
     t.bands_to_host(energies, check_);
     t.pending = true;
+}
+
+bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::matrix& weights,
+                                  const Wave& wave, Density& target, std::ostream& log) const
+{
+    if (!representatives_ || !feedback()) { return false; }
+    const char* mode = std::getenv("ABACUS_RT_DMK");
+    const bool use = mode && std::strcmp(mode, "zone") == 0;
+    const bool compare = mode && std::strcmp(mode, "check") == 0;
+    int choices[] = {use, compare, !use && !compare};
+    Parallel_Reduce::reduce_all(choices, 3);
+    if ((choices[0] > 0) + (choices[1] > 0) + (choices[2] > 0) != 1)
+    {
+        throw std::invalid_argument("Rank-inconsistent ABACUS_RT_DMK selection");
+    }
+    if (!use && !compare) { return false; }
+
+    // Only the single-channel fixed-frame route supplies representatives.
+    collective(channels_.size() == 1, "Missing representative channel");
+    const State& t = *channels_.front();
+    const auto& layout = t.layout;
+    const int n = layout.get_global_row_size();
+    const int nr = layout.get_row_size();
+    const int nc = layout.get_col_size();
+    const int occ = t.occupied;
+    const std::size_t extent = std::size_t(n) * occ;
+    const std::size_t local_size = std::size_t(nr) * nc;
+    auto& blocks = target.get_dmk_vec();
+    bool ok = step == step_ && t.pending && !t.delivered && t.iteration == iteration
+        && t.offset == 0 && weights.nr == t.nk && weights.nc == t.bands
+        && prefix(weights, 0, t.nk) == occ && wave.get_nk() == t.nk
+        && blocks.size() == std::size_t(t.nk) && t.trial.coefficients.size() == t.wave->count() * extent;
+    for (const auto& block : blocks) { ok = ok && block.size() == local_size; }
+    collective(ok, "Mismatched representative density trial");
+    if (compare) { module_dm::dm_from_psi(&layout, weights, wave, target); }
+    const auto start = Clock::now();
+
+    // ZoneWave already checked n*occ*nk against the collective count limit.
+    // Each k has exactly one owner. Share only the physical endpoint columns.
+    int threads = 1;
+#ifdef _OPENMP
+    threads = std::min(t.nk, omp_get_max_threads());
+#endif
+    ZoneBlocks columns;
+    std::vector<ZoneBlocks> scratch;
+    std::vector<double> errors;
+    const std::size_t panel = (std::size_t(nr) + nc) * occ;
+    const std::size_t extra = compare ? local_size : 0;
+    try
+    {
+        columns.resize(extent * t.nk);
+        scratch.resize(threads);
+        for (auto& space : scratch) { space.resize(panel + extra); }
+        errors.resize(t.nk);
+    }
+    catch (const std::exception&) { ok = false; }
+    collective(ok, "Representative density allocation failed");
+    const std::size_t offset = extent * t.wave->first();
+    std::copy(t.trial.coefficients.begin(), t.trial.coefficients.end(), columns.begin() + offset);
+    const int size = static_cast<int>(columns.size());
+    Parallel_Reduce::reduce_comm_in_place(columns.data(), size, MPI_SUM, layout.comm());
+
+    // Match dm_from_psi: Q = [wg conj(C)] C^T in column-major BLACS storage.
+    // The full star weight is retained here. Only sewing divides by star size.
+    const ZoneScalar one(1.0);
+    const ZoneScalar zero(0.0);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(threads)
+#endif
+    for (int k = 0; k < t.nk; ++k)
+    {
+        if (nr == 0 || nc == 0) { continue; }
+        int worker = 0;
+#ifdef _OPENMP
+        worker = omp_get_thread_num();
+#endif
+        auto* left = scratch[worker].data();
+        auto* right = left + std::size_t(nr) * occ;
+        for (int b = 0; b < occ; ++b)
+        {
+            const auto* v = columns.data() + k * extent + b * n;
+            const double w = weights(k, b);
+            for (int i = 0; i < nr; ++i) { left[i + b * nr] = w * std::conj(v[layout.local2global_row(i)]); }
+            for (int j = 0; j < nc; ++j) { right[j + b * nc] = v[layout.local2global_col(j)]; }
+        }
+        auto* out = compare ? left + panel : blocks[k].data();
+        BlasConnector::gemm_cm('N', 'T', nr, nc, occ, one, left, nr, right, nc, zero, out, nr);
+        if (compare)
+        {
+            for (std::size_t i = 0; i < local_size; ++i)
+            {
+                const double delta = std::abs(out[i] - blocks[k][i]);
+                if (!std::isfinite(delta)) { errors[k] = std::numeric_limits<double>::infinity(); }
+                else { errors[k] = std::max(errors[k], delta); }
+            }
+        }
+    }
+    // Match the host's final fix_k even when the distributed GEMMs were skipped.
+    const int last = t.nk - 1;
+    wave.fix_k(last);
+    std::ostringstream row;
+    row << std::scientific << std::setprecision(16)
+        << "RT_REP_DMK step=" << step << " iter=" << iteration << " mode=" << mode
+        << " nk=" << t.nk << " occupied=" << occ
+        << " seconds_local=" << std::chrono::duration<double>(Clock::now() - start).count();
+    if (compare)
+    {
+        double maximum = *std::max_element(errors.begin(), errors.end());
+        Parallel_Reduce::reduce_comm_in_place(&maximum, 1, MPI_MAX, layout.comm());
+        row << " dDMK=" << maximum;
+    }
+    log << row.str() << std::endl;
+    return true;
 }
 
 void ZoneStep::density(Density& target, int iteration, std::ostream& log)

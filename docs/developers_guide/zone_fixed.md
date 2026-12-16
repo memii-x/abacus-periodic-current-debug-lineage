@@ -121,3 +121,38 @@ Move matching blocks and the real-space density together. Rebuild both
 on a miss. Replay and diagnostics use the original restoration route.
 The optional retained buffers have a memory cost proportional to the
 local AO tile times the number of physical k points.
+
+
+## Representative densities, real-space history and current files
+
+For a fixed scalar sewing frame with zone feedback, set ABACUS_RT_DMK=zone
+to share the accepted trial's physical occupied columns once among BLACS
+owners. Each rank computes its AO tile of the representative density at
+the full star weight. The existing restoration then distributes the star
+weight. ABACUS_RT_DMK=check preserves the distributed result and measures
+the maximum element difference on every trial. Batched rejection of an
+invalid member must never let the retention buffer index it.
+
+ABACUS_RT_HISTORY=real stores the wavefunctions and versioned real-space
+H and S in eligible converged scalar fixed-frame steps. Keep the final k
+cursor and matrix views. Initialization, replay, response, output of
+checkpoint matrices and diagnostics retain the dense history.
+
+ABACUS_RT_IO=threads parallelizes appends of separate k files on the
+writer with at most eight workers. Spin labels and the total retain their
+original order. A failed append suppresses the total and propagates the
+error to every rank. A set of individual files can have different tails
+after failure, as with an interrupted serial write.
+
+## Optional next-density selection
+
+ABACUS_RT_SCF=direct tries the full output as the next input in a scalar
+PBE propagation step. Only an observed residual ratio at most 0.1 keeps
+this choice active after the first update. Otherwise the original
+Broyden mixer receives the actual pair from that iteration and handles
+the rest of the step. The unmixed output is saved before normalization
+for the energy correction. The solver still evaluates the original
+residual and checks convergence on every trial. No trial can skip the
+acceptance check. Replay and ground state keep the original mixer.
+Changing the iteration path can change observables at finite tolerance.
+Record it separately from equal-iteration optimizations.

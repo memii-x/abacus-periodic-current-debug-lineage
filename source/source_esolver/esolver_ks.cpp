@@ -267,6 +267,12 @@ ESolver_KS::DensityStage ESolver_KS::density_stage(const int istep, const int it
 
 void ESolver_KS::iter_finish(UnitCell& ucell, const int istep, int& iter, bool &conv_esolver)
 {
+    this->finish_ks_trial(ucell, istep, iter, conv_esolver, nullptr);
+}
+
+void ESolver_KS::finish_ks_trial(UnitCell& ucell, int istep, int& iter,
+    bool& conv_esolver, module_charge::DirectDensity* direct)
+{
 
     // 1.1) print out band gap 
     if (!PARAM.globalv.two_fermi)
@@ -326,8 +332,8 @@ void ESolver_KS::iter_finish(UnitCell& ucell, const int istep, int& iter, bool &
     }
     else
     {
-        module_charge::chgmixing_ks(iter, ucell, this->pelec, this->chr,
-            *this->chr.rhopw, this->p_chgmix, ctx, *this->inp_);
+        module_charge::chgmixing_ks_trial(iter, ucell, this->pelec, this->chr,
+            *this->chr.rhopw, this->p_chgmix, ctx, *this->inp_, direct);
     }
     this->drho = ctx.drho;
     this->oscillate_esolver = ctx.oscillate_esolver;

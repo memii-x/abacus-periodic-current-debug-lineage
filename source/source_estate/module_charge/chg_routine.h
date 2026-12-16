@@ -1,6 +1,8 @@
 #ifndef CHG_ROUTINE_H
 #define CHG_ROUTINE_H
 
+#include <cmath>
+
 #include "source_estate/elecstate.h" // use pelec
 #include "source_estate/module_charge/charge.h" // use chr
 #include "source_estate/module_charge/chg_mix.h" // use p_chgmix
@@ -35,6 +37,47 @@ void chgmixing_ks(const int iter,
         Charge_Mixing* p_chgmix,
         ScfMixingCtx& ctx,
         const Input_para& inp);
+
+// One real-space SCF loop. Only the next input changes. Acceptance is always
+// decided by chgmixing_ks_trial on the unmodified output and input densities.
+class DirectDensity
+{
+  public:
+    void update(Charge& charge, Charge_Mixing& mixer, double residual)
+    {
+        // Require a tenfold drop on subsequent trials. On the first miss, feed
+        // this real input/output pair to the original mixer and stay with it.
+        const bool contracts = updates_ == 0 || residual <= 0.1 * previous_;
+        if (!fallback_ && std::isfinite(residual) && residual > 0.0 && contracts)
+        {
+            // Same pre-normalization output as mix_rho saves for delta_escf.
+            charge.save_rho_before_sum_band();
+            previous_ = residual;
+            ++updates_;
+            return;
+        }
+        fallback_ = true;
+        mixer.mix_rho(&charge);
+    }
+
+    int updates() const { return updates_; }
+    bool fallback() const { return fallback_; }
+
+  private:
+    int updates_ = 0;
+    double previous_ = 0.0;
+    bool fallback_ = false;
+};
+
+void chgmixing_ks_trial(const int iter,
+        UnitCell& ucell,
+        elecstate::ElecState* pelec,
+        Charge &chr,
+        const ModulePW::PW_Basis& rhopw,
+        Charge_Mixing* p_chgmix,
+        ScfMixingCtx& ctx,
+        const Input_para& inp,
+        DirectDensity* direct);
 
 void chgmixing_ks_pw(const int iter,
         Charge_Mixing* p_chgmix,

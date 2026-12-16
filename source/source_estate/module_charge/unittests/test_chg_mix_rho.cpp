@@ -7,6 +7,7 @@
 #include "source_estate/module_charge/charge.h"
 #include "source_estate/module_charge/chg_mix.h"
 #include "source_estate/module_charge/chg_mix_cfg.h"
+#include "source_estate/module_charge/chg_routine.h"
 #include "source_io/module_parameter/parameter.h"
 
 #include <vector>
@@ -189,4 +190,75 @@ TEST_F(ChargeMixRhoTest, MixRhoRealPlainNspin1)
     {
         EXPECT_NEAR(charge.rho_save[0][ir], rho_new_val, 1e-8);
     }
+}
+
+TEST_F(ChargeMixRhoTest, DirectDensityKeepsRawOutputAndLeavesMixerEmpty)
+{
+    Charge_Mixing cm;
+    setup_mixing(cm, 1, 2, false);
+    setup_charge(1);
+    for (int ir = 0; ir < pw_basis.nrxx; ++ir)
+    {
+        charge.rho_save[0][ir] = 1.0;
+        charge.rho[0][ir] = 3.0;
+    }
+    module_charge::DirectDensity trial;
+    trial.update(charge, cm, 1e-5);
+    ASSERT_EQ(trial.updates(), 1);
+    ASSERT_FALSE(trial.fallback());
+    ASSERT_EQ(cm.get_rho_mdata().ndim_history, 0);
+    EXPECT_EQ(charge.rho[0][0], 3.0);
+    // Real-space normalization follows input selection in chgmixing_ks_trial.
+    charge.renormalize_rho(2.0, 1.0);
+    for (int ir = 0; ir < pw_basis.nrxx; ++ir)
+    {
+        EXPECT_NEAR(charge.rho[0][ir], 2.0, 1e-12);
+        EXPECT_EQ(charge.rho_save[0][ir], 3.0);
+    }
+}
+
+TEST_F(ChargeMixRhoTest, DirectDensityFallsBackOnCurrentPairForRestOfStep)
+{
+    Charge_Mixing cm;
+    auto cfg = make_cfg(1, 2, false, false);
+    cfg.mixing_mode = "broyden";
+    cfg.mixing_ndim = 4;
+    cm.set_mixing(cfg, &pw_basis, &pw_basis, omega, tpiba);
+    cm.init_mixing();
+    setup_charge(1);
+    module_charge::DirectDensity trial;
+    const auto pair = [&](double input, double output) {
+        for (int ir = 0; ir < pw_basis.nrxx; ++ir)
+        {
+            charge.rho_save[0][ir] = input;
+            charge.rho[0][ir] = output;
+        }
+    };
+    pair(1.0, 1.1);
+    trial.update(charge, cm, 1e-5);
+    pair(1.1, 1.2);
+    trial.update(charge, cm, 5e-7);
+    ASSERT_EQ(trial.updates(), 2);
+    ASSERT_EQ(cm.get_rho_mdata().ndim_history, 0);
+
+    // Residual fell only fivefold. The first actual Broyden push uses the
+    // current input/output pair with beta=0.7 and screening disabled.
+    pair(1.0, 3.0);
+    trial.update(charge, cm, 1e-7);
+    ASSERT_TRUE(trial.fallback());
+    EXPECT_EQ(cm.get_rho_mdata().ndim_history, 1);
+    EXPECT_NEAR(charge.rho[0][0], 2.4, 1e-12);
+    EXPECT_EQ(charge.rho_save[0][0], 3.0);
+    pair(2.4, 2.3);
+    trial.update(charge, cm, 1e-9);
+    EXPECT_EQ(cm.get_rho_mdata().ndim_history, 2);
+    EXPECT_EQ(trial.updates(), 2);
+
+    cm.mix_reset();
+    module_charge::DirectDensity next;
+    pair(1.0, 1.1);
+    next.update(charge, cm, 1e-5);
+    EXPECT_EQ(next.updates(), 1);
+    EXPECT_FALSE(next.fallback());
+    EXPECT_EQ(cm.get_rho_mdata().ndim_history, 0);
 }

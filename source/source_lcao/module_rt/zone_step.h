@@ -60,6 +60,9 @@ class ZoneStep
                            const Wave& previous, Wave& wave, ModuleBase::matrix& energies);
     void propose(int iteration, const ZoneBanks& banks, Wave& wave, ModuleBase::matrix& energies);
     void probe(const hamilt::HContainer<ZoneScalar>& fresh,Density& target);
+    // Returns true only when this trial's representative DMK has been supplied.
+    bool representative_dmk(int step, int iteration, const ModuleBase::matrix& weights,
+                            const Wave& wave, Density& target, std::ostream& log) const;
     void density(Density& target, int iteration, std::ostream& log);
     void finish(int iteration, bool accepted, Wave& wave, std::ostream& log);
 

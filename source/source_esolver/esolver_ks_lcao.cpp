@@ -585,6 +585,13 @@ void ESolver_KS_LCAO<TK, TR>::hamilt2rho_single(UnitCell& ucell, int istep, int 
 template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::iter_finish(UnitCell& ucell, const int istep, int& iter, bool& conv_esolver)
 {
+    this->finish_lcao_trial(ucell, istep, iter, conv_esolver, nullptr);
+}
+
+template <typename TK, typename TR>
+void ESolver_KS_LCAO<TK, TR>::finish_lcao_trial(UnitCell& ucell, int istep, int& iter,
+    bool& conv_esolver, module_charge::DirectDensity* direct)
+{
     ModuleBase::TITLE("ESolver_KS_LCAO", "iter_finish");
 
     auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<TK, TR>*>(this->p_hamilt);
@@ -622,7 +629,7 @@ void ESolver_KS_LCAO<TK, TR>::iter_finish(UnitCell& ucell, const int istep, int&
     // eig and occ are printed, magnetization is calculated,
     // charge mixing is performed, potential is updated,
     // HF and kS energies are computed, meta-GGA, Jason and restart
-    ESolver_KS::iter_finish(ucell, istep, iter, conv_esolver);
+    ESolver_KS::finish_ks_trial(ucell, istep, iter, conv_esolver, direct);
     const bool precision_switched = this->gint_precision_controller_.update_after_iteration(this->drho, this->scf_thr);
     this->gint_info_->set_exec_precision(this->gint_precision_controller_.current_precision());
     if (precision_switched)

@@ -13,6 +13,8 @@
 
 #include <memory> // std::unique_ptr for dftu_ member
 
+namespace module_charge { class DirectDensity; }
+
 namespace ModuleESolver
 {
 
@@ -50,6 +52,8 @@ class ESolver_KS : public ESolver_FP
 
     //! Something to do after hamilt2rho function in each iter loop.
     virtual void iter_finish(UnitCell& ucell, const int istep, int& iter, bool& conv_esolver) override;
+    void finish_ks_trial(UnitCell& ucell, int istep, int& iter, bool& conv_esolver,
+                           module_charge::DirectDensity* direct);
 
     // calculate electron density from a specific Hamiltonian with ethr
     virtual void hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr);

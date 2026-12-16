@@ -8,6 +8,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <unistd.h>
+#ifdef _OPENMP
+#include <omp.h>
+#include <iterator>
+#include <string>
+#include <sys/stat.h>
+#endif
 #include "source_base/parallel_reduce.h"
 
 TEST(CurrentCommutator, AcceptedPhaseAndDistinctSpinHamiltonians)
@@ -376,3 +382,72 @@ TEST(CurrentCommutator, OutputFilesPreserveSpinOrderUnitsAndSampleIndex)
     if (writer_rank == 0) { EXPECT_EQ(std::remove(total_name.c_str()),0); }
     EXPECT_EQ(rmdir(folder),0);
 }
+
+#ifdef _OPENMP
+TEST(CurrentCommutator, ThreadedAppendAndSingleFileFailure)
+{
+    Parallel_Orbitals pv;
+    ASSERT_EQ(pv.init(4,4,1,MPI_COMM_WORLD),0);
+    const bool root = pv.get_coord_row() == 0 && pv.get_coord_col() == 0;
+    const int rank = root ? 0 : 1;
+    char pattern[] = "/tmp/abacus-comm-threads-XXXXXX";
+    const char* folder = mkdtemp(pattern);
+    int failed = !folder;
+    Parallel_Reduce::reduce_all(failed);
+    ASSERT_EQ(failed,0);
+    const std::string dir = std::string(folder) + "/";
+    K_Vectors kv;
+    kv.set_nks(4);
+    kv.isk = {0,1,0,1};
+    const std::vector<ModuleBase::Vector3<double>> values = {{1.e16,2,3},{1,-1,2},{-1.e16,.5,1},{1,0,-2}};
+    const std::string files[] = {dir+"current_s1k1_comm.txt", dir+"current_s2k1_comm.txt",
+                                 dir+"current_s1k2_comm.txt", dir+"current_s2k2_comm.txt",
+                                 dir+"current_tot_comm.txt"};
+    const auto read = [](const std::string& name) -> std::string {
+        std::ifstream file(name, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    };
+    const auto write = [&](int step) {
+        ModuleIO::write_current_comm_values(dir, rank, step, 2., kv, values, 2, true);
+    };
+    const char* prior = std::getenv("ABACUS_RT_IO");
+    const bool had_mode = prior != nullptr;
+    const std::string saved = had_mode ? prior : "";
+    const int threads = omp_get_max_threads();
+    EXPECT_EQ(setenv("ABACUS_RT_IO", "off", 1), 0);
+    EXPECT_NO_THROW(write(2));
+    std::string first[5];
+    for (int i = 0; i < 5; ++i)
+    {
+        first[i] = read(files[i]);
+        EXPECT_EQ(first[i].empty(), !root);
+    }
+    EXPECT_EQ(setenv("ABACUS_RT_IO", "threads", 1), 0);
+    omp_set_num_threads(4);
+    EXPECT_NO_THROW(write(3));
+    for (int i = 0; i < 5; ++i)
+    {
+        auto next = first[i];
+        if (!next.empty()) { next[0] = '4'; }
+        EXPECT_EQ(read(files[i]), first[i] + next);
+    }
+    // Keep the total writable. Only one of the four independent appends must fail.
+    const auto before = read(files[4]);
+    if (root)
+    {
+        EXPECT_EQ(std::remove(files[2].c_str()), 0);
+        EXPECT_EQ(mkdir(files[2].c_str(), 0700), 0);
+    }
+    EXPECT_THROW(write(4), std::runtime_error);
+    EXPECT_EQ(read(files[4]), before);
+    omp_set_num_threads(threads);
+    if (had_mode) { EXPECT_EQ(setenv("ABACUS_RT_IO", saved.c_str(), 1), 0); }
+    else { EXPECT_EQ(unsetenv("ABACUS_RT_IO"), 0); }
+    if (root)
+    {
+        EXPECT_EQ(rmdir(files[2].c_str()), 0);
+        for (int i : {0,1,3,4}) { EXPECT_EQ(std::remove(files[i].c_str()), 0); }
+    }
+    EXPECT_EQ(rmdir(folder), 0);
+}
+#endif

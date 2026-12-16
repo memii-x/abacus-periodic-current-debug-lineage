@@ -212,7 +212,9 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     const MemberProducer record = [&](const MemberConsumer& consume) {
         producer([&](int index, const std::vector<std::complex<double>>& block) {
             consume(index, block);
-            if (next)
+            // A batched consumer can defer rejection until the producer returns.
+            // Never index retained storage with an unvalidated member.
+            if (next && index >= 0 && static_cast<std::size_t>(index) < next->members.size())
             {
                 try { next->members[index] = block; }
                 catch (const std::bad_alloc&) { next.reset(); }

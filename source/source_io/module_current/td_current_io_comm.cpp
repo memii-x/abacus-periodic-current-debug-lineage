@@ -31,6 +31,9 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #ifdef __EXX
 #include "source_lcao/module_operator_lcao/op_exx_lcao.h"
 #include "source_lcao/module_ri/exx_lri.h"
@@ -1469,25 +1472,64 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
                      << " " << value.z / volume << std::endl;
                 fout.close();
             };
-            for (int is = 0; is < spin_channels; ++is)
+            const int nk = kv.get_nks();
+            int workers = 1;
+#ifdef _OPENMP
+            const char* io = std::getenv("ABACUS_RT_IO");
+            if (output_each_k && nk > 1 && io && std::string(io) == "threads" && !omp_in_parallel())
             {
-                int kpoint_index = 0;
-                for (int ik = 0; ik < kv.get_nks(); ++ik)
+                const int limit = std::min(8, omp_get_max_threads());
+                workers = std::min(nk, limit);
+#if _OPENMP >= 200805
+                workers = std::min(workers, omp_get_thread_limit());
+#endif
+            }
+#endif
+            const auto emit_k = [&](int ik, int index)
+            {
+                const int spin = kv.isk[ik] + 1;
+                const std::string filename = output_dir + "current_s" + std::to_string(spin)
+                    + "k" + std::to_string(index) + "_comm.txt";
+                emit(filename, current_k[ik]);
+            };
+            if (workers > 1)
+            {
+                // Label each spin in input order before dispatching disjoint files.
+                int count[2] = {};
+                std::vector<int> index(nk);
+                for (int k = 0; k < nk; ++k)
                 {
-                    if (is != kv.isk[ik]) { continue; }
-                    ++kpoint_index;
-                    if (output_each_k)
+                    index[k] = ++count[kv.isk[k]];
+                }
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(workers) schedule(dynamic, 1) reduction(|:failed)
+#endif
+                for (int k = 0; k < nk; ++k)
+                {
+                    try { emit_k(k, index[k]); }
+                    catch (...) { failed = 1; }
+                }
+            }
+            else if (output_each_k)
+            {
+                for (int is = 0; is < spin_channels; ++is)
+                {
+                    int index = 0;
+                    for (int k = 0; k < nk; ++k)
                     {
-                        const std::string filename = output_dir + "current_s" + std::to_string(is + 1)
-                            + "k" + std::to_string(kpoint_index) + "_comm.txt";
-                        emit(filename, current_k[ik]);
+                        if (is != kv.isk[k]) { continue; }
+                        ++index;
+                        emit_k(k, index);
                     }
                 }
             }
-            ModuleBase::Vector3<double> current_total;
-            for (const auto& value : current_k) { current_total += value; }
-            const std::string filename = output_dir + "current_tot_comm.txt";
-            emit(filename, current_total);
+            if (!failed)
+            {
+                ModuleBase::Vector3<double> current_total;
+                for (const auto& value : current_k) { current_total += value; }
+                const std::string filename = output_dir + "current_tot_comm.txt";
+                emit(filename, current_total);
+            }
         }
         catch (const std::exception&) { failed = 1; }
     }
