@@ -50,11 +50,18 @@ class DirectDensity
     DirectDensity(const std::vector<double>& correction, bool fit_start)
         : correction_(&correction), fit_start_(fit_start) {}
 
+    enum class Progress { PerTrial, SinceStart };
+    DirectDensity(const std::vector<double>& correction, Progress policy)
+        : correction_(&correction), fit_start_(true), progress_(policy) {}
+
     void update(Charge& charge, Charge_Mixing& mixer, double residual)
     {
         const bool has_fit = correction_ && correction_->size() == static_cast<std::size_t>(charge.nrxx);
-        const double target = 0.1 * previous_;
-        const bool contracts = updates_ == 0 || residual <= target;
+        // This selects the next trial method only. The unmodified density
+        // difference has already been tested for physical convergence.
+        const bool cumulative = progress_ == Progress::SinceStart;
+        const double target = 0.1 * (cumulative ? envelope_ : previous_);
+        const bool contracts = updates_ == 0 || (residual <= target && (!cumulative || residual < previous_));
         // The first plain trial measures the first secant. Allow that fit once
         // on a decreasing residual, then require the full two-step reduction.
         const bool first_fit = fit_start_ && updates_ == 1 && has_fit && residual < previous_;
@@ -66,7 +73,17 @@ class DirectDensity
             {
                 for (int i = 0; i < charge.nrxx; ++i) { charge.rho[0][i] += (*correction_)[i]; }
             }
-            previous_ = contracts ? residual : target;
+            if (cumulative)
+            {
+                // Earlier reductions can offset a slow trial. Never spend
+                // that surplus on a growing residual or carry it past a step.
+                envelope_ = updates_ == 0 ? residual : target;
+                previous_ = residual;
+            }
+            else
+            {
+                previous_ = contracts ? residual : target;
+            }
             ++updates_;
             return;
         }
@@ -83,6 +100,8 @@ class DirectDensity
     double previous_ = 0.0;
     const std::vector<double>* correction_ = nullptr;
     bool fit_start_ = false;
+    Progress progress_ = Progress::PerTrial;
+    double envelope_ = 0.0;
 };
 
 void chgmixing_ks_trial(const int iter,

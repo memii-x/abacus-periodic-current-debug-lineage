@@ -297,6 +297,40 @@ TEST_F(ChargeMixRhoTest, FirstSecantMustRecoverTwoStepBudget)
     EXPECT_EQ(trial.updates(), 2);
 }
 
+TEST_F(ChargeMixRhoTest, CumulativeProgressKeepsOnlyDecreasingTrials)
+{
+    Charge_Mixing cm;
+    setup_mixing(cm, 1, 2, false);
+    setup_charge(1);
+    using Update = module_charge::DirectDensity;
+    const std::vector<double> correction(pw_basis.nrxx, 0.25);
+    const auto run = [&](Update& trial, double residual)
+    {
+        for (int i = 0; i < pw_basis.nrxx; ++i)
+        {
+            charge.rho_save[0][i] = 1.0;
+            charge.rho[0][i] = 2.0;
+        }
+        trial.update(charge, cm, residual);
+    };
+    Update trial(correction, Update::Progress::SinceStart);
+    run(trial, 5.68e-6);
+    run(trial, 4.25e-7);
+    run(trial, 4.73e-8);
+    EXPECT_FALSE(trial.fallback());
+    EXPECT_EQ(charge.rho_save[0][0], 2.0);
+    EXPECT_EQ(charge.rho[0][0], 2.25);
+    run(trial, 6.0e-9);
+    EXPECT_TRUE(trial.fallback());
+    EXPECT_EQ(trial.updates(), 3);
+
+    Update second(correction, Update::Progress::SinceStart);
+    run(second, 1.0e-5);
+    run(second, 1.0e-8);
+    run(second, 2.0e-8);
+    EXPECT_TRUE(second.fallback());
+}
+
 TEST_F(ChargeMixRhoTest, FirstSecantNeedsAProposalAndADrop)
 {
     Charge_Mixing cm;

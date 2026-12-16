@@ -1025,6 +1025,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool fit_start = false;
     bool density_channels = false;
     bool recycle = false;
+    bool cumulative = false;
     std::vector<int> response_layout;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
@@ -1041,16 +1042,18 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const bool fresh = ordinary && !input.fixed_atoms && this->chr.nrxx > 0;
         const bool mobile = eligible && secants && fresh && input.estep_per_md == 1
             && input.mdp.md_type == "nve" && !ucell.cell_parameter_updated;
-        int missing[7] = {!(eligible && mode && std::string(mode) == "direct"),
+        int missing[8] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "channels"),
                           !(mobile && mode && std::string(mode) == "recycle"),
-                          !(mobile && mode && std::string(mode) == "recycle_channels")};
-        Parallel_Reduce::reduce_all(missing, 7);
+                          !(mobile && mode && std::string(mode) == "recycle_channels"),
+                          !(mobile && mode && std::string(mode) == "cumulative")};
+        Parallel_Reduce::reduce_all(missing, 8);
+        cumulative = missing[7] == 0;
         recycle = missing[5] == 0 || missing[6] == 0;
-        density_channels = missing[4] == 0 || missing[6] == 0;
+        density_channels = cumulative || missing[4] == 0 || missing[6] == 0;
         fit_start = density_channels || missing[3] == 0;
         spectral = fit_start || missing[2] == 0 || recycle;
         fit = spectral || missing[1] == 0;
@@ -1068,7 +1071,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         }
         enabled = fit || missing[0] == 0;
     }
-    module_charge::DirectDensity direct_step(correction, fit_start);
+    using Update = module_charge::DirectDensity;
+    Update direct_step = cumulative ? Update(correction, Update::Progress::SinceStart)
+                                    : Update(correction, fit_start);
     module_charge::DirectDensity* direct = enabled ? &direct_step : nullptr;
     const std::string& endpoint_directory = PARAM.globalv.global_out_dir;
     for (int iter = 1; iter <= this->maxniter; ++iter)
@@ -1199,7 +1204,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (direct)
     {
         if (fit && (!conv_esolver || (direct_step.fallback() && !recycle))) { *secants = module_rt::DensitySecants{}; }
-        const char* strategy = recycle ? (density_channels ? "recycle_channels" : "recycle")
+        const char* strategy = cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
             : density_channels ? "channels" : fit_start ? "spectral_start"
             : spectral ? "spectral" : fit ? "secant" : "direct";
         scf_log << "RT_SCF q=" << this->totstep << " mode=" << strategy

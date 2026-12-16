@@ -420,3 +420,14 @@ can contribute through an address-based GEMM reduction. A partial
 window keeps its original shape. After all workers finish, sum their
 contributions and restore each reverse image with the original transpose.
 Neither the support radii nor the set of image pairs changes.
+
+### Cumulative progress for scalar trial densities
+
+`ABACUS_RT_SCF=cumulative` uses the within-step channel model on eligible
+mobile scalar trials. It has no fitted state across steps. It tracks a
+reference residual sequence starting at the first trial, with a factor
+of ten per update. After the first secant opportunity, keep the proposal
+only if the measured residual decreases and is within that cumulative
+budget. Otherwise return to the configured host mixer. The host checks
+the real input and output densities against its original SCF threshold
+before selecting any next trial. This rule changes the iteration path.
