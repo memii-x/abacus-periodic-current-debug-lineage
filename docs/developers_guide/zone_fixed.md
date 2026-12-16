@@ -477,3 +477,24 @@ and are bypassed with spatial lanes. The option is off by default.
 On the Cu06 engineering samples the 64-point MoS2 panels improved density
 time. The 125-point BaTiO3 timing did not justify a switch. These comparisons
 include actual density, force and current outputs, including every k point.
+
+## Nonlocal projectors on real-space scalar banks
+
+ABACUS_RT_PROJECTORS=batch opts in when the native bank is real, has one
+polarization and is not gamma-only. For each projector center form the
+right image table W(p,j) = sum_q D(p,q) P(q,j) using the existing sparse
+couplings. Local row and column AO indices are independent. Each center
+evaluates the union of its local orbitals once, preserving native image
+selection and cutoffs. Atom-row writers then scatter W^T P into H in center
+order. Storage consists of these tables plus per-worker row panels, all
+discarded before the next geometry.
+
+Force-only calls use freshly evaluated gradients and their actual filtered
+neighbors. For each left image, gather the directed density blocks for
+R_right minus R_left. Contract W with these blocks before the three
+derivatives, then add equal and opposite atom and center forces. For an
+image of the center itself the two updates cancel. The existing reduction
+and factor two still apply. Stress requests follow the original force and
+stress implementation. Spinor matrices and gamma-only storage are unchanged.
+The three moving-ion 32-core trials exercise periodic images, local matrix
+shapes, force, density, band and k-resolved current comparisons.

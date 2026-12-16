@@ -1,3 +1,5 @@
+#include "real_projectors.h"
+#include <iostream>
 #include "nonlocal.h"
 #include "operator_fs_utils.h"
 #include "source_base/parallel_reduce.h"
@@ -27,7 +29,9 @@ void Nonlocal<OperatorLCAO<TK, TR>>::cal_force_stress(const bool cal_force,
     }
     // 1. calculate <psi|beta> for each pair of atoms
     // loop over all on-site atoms
-    #pragma omp parallel
+    const bool batch = cal_force && !cal_stress && npol == 1 && real_projectors_requested();
+    int done = 0;
+    #pragma omp parallel reduction(+:done)
     {
     std::vector<double> stress_local(6, 0);
     ModuleBase::matrix force_local(force.nr, force.nc);
@@ -62,6 +66,11 @@ void Nonlocal<OperatorLCAO<TK, TR>>::cal_force_stress(const bool cal_force,
             }
         }
         filter_adjs(is_adj, adjs);
+        if (batch && real_projector_force(*ucell, *intor_, adjs, iat0, *dmR, force_local))
+        {
+            ++done;
+            continue;
+        }
 
         std::vector<std::unordered_map<int, std::vector<double>>> nlm_iat0(adjs.adj_num + 1);
         for (int ad = 0; ad < adjs.adj_num + 1; ++ad)
@@ -182,6 +191,7 @@ void Nonlocal<OperatorLCAO<TK, TR>>::cal_force_stress(const bool cal_force,
     }
     }
 
+    if (batch) { std::cout << "RT_PROJECTORS force_centers=" << done << std::endl; }
     if (cal_force)
     {
 #ifdef __MPI

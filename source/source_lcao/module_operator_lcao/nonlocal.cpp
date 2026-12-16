@@ -1,3 +1,9 @@
+#include "real_projectors.h"
+#include "source_base/module_external/blas_connector.h"
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
 #include "nonlocal.h"
 #include "operator_fs_utils.h"
 #include "source_base/timer.h"
@@ -11,6 +17,206 @@
 
 namespace hamilt
 {
+bool real_projectors_requested()
+{
+    const char* option = std::getenv("ABACUS_RT_PROJECTORS");
+    return option && std::strcmp(option, "batch") == 0;
+}
+
+namespace
+{
+struct ImageBlock
+{
+    int atom;
+    int rows;
+    int cols;
+    int first;
+    ModuleBase::Vector3<int> image;
+    std::vector<double> bra;
+};
+
+// For one projector center, evaluate each local AO and periodic image
+// once. Keep the sparse coupling D in the original p1,p2 orientation.
+// All arrays are local to this HR construction or force evaluation.
+struct ProjectorBatch
+{
+    std::vector<ImageBlock> blocks;
+    std::vector<double> ket;
+    int stride = 0;
+    int columns = 0;
+
+    bool prepare(const UnitCell& cell, const TwoCenterIntegrator& integrator, const Parallel_Orbitals& pv,
+                 const AdjacentAtomInfo& adj, int center, bool gradient)
+    {
+        int type = 0;
+        int local = 0;
+        cell.iat2iait(center, &local, &type);
+        auto& pp = cell.atoms[type].ncpp;
+        const int nz = pp.non_zero_count_soc[0];
+        if (nz == 0) { return true; }
+        const auto& p1 = pp.index1_soc[0];
+        const auto& p2 = pp.index2_soc[0];
+        std::vector<double> coupling(nz);
+        int required = 0;
+        for (int k = 0; k < nz; ++k)
+        {
+            stride = std::max(stride, p1[k] + 1);
+            required = std::max(required, p2[k] + 1);
+            const double* d = nullptr;
+            pp.get_d(0, p1[k], p2[k], d);
+            coupling[k] = *d;
+        }
+        blocks.resize(adj.adj_num + 1);
+        std::vector<std::vector<double>> snap;
+        const int components = gradient ? 3 : 1;
+        const auto origin = cell.get_tau(center);
+        for (int a = 0; a <= adj.adj_num; ++a)
+        {
+            ImageBlock& b = blocks[a];
+            const int t = adj.ntype[a];
+            const auto& atom = cell.atoms[t];
+            b.atom = cell.itia2iat(t, adj.natom[a]);
+            b.image = adj.box[a];
+            const auto rows = pv.get_indexes_row(b.atom);
+            const auto cols = pv.get_indexes_col(b.atom);
+            b.rows = rows.size();
+            b.cols = cols.size();
+            b.first = columns;
+            columns += b.cols;
+            b.bra.resize(std::size_t(b.rows) * components * stride);
+            ket.resize(std::size_t(columns) * stride);
+            const auto vector = (origin - adj.adjacent_tau[a]) * cell.lat0;
+            std::vector<int> ir(atom.nw, -1);
+            std::vector<int> ic(atom.nw, -1);
+            for (int i = 0; i < b.rows; ++i) { ir[rows[i]] = i; }
+            for (int i = 0; i < b.cols; ++i) { ic[cols[i]] = i; }
+            for (int u = 0; u < atom.nw; ++u)
+            {
+                if (ir[u] < 0 && ic[u] < 0) { continue; }
+                const auto q = OperatorForceStress::get_orbital_qn(atom, u);
+                integrator.snap(t, q.L, q.N, q.M, type, vector, gradient, snap);
+                if (snap[0].size() < std::size_t(std::max(required, stride))) { return false; }
+                if (ir[u] >= 0)
+                {
+                    for (int c = 0; c < components; ++c)
+                    {
+                        double* dst = b.bra.data() + (c * b.rows + ir[u]) * stride;
+                        std::copy_n(snap[gradient ? c + 1 : 0].data(), stride, dst);
+                    }
+                }
+                if (ic[u] >= 0)
+                {
+                    double* dst = ket.data() + std::size_t(b.first + ic[u]) * stride;
+                    for (int k = 0; k < nz; ++k) { dst[p1[k]] += coupling[k] * snap[0][p2[k]]; }
+                }
+            }
+        }
+        return true;
+    }
+
+    void accumulate(int atom, HContainer<double>& h, std::vector<double>& tmp) const
+    {
+        if (!columns) { return; }
+        for (const auto& left : blocks)
+        {
+            if (left.atom != atom || !left.rows) { continue; }
+            // Transposed result gives consecutive AO columns in each native row.
+            tmp.resize(std::size_t(left.rows) * columns);
+            BlasConnector::gemm_cm('T', 'N', columns, left.rows, stride, 1.0, ket.data(), stride,
+                                   left.bra.data(), stride, 0.0, tmp.data(), columns);
+            for (const auto& right : blocks)
+            {
+                if (!right.cols) { continue; }
+                auto* block = h.find_matrix(atom, right.atom, right.image - left.image);
+                if (!block) { continue; }
+                double* out = block->get_pointer();
+                for (int i = 0; i < left.rows; ++i)
+                {
+                    const double* row = tmp.data() + i * columns + right.first;
+                    for (int j = 0; j < right.cols; ++j) { out[j] += row[j]; }
+                    out += right.cols;
+                }
+            }
+        }
+    }
+};
+
+bool real_projector_h(const UnitCell& cell, const TwoCenterIntegrator& integrator, const Parallel_Orbitals& pv,
+                      const std::vector<AdjacentAtomInfo>& adj, HContainer<double>& h)
+{
+    if (h.is_gamma_only()) { return false; }
+    std::vector<ProjectorBatch> groups(cell.nat);
+    int failed = 0;
+#pragma omp parallel for schedule(dynamic) reduction(|:failed)
+    for (int i = 0; i < cell.nat; ++i)
+    {
+        if (!groups[i].prepare(cell, integrator, pv, adj[i], i, false)) { failed = 1; }
+    }
+    if (failed) { return false; }
+    // Each target atom row has a single writer, including repeated images.
+#pragma omp parallel
+    {
+        std::vector<double> tmp;
+#pragma omp for schedule(dynamic)
+        for (int atom = 0; atom < cell.nat; ++atom)
+        {
+            for (const auto& batch : groups) { batch.accumulate(atom, h, tmp); }
+        }
+    }
+    std::cout << "RT_PROJECTORS matrix_centers=" << cell.nat << std::endl;
+    return true;
+}
+
+bool real_projector_h(const UnitCell&, const TwoCenterIntegrator&, const Parallel_Orbitals&,
+                      const std::vector<AdjacentAtomInfo>&, HContainer<std::complex<double>>&)
+{
+    return false;
+}
+} // namespace
+
+bool real_projector_force(const UnitCell& cell, const TwoCenterIntegrator& integrator,
+                          const AdjacentAtomInfo& adj, int center, const HContainer<double>& dm,
+                          ModuleBase::matrix& force)
+{
+    if (dm.is_gamma_only()) { return false; }
+    ProjectorBatch batch;
+    if (!batch.prepare(cell, integrator, *dm.get_paraV(), adj, center, true)) { return false; }
+    const int cols = batch.columns;
+    if (!cols) { return true; }
+    std::vector<double> packed;
+    std::vector<double> work;
+    for (const auto& left : batch.blocks)
+    {
+        if (!left.rows || left.atom == center) { continue; }
+        packed.assign(std::size_t(left.rows) * cols, 0.0);
+        for (const auto& right : batch.blocks)
+        {
+            if (!right.cols) { continue; }
+            const auto* block = dm.find_matrix(left.atom, right.atom, right.image - left.image);
+            if (!block) { continue; }
+            const double* src = block->get_pointer();
+            for (int i = 0; i < left.rows; ++i)
+            {
+                std::copy_n(src + i * right.cols, right.cols, packed.data() + i * cols + right.first);
+            }
+        }
+        // Contract D*ket with the directed density before taking three
+        // derivatives. No transpose symmetry assumption on DM is required.
+        const int length = batch.stride * left.rows;
+        work.resize(length);
+        BlasConnector::gemm_cm('N', 'N', batch.stride, left.rows, cols, 1.0, batch.ket.data(), batch.stride,
+                               packed.data(), cols, 0.0, work.data(), batch.stride);
+        for (int c = 0; c < 3; ++c)
+        {
+            const double* gradient = left.bra.data() + c * length;
+            double value = 0.0;
+            for (int j = 0; j < length; ++j) { value += gradient[j] * work[j]; }
+            force(left.atom, c) += value;
+            force(center, c) -= value;
+        }
+    }
+    return true;
+}
 
 template <typename TK, typename TR>
 Nonlocal<OperatorLCAO<TK, TR>>::Nonlocal(
@@ -125,6 +331,12 @@ void Nonlocal<OperatorLCAO<TK, TR>>::calculate_HR()
 
     const Parallel_Orbitals* paraV = this->HR_fixed->get_atom_pair(0).get_paraV();
     const int npol = this->ucell->get_npol();
+    if (npol == 1 && real_projectors_requested()
+        && real_projector_h(*this->ucell, *intor_, *paraV, this->adjs_all, *this->HR_fixed))
+    {
+        ModuleBase::timer::end("Nonlocal", "calculate_HR");
+        return;
+    }
     // 1. calculate <psi|beta> for each pair of atoms
 #ifdef _OPENMP
 #pragma omp parallel
