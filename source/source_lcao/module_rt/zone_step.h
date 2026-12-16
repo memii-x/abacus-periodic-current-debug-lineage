@@ -45,7 +45,8 @@ class ZoneStep
   public:
     using Density = module_dm::DensityMatrix<ZoneScalar, double>;
     using Wave = ZoneWave::Wave;
-    static std::unique_ptr<ZoneStep> request(int step, bool compatible, bool allow_native, bool needs_trial_dmk);
+    static std::unique_ptr<ZoneStep> request(int step, bool compatible, bool allow_native,
+                                             bool needs_trial_dmk, bool fixed_frame);
     ~ZoneStep();
     bool feedback() const { return !check_; }
     void begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,

@@ -1,4 +1,5 @@
 #include "source_lcao/module_rt/zone_math.h"
+#include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/zone_wave.h"
 #include "source_base/parallel_global.h"
 #include "source_base/module_external/blacs_connector.h"
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 
 namespace module_rt
@@ -139,6 +141,85 @@ TEST(ZoneMath, ScalarOddBlockUsesTheSuppliedOccupationOnce)
         {
             EXPECT_NEAR(trial.pauli[3*i+j], 1.5 * std::real(std::conj(left[i]) * left[j]), 1.e-13);
         }
+    }
+}
+
+TEST(ZoneMath, ScalarFixedFrameReturnsPhysicalColumnsEnergyAndDensity)
+{
+    // Two one-orbital atoms. The two off-diagonal pairs cross opposite cell faces.
+    const std::vector<int> records{4,4,
+        0,0,1,1,1, 0,0,  0,0,0,  0,1,1,1,1, 0,1, 1,0,0,
+        1,0,1,1,1, 1,0, -1,0,0,  1,1,1,1,1, 1,1, 0,0,0};
+    const ZoneMap map(2, records, 0, module_rt::ZoneBasis::Scalar);
+    const module_rt::ZoneGeometry graphs{map, map, map, map, map};
+    module_rt::ZonePhases fields{{1,0,0}, {0,1,0}, {0,0,1}, 2, {.21,-.16,0}, {.36,.10,0}};
+    const module_rt::FixedSewingStep step{
+        {std::polar(1.,-.12), std::polar(1.,-.20)},
+        {std::polar(1.,-.038), std::polar(1.,.246)},
+        {std::polar(1.,.122), std::polar(1.,.534)}, {.08,-.13}, {-.09,.17}};
+    fields.frame = std::make_shared<const module_rt::FixedSewingStep>(step);
+    const module_rt::ZoneDimensions shape{2, 1, 0, .37, {{.17,0,0}}, {1.25}};
+    const ZoneBlocks h{.32, {.13,.07}, {.13,-.07}, -.27};
+    const ZoneBlocks s{1.12, .11, .11, .91};
+    const ZoneBlocks old_h{-.19, {-.08,.05}, {-.08,-.05}, .43};
+    const ZoneBlocks old_s{.94, -.06, -.06, 1.16};
+    const ZoneBlocks prev{{.72,.23}, {-.16,.54}};
+    const module_rt::ZoneOperators op{h, s, old_h, old_s};
+    module_rt::ZoneMath math(shape, graphs, fields);
+    module_rt::ZoneTrial trial;
+    math.propose(op, prev, trial);
+    ASSERT_EQ(trial.coefficients.size(), 2u);
+    ASSERT_EQ(trial.energies.size(), 1u);
+    ASSERT_EQ(trial.pauli.size(), 4u);
+
+    // Independent row-major CN solve. Both generators use A_stage, with distinct S*V.
+    const double k = 2 * std::acos(-1.) * shape.points[0].x;
+    const double stage = k + fields.lat0 * fields.stage.x;
+    const double arrival = k + fields.lat0 * fields.arrival.x;
+    const ZoneScalar alpha(0, shape.dt_au / 8);
+    ZoneBlocks a(4);
+    ZoneBlocks rhs(2);
+    ZoneBlocks phase(4);
+    for (int p = 0; p < 4; ++p)
+    {
+        const int i = p / 2;
+        const int j = p % 2;
+        const int r = j - i;
+        const double angle = r * stage;
+        const double end_angle = r * arrival;
+        phase[p] = std::polar(1., end_angle);
+        const auto& d = step.propagation_phases;
+        const ZoneScalar f = std::polar(1., angle) * std::conj(d[i]) * d[j];
+        const ZoneScalar mid = .5 * f * (s[p] + old_s[p]);
+        const ZoneScalar now = h[p] - s[p] * step.connection_ry[j];
+        const ZoneScalar old = old_h[p] - old_s[p] * step.history_connection_ry[j];
+        const ZoneScalar term = alpha * f * (now + old);
+        a[p] = mid + term;
+        rhs[i] += (mid - term) * std::conj(step.initial_phases[j]) * prev[j];
+    }
+    const ZoneScalar det = a[0] * a[3] - a[1] * a[2];
+    ZoneBlocks c{(a[3] * rhs[0] - a[1] * rhs[1]) / det, (a[0] * rhs[1] - a[2] * rhs[0]) / det};
+    // One occupied band. Normalizing D_end Y in physical S equals using D_end^dag S D_end on Y.
+    c[0] *= step.endpoint_phases[0];
+    c[1] *= step.endpoint_phases[1];
+    double norm = 0;
+    double energy = 0;
+    ZoneBlocks rho(4);
+    for (int p = 0; p < 4; ++p)
+    {
+        rho[p] = phase[p] * std::conj(c[p / 2]) * c[p % 2];
+        norm += std::real(rho[p] * s[p]);
+        energy += std::real(rho[p] * h[p]); // Physical endpoint H has no connection.
+    }
+    ASSERT_GT(norm, 0.);
+    EXPECT_NEAR(trial.energies[0], energy / norm, 1.e-12);
+    for (int i = 0; i < 2; ++i)
+    {
+        EXPECT_LE(std::abs(trial.coefficients[i] - c[i] / std::sqrt(norm)), 1.e-12);
+    }
+    for (int p = 0; p < 4; ++p)
+    {
+        EXPECT_NEAR(trial.pauli[p], shape.weights[0] * rho[p].real() / norm, 1.e-12);
     }
 }
 

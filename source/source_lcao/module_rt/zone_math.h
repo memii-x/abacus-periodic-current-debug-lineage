@@ -4,9 +4,11 @@
 #include "zone_map.h"
 #include "zone_plane.h"
 #include "k_owner_dense.h"
+#include <memory>
 
 namespace module_rt
 {
+struct FixedSewingStep;
 using ZoneBlocks = std::vector<ZoneScalar>;
 
 // Coefficients and energies for this rank's consecutive k points only.
@@ -46,6 +48,7 @@ struct ZonePhases
     double lat0;
     ZoneVector stage;
     ZoneVector arrival;
+    std::shared_ptr<const FixedSewingStep> frame;
 };
 
 struct ZoneDimensions

@@ -15,7 +15,7 @@
 #include <memory>
 
 class berryphase;
-namespace module_rt { class ResidentK; class ZoneStep; class DensityPredictor; namespace zone_sampling { struct Policy; } }
+namespace module_rt { struct FixedSewingStep; class ResidentK; class ZoneStep; class DensityPredictor; namespace zone_sampling { struct Policy; } }
 namespace ModuleIO { class AcceptedCurrentDensity; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
 namespace ModuleRT
@@ -188,7 +188,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::unique_ptr<module_rt::ResidentK> resident_k_;
 #ifdef __MPI
     std::unique_ptr<module_rt::ZoneStep> zone_;
-    void propose_zone(const UnitCell& cell, int step, int iteration);
+    void propose_zone(const UnitCell& cell, int step, int iteration,
+                      const module_rt::FixedSewingStep* frame);
 #endif
     ct::Tensor common_phase_h_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     ct::Tensor common_phase_s_history_ = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);

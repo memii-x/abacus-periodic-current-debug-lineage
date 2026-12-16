@@ -266,8 +266,9 @@ set_tests_properties(MODULE_LCAO_imag_time_symmetry_test_threaded PROPERTIES
 if(ENABLE_MPI)
   AddTest(
     TARGET MODULE_LCAO_zone_math_test
-    LIBS parameter psi base device
+    LIBS parameter psi base device ${math_libs}
     SOURCES test_zone_current.cpp ../zone_current.cpp
+        ../fixed_sewing_frame.cpp
         test_zone_overlap.cpp ../zone_overlap.cpp
         test_density_predictor.cpp ../density_predictor.cpp
         test_zone_plane.cpp ../zone_plane.cpp

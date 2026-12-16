@@ -3,6 +3,7 @@
 #include "accepted.h"
 #include "fstream"
 #include "zone_math.h"
+#include "fixed_sewing_frame.h"
 #include "startup.h"
 
 #include "source_base/constants.h"
@@ -73,6 +74,44 @@ Scalar field_factor(const ZoneImage& r, const ZoneVector& field, const ZonePhase
     return std::polar(1.0, argument);
 }
 
+// Operators are already folded at the Hamiltonian's own propagation or
+// arrival phase. Both CN Hamiltonians use the stage frame but different
+// electric connections. Band energy uses physical arrival H, without a connection.
+void prepare_fixed_frame(DenseKWorkspace& point, const FixedSewingStep& frame)
+{
+    const int n = point.n;
+    const int area = n * n;
+    Scalar* stage_h = point.input.data();
+    Scalar* stage_s = stage_h + area;
+    Scalar* end_h = stage_s + area;
+    Scalar* end_s = end_h + area;
+    Scalar* old_h = end_s + area;
+    Scalar* old_s = old_h + area;
+    Scalar* left = old_s + area;
+    for (int j = 0; j < n; ++j)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const int index = i + j * n;
+            const Scalar u = std::conj(frame.propagation_phases[i]) * frame.propagation_phases[j];
+            const Scalar v = std::conj(frame.endpoint_phases[i]) * frame.endpoint_phases[j];
+            stage_s[index] *= u;
+            old_s[index] *= u;
+            stage_h[index] = u * stage_h[index] - stage_s[index] * frame.connection_ry[j];
+            old_h[index] = u * old_h[index] - old_s[index] * frame.history_connection_ry[j];
+            end_s[index] *= v;
+            end_h[index] *= v;
+        }
+    }
+    for (int j = 0; j < point.bands; ++j)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            left[i + j * n] *= std::conj(frame.initial_phases[i]);
+        }
+    }
+}
+
 bool finite_point(const DenseKWorkspace& point, const double* energy)
 {
     for (int j = 0; j < point.bands; ++j)
@@ -135,6 +174,17 @@ ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, cons
         || !std::isfinite(shape_.dt_au) || shape_.dt_au <= 0)
     {
         throw std::invalid_argument("Zone dimensions or time step");
+    }
+    if (fields_.frame)
+    {
+        const FixedSewingStep& f = *fields_.frame;
+        const std::size_t size = n;
+        if (f.initial_phases.size() != size || f.propagation_phases.size() != size
+            || f.endpoint_phases.size() != size || f.connection_ry.size() != size
+            || f.history_connection_ry.size() != size)
+        {
+            throw std::invalid_argument("Fixed frame does not span the zone basis");
+        }
     }
     square_ = n * n;
     columns_ = n * shape_.occupied;
@@ -335,7 +385,17 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlock
             else
             {
                 std::copy_n(input, columns_, point.input.data() + 6 * square_);
+                if (fields_.frame)
+                {
+                    prepare_fixed_frame(point, *fields_.frame);
+                }
                 point.propagate(shape_.dt_au, energy);
+                if (fields_.frame)
+                {
+                    const auto to_physical = SewingFrameDirection::ToPhysical;
+                    fixed_sewing_frame_coefficients(fields_.frame->endpoint_phases, shape_.occupied,
+                                                    to_physical, point.result);
+                }
             }
             // Check the candidate before HERK reuses its stage slot for density.
             if (!finite_point(point, energy))
@@ -469,7 +529,7 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
                              ZoneBlocks previous, bool fixed_right)
 {
     const int nk = static_cast<int>(shape_.points.size());
-    if (previous.size() != std::size_t(nk) * columns_ || !interval_.empty())
+    if (fields_.frame || previous.size() != std::size_t(nk) * columns_ || !interval_.empty())
     {
         throw std::invalid_argument("Invalid or repeated zone interval");
     }

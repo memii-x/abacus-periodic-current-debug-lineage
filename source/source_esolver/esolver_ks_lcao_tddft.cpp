@@ -1684,7 +1684,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::print_step()
 #ifdef __MPI
 template <>
 void ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>::propose_zone(
-    const UnitCell& cell, int step, int iteration)
+    const UnitCell& cell, int step, int iteration, const module_rt::FixedSewingStep* frame)
 {
     const int nk = this->kv.get_nks();
     if (this->zone_->feedback())
@@ -1698,8 +1698,12 @@ void ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>::propose_zone(
     }
     auto* ham = static_cast<hamilt::HamiltLCAO<std::complex<double>, double>*>(this->p_hamilt);
     const auto h = ham->getHR_vector();
-    const module_rt::ZonePhases fields{cell.a1, cell.a2, cell.a3, cell.lat0,
-                                        td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha()};
+    module_rt::ZonePhases fields{cell.a1, cell.a2, cell.a3, cell.lat0,
+                                 td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha(), {}};
+    if (frame && iteration == 1)
+    {
+        fields.frame = std::make_shared<const module_rt::FixedSewingStep>(*frame);
+    }
     const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt};
     const module_rt::CollinearBanks banks{h, *ham->getSR(), this->real_space_hs_history_,
                                            this->accepted_source_version_};
@@ -1761,9 +1765,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
 #ifdef __MPI
         const bool spinor = std::is_same<TR, std::complex<double>>::value
             && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_);
+        const bool identity_frame = this->inp_->td_fixed_sewing_frame && this->rt_identity_full_bz_
+            && this->inp_->nspin == 1 && !this->inp_->dft_plus_u && this->inp_->fixed_atoms;
         const bool scalar = std::is_same<TR, double>::value && std::is_same<Device, base_device::DEVICE_CPU>::value
             && this->inp_->propagator == 3 && apply_orthonormalization
-            && !this->inp_->td_fixed_sewing_frame && !this->inp_->td_kpoint_symmetry
+            && (!this->inp_->td_fixed_sewing_frame || identity_frame) && !this->inp_->td_kpoint_symmetry
             && this->kv.get_nks() == this->pelec->wg.nr
             && module_rt::ZoneStep::collinear_layout(this->inp_->nspin, this->kv.isk, this->pelec->wg);
         const bool compatible = (spinor || scalar) && !this->exx_info_.info_global.cal_exx
@@ -1776,7 +1782,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const bool legacy_u = this->inp_->dft_plus_u == 2 && this->inp_->occ_mat_ctrl != 2;
         const bool needs_trial_dmk = legacy_u || this->inp_->deepks_scf;
         const bool allow_native = std::is_same<TR, double>::value;
-        this->zone_ = module_rt::ZoneStep::request(istep, compatible, allow_native, needs_trial_dmk);
+        this->zone_ = module_rt::ZoneStep::request(istep, compatible, allow_native, needs_trial_dmk, identity_frame);
         if (!this->zone_ || !this->zone_->feedback())
 #endif
         {
@@ -1902,7 +1908,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
 #ifdef __MPI
             if (this->zone_)
             {
-                this->propose_zone(ucell, istep, iter);
+                this->propose_zone(ucell, istep, iter, fixed_frame);
             }
 #endif
         }
@@ -2867,7 +2873,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_restart_exx_density(UnitCell& uc
 
 #ifdef __MPI
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::propose_zone(const UnitCell& cell, int step, int iteration)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::propose_zone(
+    const UnitCell& cell, int step, int iteration, const module_rt::FixedSewingStep*)
 {
     const int nk = this->kv.get_nks();
     if (this->zone_->feedback())

@@ -71,7 +71,7 @@ bool ZoneStep::collinear_layout(int spins, const std::vector<int>& isk, const Mo
 }
 
 std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allow_native,
-                                            bool needs_trial_dmk)
+                                            bool needs_trial_dmk, bool fixed_frame)
 {
     const char* option = std::getenv("ABACUS_RT_ZONE");
     const std::string mode = option ? option : "off";
@@ -98,7 +98,9 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
         }
         return nullptr;
     }
-    return std::unique_ptr<ZoneStep>(new ZoneStep(step, check, interval_mode()));
+    // The interval cache holds physical operators, not fixed-frame operators.
+    const Reuse reuse = fixed_frame ? Reuse::None : interval_mode();
+    return std::unique_ptr<ZoneStep>(new ZoneStep(step, check, reuse));
 }
 
 ZoneStep::Reuse ZoneStep::interval_mode()
