@@ -43,6 +43,31 @@ class DensitySecants
     // Reconstruct only a suggestion for the NEXT input, never a test residual.
     void observe(const double* x, const double* y, bool propose, Grid& delta, bool spectral)
     {
+        observe_impl(x, y, propose, delta, spectral, false);
+    }
+
+    void observe_channels(const double* x, const double* y, bool propose, Grid& delta)
+    {
+        if (first_)
+        {
+            // Keep one partition for all observations at this geometry and field.
+            channels_.resize(points_);
+            for (int i = 0; i < points_; ++i)
+            {
+                int exponent = -digits;
+                if (y[i] > 0.0 && std::isfinite(y[i])) { std::frexp(y[i], &exponent); }
+                channels_[i] = std::max(0, std::min(groups - 1, exponent + digits));
+            }
+        }
+        observe_impl(x, y, propose, delta, true, true);
+    }
+
+  private:
+    static constexpr int digits = std::numeric_limits<double>::digits;
+    static constexpr int groups = 2 * digits + 1;
+
+    void observe_impl(const double* x, const double* y, bool propose, Grid& delta, bool spectral, bool channels)
+    {
         delta.clear();
         uncovered_ = 1.0;
         if (depth_ <= 0) { return; }
@@ -75,7 +100,11 @@ class DensitySecants
             add(delta, coefficients[j], columns_[j].w);
             missing -= coefficients[j] * coefficients[j];
         }
-        if (spectral)
+        if (channels)
+        {
+            correct_channels(coefficients, delta);
+        }
+        else if (spectral)
         {
             // On the orthogonal complement only, estimate the inverse
             // response from the most recent measured unit direction.
@@ -96,7 +125,58 @@ class DensitySecants
         uncovered_ = std::sqrt(std::max(0.0, missing / norm));
     }
 
-  private:
+    // Fit J (I-J)^-1 separately on density ranges. The measured directions
+    // keep W V^T r exactly. Only the complement u = (I - V V^T) r is modeled.
+    void correct_channels(const Grid& coefficients, Grid& delta) const
+    {
+        Grid u = previous_r_;
+        Grid stats(3 * groups + 2, 0.0);
+        const auto& last = columns_.back();
+        for (int j = 0; j < rank(); ++j)
+        {
+            const auto& col = columns_[j];
+            for (int i = 0; i < points_; ++i)
+            {
+                const int b = channels_[i];
+                const double v = col.v[i];
+                stats[b] += v * v;
+                stats[groups + b] += v * col.w[i];
+                u[i] -= coefficients[j] * v;
+            }
+        }
+        for (int i = 0; i < points_; ++i)
+        {
+            stats[2 * groups + channels_[i]] += u[i];
+            stats[3 * groups] += previous_y_[i];
+        }
+        stats.back() = dot(last.v, last.w);
+        const int count = stats.size();
+        global_sum(stats.data(), count);
+
+        const double scalar = stats.back();
+        const double charge = stats[3 * groups];
+        const double floor = std::numeric_limits<double>::epsilon() * rank();
+        double extra = 0.0;
+        for (int b = 0; b < groups; ++b)
+        {
+            const double vv = stats[b];
+            const double vw = stats[groups + b];
+            const bool resolved = vv > floor && std::abs(vw) < vv;
+            const double scale = resolved ? vw / vv : scalar;
+            extra += (scale - scalar) * stats[2 * groups + b];
+            stats[b] = scale;
+        }
+        // Project only the new component to zero integrated charge, with no
+        // uniform offset in vacuum. The solver still performs its usual normalization.
+        const bool usable = charge > 0.0 && std::isfinite(charge) && std::isfinite(extra);
+        const double shift = usable ? extra / charge : 0.0;
+        for (int i = 0; i < points_; ++i)
+        {
+            const double scale = usable ? stats[channels_[i]] : scalar;
+            delta[i] += scale * u[i] - shift * previous_y_[i];
+        }
+    }
+
     static void global_sum(double* values, int size)
     {
 #ifdef __MPI
@@ -161,6 +241,7 @@ class DensitySecants
     int depth_ = 0;
     bool first_ = true;
     double uncovered_ = 1.0;
+    std::vector<unsigned char> channels_;
     Grid previous_r_;
     Grid previous_y_;
     std::vector<Column> columns_;

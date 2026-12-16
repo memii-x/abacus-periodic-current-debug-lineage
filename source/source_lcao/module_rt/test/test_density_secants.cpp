@@ -120,4 +120,67 @@ TEST_F(DensitySecantsTest, SpectralScaleActsOnUnmeasuredDirection)
     EXPECT_NEAR(delta[0], 0., 1.e-13);
     EXPECT_NEAR(delta[1], -.05/1.05, 1.e-13);
 }
+TEST_F(DensitySecantsTest, TwoDensityRangesRecoverNeutralAffineResponse)
+{
+    const double x[] = {1.5, 1.5, 0.02, 0.02};
+    const double dr[] = {0.001, -0.001, 0.001, -0.001};
+    const double slope[] = {-0.19, -0.19, 0.13, 0.13};
+    double y[4];
+    double z[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        y[i] = x[i] + dr[i];
+        z[i] = y[i] + slope[i] * dr[i];
+    }
+    history.begin(1, 4, 4, false);
+    history.observe_channels(x, y, true, delta);
+    EXPECT_TRUE(delta.empty());
+    history.observe_channels(y, z, true, delta);
+    ASSERT_EQ(delta.size(), 4u);
+    for (int i = 0; i < 4; ++i)
+    {
+        EXPECT_NEAR(z[i] + delta[i], x[i] + dr[i] / (1.0 - slope[i]), 1.e-13);
+    }
+    history.begin(2, 4, 4, false);
+    history.observe_channels(x, y, true, delta);
+    EXPECT_TRUE(delta.empty());
+    EXPECT_EQ(history.rank(), 0);
+    history.observe_channels(y, z, false, delta);
+    EXPECT_TRUE(delta.empty());
+}
+
+TEST_F(DensitySecantsTest, ChannelChangeIsNeutralAcrossSlabs)
+{
+    int rank = 0;
+#ifdef __MPI
+    int ranks = 0;
+    Parallel_Reduce::communicator_info(POOL_WORLD, ranks, rank);
+#endif
+    const int n = 2 + rank;
+    std::vector<double> x(n, 0.0);
+    x[0] = 1.5;
+    x[1] = 0.02;
+    auto y = x;
+    y[0] += 0.001;
+    y[1] -= 0.001;
+    auto z = y;
+    z[0] -= 0.00015;
+    z[1] += 0.00015;
+    if (rank > 0)
+    {
+        z[1] -= 0.00005;
+        z[2] += 0.00005;
+    }
+    history.begin(1, n, 4, false);
+    history.observe_channels(x.data(), y.data(), true, delta);
+    history.observe_channels(y.data(), z.data(), true, delta);
+    ASSERT_EQ(delta.size(), x.size());
+    double change = 0.0;
+    for (double value : delta) { change += value; }
+#ifdef __MPI
+    Parallel_Reduce::reduce_pool(change);
+#endif
+    EXPECT_NEAR(change, 0.0, 1.e-13);
+}
+
 } // namespace

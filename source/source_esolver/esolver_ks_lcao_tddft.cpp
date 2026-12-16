@@ -1012,6 +1012,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool fit = false;
     bool spectral = false;
     bool fit_start = false;
+    bool density_channels = false;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
         && input.precision == "double" && input.gint_precision == "double" && !input.imp_sol && !input.sc_mag_switch
@@ -1025,12 +1026,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const char* mode = std::getenv("ABACUS_RT_SCF");
         const bool eligible = !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics;
         const bool fresh = ordinary && !input.fixed_atoms && this->chr.nrxx > 0;
-        int missing[4] = {!(eligible && mode && std::string(mode) == "direct"),
+        int missing[5] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
-                          !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start")};
-        Parallel_Reduce::reduce_all(missing, 4);
-        fit_start = missing[3] == 0;
+                          !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
+                          !(eligible && secants && fresh && mode && std::string(mode) == "channels")};
+        Parallel_Reduce::reduce_all(missing, 5);
+        density_channels = missing[4] == 0;
+        fit_start = density_channels || missing[3] == 0;
         spectral = fit_start || missing[2] == 0;
         fit = spectral || missing[1] == 0;
         if (fit) { secants->begin(this->totstep, this->chr.nrxx, input.mixing_ndim, input.fixed_atoms); }
@@ -1067,7 +1070,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (fit && !direct_step.fallback())
         {
             const bool propose = this->drho >= this->scf_thr;
-            secants->observe(this->chr.rho_save[0], this->chr.rho[0], propose, correction, spectral);
+            if (density_channels)
+            {
+                secants->observe_channels(this->chr.rho_save[0], this->chr.rho[0], propose, correction);
+            }
+            else
+            {
+                secants->observe(this->chr.rho_save[0], this->chr.rho[0], propose, correction, spectral);
+            }
             scf_log << "RT_SCF_FIT q=" << this->totstep << " iter=" << iter << " drho=" << this->drho
                     << " rank=" << secants->rank() << " uncovered=" << secants->uncovered()
                     << " proposed=" << !correction.empty() << '\n';
@@ -1160,7 +1170,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (direct)
     {
         if (fit && (direct_step.fallback() || !conv_esolver)) { *secants = module_rt::DensitySecants{}; }
-        const char* strategy = fit_start ? "spectral_start" : spectral ? "spectral" : fit ? "secant" : "direct";
+        const char* strategy = density_channels ? "channels" : fit_start ? "spectral_start"
+            : spectral ? "spectral" : fit ? "secant" : "direct";
         scf_log << "RT_SCF q=" << this->totstep << " mode=" << strategy
                 << " updates=" << direct_step.updates()
                 << " fallback=" << direct_step.fallback() << " iterations=" << this->niter << std::endl;

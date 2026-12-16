@@ -244,6 +244,16 @@ remain in force. Discard fit history at ionic boundaries and on restart.
 These environment options are independent engineering controls. No
 combination is implicitly selected by the number of atoms or ranks.
 
+ABACUS_RT_SCF=channels uses the same eligibility, first-fit rule and
+fallback as spectral_start. At the first trial of each moving-ion step,
+partition real grid points by the binary exponent of the output density.
+Fit an independent scalar inverse-response slope per range using all
+orthonormal secants from this step. Apply it only to the residual outside
+the measured subspace. Use the original scalar slope for unresolved or
+noncontractive ranges. The added component is charge neutral. Check
+the full trial residual, forces, current and restart before accepting
+results from a new material.
+
 ABACUS_RT_SCF=spectral_start is an opt-in experiment for ordinary mobile
 scalar steps that already qualify for spectral fitting. The first plain
 trial supplies a direction. If the second residual decreases and a bounded
