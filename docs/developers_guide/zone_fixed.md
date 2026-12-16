@@ -156,3 +156,21 @@ residual and checks convergence on every trial. No trial can skip the
 acceptance check. Replay and ground state keep the original mixer.
 Changing the iteration path can change observables at finite tolerance.
 Record it separately from equal-iteration optimizations.
+
+
+## Scalar checkpoint geometry
+
+A binary LCAO wavefunction uses AO rows in species, atom and orbital
+order. Gathering positions in domain order can silently exchange rows
+of like atoms. For scalar hybrid-gauge TD restarts or binary checkpoint
+output, serialize the synchronized backing cell on rank zero in its
+original order. Keep direct positions, velocities after the second
+Verlet kick and lattice entries at round-trip precision. For a Direct
+restart use the image specified by that input instead of a domain
+boundary snap. All ranks see an output failure before the MD marker.
+
+This does not repair earlier files which already lost their ordering or
+precision. A fixed-ion checkpoint within an electronic interval needs the
+matching electronic marker, wave generation and MD geometry. A mobile
+checkpoint also needs matching half-step and velocity state. Compare the
+shared frame before joining segments, then verify a real propagated step.

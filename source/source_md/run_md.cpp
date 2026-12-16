@@ -3,6 +3,7 @@
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/parallel_cell.h"
 #include "source_cell/mdcell_reader.h"
 #include "source_cell/mdcell.h"
@@ -24,6 +25,7 @@
 #include "source_cell/print_cell.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
 
+#include <stdexcept>
 #include <vector>
 
 namespace Run_MD
@@ -118,7 +120,11 @@ void md_line(MDCell& mdcell,
     }
 
     const auto& input = param_in.inp;
-    if (ModuleRT::mobile_imaginary_rt(input))
+    const bool scalar_td = mdcell.has_backing_unitcell() && input.esolver_type == "tddft"
+        && input.basis_type == "lcao" && input.td_stype == 2 && input.nspin == 1
+        && (input.out_wfc_lcao == 2 || mdp.md_restart);
+    const bool direct_replay = scalar_td && mdp.md_restart && mdcell.backing_unitcell().Coordinate == "Direct";
+    if (ModuleRT::mobile_imaginary_rt(input) || direct_replay)
     {
         // Domain ownership can snap coordinates near a face to zero. Keep
         // the checkpoint image and AO phases for the actual propagation.
@@ -206,6 +212,26 @@ void md_line(MDCell& mdcell,
             {
                 mdrun->write_mobile_restart(param_in.globalv.global_out_dir, file.str(),
                                              input.estep_per_md, input.td_ion_release_step);
+            }
+            else if (scalar_td)
+            {
+                // Binary WFC rows use (species, atom, orbital), independent of MPI domains.
+                // The sync above includes the final velocity after the second Verlet kick.
+                int failed = 0;
+                if (my_rank == 0)
+                {
+                    try
+                    {
+                        unitcell::write_scalar_td_restart(file.str(), mdcell.backing_unitcell());
+                    }
+                    catch (const std::exception&)
+                    {
+                        failed = 1;
+                    }
+                }
+                Parallel_Reduce::reduce_max(failed);
+                if (failed) { throw std::runtime_error("Cannot write scalar TD restart " + file.str()); }
+                mdrun->write_restart(param_in.globalv.global_out_dir);
             }
             else
             {

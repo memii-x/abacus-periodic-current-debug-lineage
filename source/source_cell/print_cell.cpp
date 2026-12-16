@@ -24,7 +24,10 @@
 
 namespace unitcell
 {
-void write_spinor_structure(const std::string& path, const UnitCell& cell, const bool velocities)
+namespace
+{
+void write_rt_structure(const std::string& path, const UnitCell& cell,
+                        const bool velocities, const bool spinor)
 {
     std::ofstream output(path);
     output << std::setprecision(std::numeric_limits<double>::max_digits10);
@@ -32,10 +35,19 @@ void write_spinor_structure(const std::string& path, const UnitCell& cell, const
     output << "ATOMIC_SPECIES\n";
     for (int type = 0; type < cell.ntype; ++type)
     {
-        output << cell.atoms[type].label << ' ' << cell.atoms[type].mass << ' ' << cell.pseudo_fn[type] << '\n';
+        output << cell.atoms[type].label << ' ' << cell.atoms[type].mass << ' ' << cell.pseudo_fn[type];
+        if (!spinor && type < static_cast<int>(cell.pseudo_type.size()) && !cell.pseudo_type[type].empty())
+        {
+            output << ' ' << cell.pseudo_type[type];
+        }
+        output << '\n';
     }
     output << "\nNUMERICAL_ORBITAL\n";
     for (const auto& orbital : cell.orbital_fn) { output << orbital << '\n'; }
+    if (!spinor && !cell.descriptor_file.empty())
+    {
+        output << "\nNUMERICAL_DESCRIPTOR\n" << cell.descriptor_file << '\n';
+    }
     output << "\nLATTICE_CONSTANT\n" << cell.lat0 << "\n\nLATTICE_VECTORS\n";
     for (const auto& vector : {cell.a1, cell.a2, cell.a3})
     {
@@ -45,22 +57,39 @@ void write_spinor_structure(const std::string& path, const UnitCell& cell, const
     for (int type = 0; type < cell.ntype; ++type)
     {
         const auto& atom = cell.atoms[type];
-        output << '\n' << atom.label << "\n0\n" << atom.na << '\n';
+        const double start = !spinor && type < static_cast<int>(cell.magnet.start_mag.size())
+            ? cell.magnet.start_mag[type] : 0.0;
+        output << '\n' << atom.label << '\n' << start << '\n' << atom.na << '\n';
         for (int i = 0; i < atom.na; ++i)
         {
             const auto& position = atom.taud[i];
-            const auto& moment = atom.m_loc_[i];
             output << position.x << ' ' << position.y << ' ' << position.z
                    << " m " << atom.mbl[i].x << ' ' << atom.mbl[i].y << ' ' << atom.mbl[i].z;
             if (velocities)
             {
                 output << " v " << atom.vel[i].x << ' ' << atom.vel[i].y << ' ' << atom.vel[i].z;
             }
-            output << " mag " << moment.x << ' ' << moment.y << ' ' << moment.z << '\n';
+            if (spinor)
+            {
+                const auto& moment = atom.m_loc_[i];
+                output << " mag " << moment.x << ' ' << moment.y << ' ' << moment.z;
+            }
+            output << '\n';
         }
     }
     output.close();
-    if (!output) { throw std::runtime_error("Cannot write the accepted spinor geometry"); }
+    if (!output) { throw std::runtime_error("Cannot write the accepted RT geometry"); }
+}
+}
+
+void write_spinor_structure(const std::string& path, const UnitCell& cell, const bool velocities)
+{
+    write_rt_structure(path, cell, velocities, true);
+}
+
+void write_scalar_td_restart(const std::string& path, const UnitCell& cell)
+{
+    write_rt_structure(path, cell, true, false);
 }
 
     void print_tau(Atom* atoms,

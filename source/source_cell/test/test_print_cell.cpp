@@ -41,6 +41,52 @@ protected:
     }
 };
 
+TEST_F(PrintCellTest, ScalarTdRestartKeepsAoOrderAndFullPrecision)
+{
+    UcellTestPrepare utp = UcellTestLib["C1H2-Index"];
+    ucell = utp.SetUcellInfo();
+    auto& hydrogen = ucell->atoms[1];
+    hydrogen.taud[0].x = 0.99999999999992;
+    hydrogen.taud[1].x = 0.01234567891234567;
+    hydrogen.vel[0].z = 0.000123456789012345;
+    hydrogen.vel[1].z = -0.000123456789012345;
+    const std::string path = "C1H2_STRU_td_restart";
+    unitcell::write_scalar_td_restart(path, *ucell);
+    std::ifstream file(path);
+    ASSERT_TRUE(file);
+    std::string line;
+    while (std::getline(file, line) && line != "Direct") {}
+    ASSERT_EQ(line, "Direct");
+    for (int it = 0; it < ucell->ntype; ++it)
+    {
+        const auto& atom = ucell->atoms[it];
+        std::string label;
+        double magnetism = 0.0;
+        int count = 0;
+        ASSERT_TRUE(file >> label >> magnetism >> count);
+        EXPECT_EQ(label, atom.label);
+        ASSERT_EQ(count, atom.na);
+        for (int ia = 0; ia < count; ++ia)
+        {
+            ModuleBase::Vector3<double> coordinates;
+            ModuleBase::Vector3<int> flags;
+            ModuleBase::Vector3<double> velocities;
+            std::string mobility;
+            std::string speed;
+            ASSERT_TRUE(file >> coordinates.x >> coordinates.y >> coordinates.z
+                        >> mobility >> flags.x >> flags.y >> flags.z
+                        >> speed >> velocities.x >> velocities.y >> velocities.z);
+            EXPECT_EQ(mobility, "m");
+            EXPECT_EQ(speed, "v");
+            EXPECT_EQ(coordinates, atom.taud[ia]);
+            EXPECT_EQ(flags, atom.mbl[ia]);
+            EXPECT_EQ(velocities, atom.vel[ia]);
+        }
+    }
+    file.close();
+    std::remove(path.c_str());
+}
+
 TEST_F(PrintCellTest, PrintSTRU_nspin1)
 {
     UcellTestPrepare utp = UcellTestLib["C1H2-Index"];
