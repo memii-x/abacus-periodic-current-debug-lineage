@@ -76,6 +76,7 @@ class GintInfo
     int get_nspin() const { return nspin_; }
     bool get_domag() const { return domag_; }
     const PauliGrid* pauli_grid();
+    const PauliGrid* scalar_grid(const HContainer<double>& bank);
     bool use_gpu() const { return use_gpu_; }
     void set_exec_precision(const GintPrecision precision) { exec_precision_ = precision; }
 

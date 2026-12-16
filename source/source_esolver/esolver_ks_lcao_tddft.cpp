@@ -53,6 +53,7 @@
 #include "source_lcao/module_rt/resident_k.h"
 #include "source_lcao/module_rt/zone_step.h"
 #include "source_lcao/module_rt/density_predictor.h"
+#include "source_lcao/module_rt/density_secants.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/scc_snapshot.h"
 #include "source_lcao/module_rt/overlap_force_snapshot.h"
@@ -864,6 +865,15 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval,
     const bool defer_endpoint)
 {
+    return this->advance_rt_trial_step(ucell, istep, estep, estep_max, predictor, interval, defer_endpoint, nullptr);
+}
+
+template <typename TR, typename Device>
+bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
+    UnitCell& ucell, const int istep, const int estep, const int estep_max,
+    module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval,
+    const bool defer_endpoint, module_rt::DensitySecants* secants)
+{
     // calculate total time step
 
     trial_mix::Step mix_trial;
@@ -997,7 +1007,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     const bool propagate = input.init_wfc == "file" ? this->totstep > TD_info::estep_shift : this->totstep >= 1;
     const bool ordinary = !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry;
     const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;
-    module_charge::DirectDensity direct_step;
+    std::vector<double> correction;
+    module_charge::DirectDensity direct_step(correction);
+    bool fit = false;
     module_charge::DirectDensity* direct = nullptr;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
@@ -1010,10 +1022,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_dmr && !input.mixing_tau)
     {
         const char* mode = std::getenv("ABACUS_RT_SCF");
-        int use = !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics
-                  && mode && std::string(mode) == "direct";
-        Parallel_Reduce::reduce_min(use);
-        if (use) { direct = &direct_step; }
+        const bool eligible = !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics;
+        int missing[2] = {!(eligible && mode && std::string(mode) == "direct"),
+                          !(eligible && secants && mode && std::string(mode) == "secant")};
+        Parallel_Reduce::reduce_all(missing, 2);
+        fit = missing[1] == 0;
+        if (fit) { secants->begin(this->totstep, this->chr.nrxx, input.mixing_ndim, input.fixed_atoms); }
+        if (fit || missing[0] == 0) { direct = &direct_step; }
     }
     const std::string& endpoint_directory = PARAM.globalv.global_out_dir;
     for (int iter = 1; iter <= this->maxniter; ++iter)
@@ -1039,6 +1054,15 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
             int missing = !spatial_probe::dual().complete(this->chr.rho);
             Parallel_Reduce::reduce_all(missing);
             micro_enabled = missing == 0;
+        }
+
+        if (fit && !direct_step.fallback())
+        {
+            const bool propose = this->drho >= this->scf_thr;
+            secants->observe(this->chr.rho_save[0], this->chr.rho[0], propose, correction);
+            scf_log << "RT_SCF_FIT q=" << this->totstep << " iter=" << iter << " drho=" << this->drho
+                    << " rank=" << secants->rank() << " uncovered=" << secants->uncovered()
+                    << " proposed=" << !correction.empty() << '\n';
         }
 
         if (predictor && iter == 1)
@@ -1127,7 +1151,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     } // end SCF iterations
     if (direct)
     {
-        scf_log << "RT_SCF q=" << this->totstep << " mode=direct updates=" << direct_step.updates()
+        if (fit && (direct_step.fallback() || !conv_esolver)) { *secants = module_rt::DensitySecants{}; }
+        scf_log << "RT_SCF q=" << this->totstep << " mode=" << (fit ? "secant" : "direct")
+                << " updates=" << direct_step.updates()
                 << " fallback=" << direct_step.fallback() << " iterations=" << this->niter << std::endl;
     }
     this->resident_k_.reset();
@@ -1692,11 +1718,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         defer = request && std::string(request) == "defer";
         Parallel_Reduce::reduce_min(defer);
     }
+    // Discard the fitted directions at every MD boundary and every restart.
+    module_rt::DensitySecants response;
     for (int estep = 0; estep < estep_max; estep++)
     {
         const bool joining = !restart_done && input.mdp.md_restart;
         const bool intermediate = defer && !joining && estep + 1 < estep_max;
-        this->advance_rt_electronic_step(ucell, istep, estep, estep_max, history.get(), interval, intermediate);
+        this->advance_rt_trial_step(ucell, istep, estep, estep_max, history.get(), interval, intermediate, &response);
         if (!restart_done && this->inp_->mdp.md_restart)
         {
             restart_done = true;

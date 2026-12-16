@@ -262,3 +262,28 @@ TEST_F(ChargeMixRhoTest, DirectDensityFallsBackOnCurrentPairForRestOfStep)
     EXPECT_FALSE(next.fallback());
     EXPECT_EQ(cm.get_rho_mdata().ndim_history, 0);
 }
+
+TEST_F(ChargeMixRhoTest, DirectDensityCorrectionIsNotSavedAsRawOutput)
+{
+    Charge_Mixing cm;
+    setup_mixing(cm, 1, 2, false);
+    setup_charge(1);
+    std::vector<double> delta(pw_basis.nrxx, 0.25);
+    module_charge::DirectDensity trial(delta);
+    for (int ir = 0; ir < pw_basis.nrxx; ++ir)
+    {
+        charge.rho_save[0][ir] = 1.0;
+        charge.rho[0][ir] = 3.0;
+    }
+    trial.update(charge, cm, 1e-5);
+    EXPECT_EQ(charge.rho[0][0], 3.25);
+    EXPECT_EQ(charge.rho_save[0][0], 3.0);
+
+    charge.save_rho_before_sum_band();
+    for (int ir = 0; ir < pw_basis.nrxx; ++ir) { charge.rho[0][ir] = 4.25; }
+    trial.update(charge, cm, 5e-6);
+    EXPECT_TRUE(trial.fallback());
+    // Fallback uses the actual pair (3.25, 4.25), with no further correction.
+    EXPECT_NEAR(charge.rho[0][0], 3.95, 1e-12);
+    EXPECT_EQ(charge.rho_save[0][0], 4.25);
+}

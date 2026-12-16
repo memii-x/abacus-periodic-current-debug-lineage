@@ -7,6 +7,16 @@
 namespace ModuleGint
 {
 
+namespace
+{
+bool planned_rho(GintInfo&, const HContainer<float>&, double*) { return false; }
+bool planned_rho(GintInfo& info, const HContainer<double>& bank, double* rho)
+{
+    const auto* plan = info.scalar_grid(bank);
+    return plan && plan->scalar_density(bank, rho);
+}
+} // namespace
+
 void Gint_rho::cal_gint()
 {
     ModuleBase::TITLE("Gint", "cal_gint_rho");
@@ -44,6 +54,7 @@ void Gint_rho::cal_gint_impl_()
         rho_data[is] = rho_[is];
     }
     dm_2d_to_gint(*gint_info_, dm_vec_, dm_gint_vec);
+    if (nspin_ == 1 && is_dm_symm_ && planned_rho(*gint_info_, dm_gint_vec[0], rho_data[0])) return;
     cal_rho_(dm_gint_vec, rho_data);
 }
 

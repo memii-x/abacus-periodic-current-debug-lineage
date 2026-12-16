@@ -174,3 +174,36 @@ precision. A fixed-ion checkpoint within an electronic interval needs the
 matching electronic marker, wave generation and MD geometry. A mobile
 checkpoint also needs matching half-step and velocity state. Compare the
 shared frame before joining segments, then verify a real propagated step.
+
+
+## Scalar grid and physical endpoint
+
+ABACUS_RT_GRID=scalar caches the real orbital values, image-pair
+ranges and relative matrix offsets owned by a scalar FP64 CPU geometry.
+Only the ordinary symmetric density uses this route. Every call supplies
+its current potential or density matrix. For the local potential, each
+worker has a private accumulation buffer. The existing upper-triangle
+completion and distribution still run. A new ionic geometry constructs
+its own plan. No density or force interpolation is frozen. Per-rank
+storage scales with the number of locally supported orbitals times
+mesh points. The plan reports its payload separately.
+
+ABACUS_RT_ENDPOINT_FOLD=k schedules physical endpoint matrices over k
+when nested parallelism is disabled. Each matrix uses the original
+real-space order. All ranks check errors before accepting a bank.
+
+## Scalar density response
+
+ABACUS_RT_SCF=secant learns a short inverse response from differences
+of two actual trials at the same electronic step. For residual r=y-x,
+orthogonalize v=r_old-r_new while transforming w=y_new-y_old by the
+same operations. The next input is y plus the sum of (v dot r) w.
+Use distributed dot products, discard dependent directions and reject
+a correction as large as the residual. The contraction fallback still
+applies. Keep the raw output for the energy correction, normalize the
+new input, and accept only the original full electronic residual.
+
+History in this mode lives inside one ionic interval. Only a fixed
+geometry can carry directions across consecutive electronic steps.
+Neither the history nor a difference between unrelated fields enters
+the wavefunction or the checkpoint. A restart learns new directions.

@@ -15,7 +15,7 @@
 #include <memory>
 
 class berryphase;
-namespace module_rt { struct FixedSewingStep; class ResidentK; class ZoneStep; class DensityPredictor; namespace zone_sampling { struct Policy; } }
+namespace module_rt { struct FixedSewingStep; class ResidentK; class ZoneStep; class DensityPredictor; class DensitySecants; namespace zone_sampling { struct Policy; } }
 namespace ModuleIO { class AcceptedCurrentDensity; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
 namespace ModuleRT
@@ -147,6 +147,10 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     bool advance_rt_electronic_step(UnitCell& ucell, int ionic_step,
                                     int sequence_step, int sequence_end, module_rt::DensityPredictor* predictor,
                                     const module_rt::zone_sampling::Policy& interval, bool defer_endpoint);
+    bool advance_rt_trial_step(UnitCell& ucell, int ionic_step, int sequence_step, int sequence_end,
+                               module_rt::DensityPredictor* predictor,
+                               const module_rt::zone_sampling::Policy& interval, bool defer_endpoint,
+                               module_rt::DensitySecants* history);
     ModuleRT::ResponseSolverStateView<TR> response_state_view(UnitCell& ucell);
     void observe_rt_accepted_state(UnitCell& ucell, int electronic_step, bool converged);
     void cal_force_accepted(BaseCell& basecell, ModuleBase::matrix& force,

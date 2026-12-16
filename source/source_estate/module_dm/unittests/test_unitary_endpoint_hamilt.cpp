@@ -7,7 +7,9 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_base/constants.h"
 #include <gtest/gtest.h>
+#include <cstdlib>
 #include <limits>
+#include <string>
 
 namespace
 {
@@ -215,7 +217,40 @@ void check_real_space_endpoint(const int channels)
         fill_diagonal(up, pv, 0.8, 1.6, 0.2, 0.3);
         history.capture(hr, overlap, 3, field, 11);
     }
-    auto endpoint = ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history);
+    const char* key = "ABACUS_RT_ENDPOINT_FOLD";
+    const char* previous = std::getenv(key);
+    const bool present = previous != nullptr;
+    const std::string saved = present ? previous : "";
+    const auto select = [key](const char* value)
+    {
+#ifdef _WIN32
+        const char* setting = value ? value : "";
+        EXPECT_EQ(0, _putenv_s(key, setting));
+#else
+        if (value)
+        {
+            EXPECT_EQ(0, setenv(key, value, 1));
+        }
+        else
+        {
+            EXPECT_EQ(0, unsetenv(key));
+        }
+#endif
+    };
+    std::unique_ptr<ModuleRT::UnitaryEndpointHamilt> reference;
+    std::unique_ptr<ModuleRT::UnitaryEndpointHamilt> endpoint;
+    select(nullptr);
+    EXPECT_NO_THROW(reference = ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history));
+    select("k");
+    EXPECT_NO_THROW(endpoint = ModuleRT::fold_unitary_endpoint(state, full_grid, pv, cell, history));
+    const char* restore = present ? saved.c_str() : nullptr;
+    select(restore);
+    ASSERT_TRUE(reference && endpoint);
+    for (int k = 0; k < 2 * channels; ++k)
+    {
+        EXPECT_EQ(reference->local_h(k), endpoint->local_h(k));
+        EXPECT_EQ(reference->local_s(k), endpoint->local_s(k));
+    }
     const double phase = 0.125 * ModuleBase::TWO_PI;
     const double energy_up = 2.4 + 0.5 * (std::cos(phase + 0.2) + std::cos(-phase + 0.2));
     const double expected_band_energy = channels == 1 ? energy_up : 3.0 * energy_up;

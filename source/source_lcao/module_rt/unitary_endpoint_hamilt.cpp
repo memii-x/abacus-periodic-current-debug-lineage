@@ -6,7 +6,12 @@
 #include "real_space_hs_history.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <stdexcept>
+#if defined(_OPENMP) && _OPENMP >= 200805
+#include <omp.h>
+#endif
 
 namespace ModuleRT
 {
@@ -295,7 +300,7 @@ std::unique_ptr<UnitaryEndpointHamilt> fold_unitary_endpoint(
     try
     {
         const auto phase = history.phase_map(lattice_phase);
-        for (std::size_t k = 0; k < count; ++k)
+        const auto fold_point = [&](std::size_t k)
         {
             h[k].resize(buffer_size);
             s[k].resize(buffer_size);
@@ -304,6 +309,34 @@ std::unique_ptr<UnitaryEndpointHamilt> fold_unitary_endpoint(
             history.fold(spin, point, a, phase, leading_dimension, column_major, h[k], s[k]);
             h[k].resize(local_size);
             s[k].resize(local_size);
+        };
+#if defined(_OPENMP) && _OPENMP >= 200805
+        // Each worker owns a complete local H/S block. With one active
+        // level, folding_HR_td's pair loops run serially in their original
+        // image order. Leave nested-team configurations on the usual path.
+        const char* mode = std::getenv("ABACUS_RT_ENDPOINT_FOLD");
+        if (mode && std::strcmp(mode, "k") == 0 && omp_get_max_active_levels() == 1)
+        {
+#pragma omp parallel for schedule(static) reduction(|:invalid)
+            for (std::size_t k = 0; k < count; ++k)
+            {
+                try
+                {
+                    fold_point(k);
+                }
+                catch (...)
+                {
+                    invalid = 1;
+                }
+            }
+        }
+        else
+#endif
+        {
+            for (std::size_t k = 0; k < count; ++k)
+            {
+                fold_point(k);
+            }
         }
     }
     catch (const std::exception&)

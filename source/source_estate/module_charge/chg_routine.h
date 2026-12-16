@@ -2,6 +2,7 @@
 #define CHG_ROUTINE_H
 
 #include <cmath>
+#include <vector>
 
 #include "source_estate/elecstate.h" // use pelec
 #include "source_estate/module_charge/charge.h" // use chr
@@ -43,6 +44,10 @@ void chgmixing_ks(const int iter,
 class DirectDensity
 {
   public:
+    DirectDensity() = default;
+    // The enclosing electronic step owns the optional next-input correction.
+    explicit DirectDensity(const std::vector<double>& correction) : correction_(&correction) {}
+
     void update(Charge& charge, Charge_Mixing& mixer, double residual)
     {
         // Require a tenfold drop on subsequent trials. On the first miss, feed
@@ -52,6 +57,10 @@ class DirectDensity
         {
             // Same pre-normalization output as mix_rho saves for delta_escf.
             charge.save_rho_before_sum_band();
+            if (correction_ && correction_->size() == static_cast<std::size_t>(charge.nrxx))
+            {
+                for (int i = 0; i < charge.nrxx; ++i) { charge.rho[0][i] += (*correction_)[i]; }
+            }
             previous_ = residual;
             ++updates_;
             return;
@@ -65,8 +74,9 @@ class DirectDensity
 
   private:
     int updates_ = 0;
-    double previous_ = 0.0;
     bool fallback_ = false;
+    double previous_ = 0.0;
+    const std::vector<double>* correction_ = nullptr;
 };
 
 void chgmixing_ks_trial(const int iter,

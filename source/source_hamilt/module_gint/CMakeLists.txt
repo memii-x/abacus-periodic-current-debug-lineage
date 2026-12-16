@@ -22,6 +22,7 @@ list(APPEND objects
     gint_dvlocal.cpp
     localcell_info.cpp
     pauli_grid.cpp
+    scalar_grid.cpp
     pauli_panel.cpp
     phi_operator.cpp
     set_ddphi.cpp
