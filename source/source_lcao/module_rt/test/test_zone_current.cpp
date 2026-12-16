@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 #if 1 // Run the same oracle with both integer interfaces
@@ -96,6 +97,64 @@ TEST(ZoneCurrent, RejectsSingularOverlapAndIncompleteColumns)
     EXPECT_THROW(module_rt::local_current(odd, timing), std::invalid_argument);
     frame.coefficients.pop_back();
     EXPECT_THROW(module_rt::local_current(frame, timing), std::invalid_argument);
+}
+
+TEST(ZoneCurrent, OddScalarBasisUsesActualWeightsAndArrivalPhase)
+{
+    CurrentFrame frame;
+    frame.n = 3;
+    frame.bands = 2;
+    frame.lat0 = 1.7;
+    frame.field = ZoneVector(.13, -.07, .04);
+    frame.lattice = {{ZoneVector(1, .2, -.3), ZoneVector(0, 1, 0), ZoneVector(0, 0, 1)}};
+    const ZonePair origin{0, 0, 3, 3, 0, {{0, 0, 0}}};
+    const ZonePair image{0, 0, 3, 3, 0, {{1, 0, 0}}};
+    frame.banks[0].pairs = {image};
+    frame.banks[0].values = {.7, 0., 0., 0., .3, 0., 0., 0., -.4};
+    frame.banks[1].pairs = {origin};
+    frame.banks[1].values = {1., 0., 0., 0., 1., 0., 0., 0., 1.};
+    // H is a single image. With S=I and r=0, only dH/dk contributes.
+    for (int i = 0; i < 33; ++i)
+    {
+        const double x = .015 * i;
+        frame.points.emplace_back(x, 0., 0.);
+        frame.coefficients.insert(frame.coefficients.end(), {1., 0., 0., 0., 0., 1.});
+        frame.weights.push_back(.35);
+        const double second = i % 2 ? .12 : 0.;
+        frame.weights.push_back(second);
+    }
+    module_rt::CurrentTimes timer;
+    const auto current = module_rt::scalar_current(frame, timer);
+    ASSERT_EQ(frame.points.size(), current.size());
+    EXPECT_EQ(1, timer.spin);
+    const auto shift = frame.lat0 * frame.lattice[0];
+    const double two_pi = 2.0 * std::acos(-1.0);
+    for (std::size_t k = 0; k < current.size(); ++k)
+    {
+        const double angle = two_pi * frame.points[k].x + frame.field * shift;
+        const double expectation = .7 * frame.weights[2 * k] - .4 * frame.weights[2 * k + 1];
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const double expected = .5 * shift[axis] * std::sin(angle) * expectation;
+            EXPECT_NEAR(expected, current[k][axis], 1.e-13);
+        }
+    }
+}
+
+TEST(ZoneCurrent, ScalarColumnContractionMatchesNonHermitianFullVelocity)
+{
+    const auto frame = spinor();
+    module_rt::CurrentTimes timer;
+    const auto reference = module_rt::local_current(frame, timer);
+    const auto columns = module_rt::scalar_current(frame, timer);
+    ASSERT_EQ(reference.size(), columns.size());
+    for (std::size_t k = 0; k < columns.size(); ++k)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            EXPECT_NEAR(reference[k][d], columns[k][d], 1.e-13);
+        }
+    }
 }
 } // namespace
 #endif

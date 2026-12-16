@@ -98,7 +98,7 @@ void decode(int basis, const std::vector<int>& records, std::size_t& pos,
     }
 }
 
-std::vector<ZonePair> assign_blocks(std::map<Key, GraphEntry>& graph, int basis, int& size)
+std::vector<ZonePair> assign_blocks(std::map<Key, GraphEntry>& graph, int basis, int& size, ZoneBasis kind)
 {
     std::vector<ZonePair> blocks;
     std::map<int, std::pair<int,int>> ownership;
@@ -110,7 +110,8 @@ std::vector<ZonePair> assign_blocks(std::map<Key, GraphEntry>& graph, int basis,
         block.col = entry.cols.low;
         block.rows = entry.rows.high - block.row + 1;
         block.cols = entry.cols.high - block.col + 1;
-        if ((block.row | block.col | block.rows | block.cols) % 2 || entry.offsets.empty())
+        const bool unpaired = (block.row | block.col | block.rows | block.cols) % 2 != 0;
+        if ((kind == ZoneBasis::Spinor && unpaired) || entry.offsets.empty())
         {
             throw std::invalid_argument("Missing zone spin partner or translation");
         }
@@ -157,6 +158,12 @@ std::vector<ZonePair> assign_blocks(std::map<Key, GraphEntry>& graph, int basis,
 } // namespace
 
 ZoneMap::ZoneMap(int basis, const std::vector<int>& records, int rank)
+    : ZoneMap(basis, records, rank, ZoneBasis::Spinor)
+{
+}
+
+ZoneMap::ZoneMap(int basis, const std::vector<int>& records, int rank, ZoneBasis kind)
+    : kind_(kind)
 {
     std::map<Key, GraphEntry> graph;
     std::vector<Rectangle> tiles;
@@ -172,7 +179,7 @@ ZoneMap::ZoneMap(int basis, const std::vector<int>& records, int rank)
         throw std::invalid_argument("Missing zone rank");
     }
     int total = 0;
-    pairs_ = assign_blocks(graph, basis, total);
+    pairs_ = assign_blocks(graph, basis, total, kind);
     std::vector<unsigned char> seen(total);
     permutation_.reserve(total);
     for (const Rectangle& tile : tiles)
@@ -305,6 +312,12 @@ std::vector<int> describe(const hamilt::HContainer<T>& bank, const Parallel_Orbi
 
 template<class T>
 ZoneLayout<T>::ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout)
+    : ZoneLayout(local, layout, ZoneBasis::Spinor)
+{
+}
+
+template<class T>
+ZoneLayout<T>::ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout, ZoneBasis kind)
     : layout_(layout)
 {
     local_keys_ = describe(local, layout_);
@@ -313,7 +326,7 @@ ZoneLayout<T>::ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orb
     Parallel_Reduce::communicator_info(layout_.comm(), size, rank);
     const auto records = Parallel_Reduce::allgather_comm(local_keys_, layout_.comm());
     const int n = layout_.get_global_row_size();
-    map_ = ZoneMap(n, records, rank);
+    map_ = ZoneMap(n, records, rank, kind);
 }
 
 template<class T>

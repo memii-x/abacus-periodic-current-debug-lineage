@@ -15,6 +15,8 @@ using ZoneScalar = std::complex<double>;
 using ZoneImage = ModuleBase::Vector3<int>;
 using ZoneVector = ModuleBase::Vector3<double>;
 
+enum class ZoneBasis { Spinor, Scalar };
+
 struct ZonePair
 {
     int row;
@@ -32,12 +34,15 @@ class ZoneMap
   public:
     ZoneMap() = default;
     ZoneMap(int basis, const std::vector<int>& records, int rank);
+    ZoneMap(int basis, const std::vector<int>& records, int rank, ZoneBasis kind);
+    ZoneBasis kind() const { return kind_; }
     int size() const;
     const std::vector<ZonePair>& pairs() const { return pairs_; }
     void unpack(const std::vector<ZoneScalar>& values, std::vector<ZoneScalar>& out) const;
     void extract(const std::vector<double>& global, std::vector<double>& local) const;
 
   private:
+    ZoneBasis kind_ = ZoneBasis::Spinor;
     std::vector<ZonePair> pairs_;
     std::vector<int> permutation_;
     int begin_ = 0;
@@ -51,6 +56,7 @@ template<class T> class ZoneLayout
 {
   public:
     ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout);
+    ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout, ZoneBasis kind);
     const ZoneMap& graph() const { return map_; }
     void validate(const hamilt::HContainer<T>& local) const;
     void gather(const hamilt::HContainer<T>& local, std::vector<ZoneScalar>& out) const;

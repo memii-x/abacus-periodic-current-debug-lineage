@@ -37,5 +37,8 @@ struct CurrentTimes
 
 // Local k order, before division by the cell volume.
 std::vector<ZoneVector> local_current(const CurrentFrame& frame, CurrentTimes& elapsed);
+std::vector<ZoneVector> dual_current(const CurrentFrame& frame, CurrentTimes& elapsed);
+// One scalar AO channel. Its weights already include occupations and k weights.
+std::vector<ZoneVector> scalar_current(const CurrentFrame& frame, CurrentTimes& elapsed);
 } // namespace module_rt
 #endif

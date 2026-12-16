@@ -16,6 +16,8 @@ class ZoneWave
   public:
     using Wave = psi::Psi<ZoneScalar>;
     ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied);
+    // One spin channel within the host's combined k sequence.
+    ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied, int offset, int storage_nk);
     int first() const { return first_; }
     int count() const { return count_; }
     std::vector<ZoneScalar> gather(const Wave& wave) const;
@@ -32,6 +34,8 @@ class ZoneWave
     ZoneScalar* base(const Wave& wave) const;
     void prepare(std::vector<ZoneScalar>& host, std::vector<ZoneScalar>& owner) const;
     int nk_;
+    int offset_;
+    int storage_nk_;
     int bands_;
     int rows_;
     int cols_;

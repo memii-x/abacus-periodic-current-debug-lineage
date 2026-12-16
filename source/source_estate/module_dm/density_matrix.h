@@ -317,6 +317,8 @@ class DensityMatrix
     // real-space layout. K-space count/data and saved mixing history are kept.
     void import_dmr_values(const DensityMatrix<TK, TR>& source, const Parallel_Orbitals& layout);
     // Source follows the validated local atom-pair / translation / row-major order.
+    void import_zone_channels(const std::vector<const std::vector<TR>*>& channels,
+                              const Parallel_Orbitals& layout);
     void import_zone_dmr(const std::vector<TR>& values, const hamilt::HContainer<TR>& graph,
                          const Parallel_Orbitals& layout);
 

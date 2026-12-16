@@ -500,6 +500,15 @@ bool zone_mode(const Probe* probe)
     return probe && (probe->mode == Probe::Mode::Zone || probe->mode == Probe::Mode::ZoneCheck);
 }
 
+bool collinear_zone(const UnitCell& cell, const Probe* probe)
+{
+#ifdef __MPI
+    return zone_mode(probe) && cell.get_npol() == 1;
+#else
+    return false;
+#endif
+}
+
 const char* current_tag(Probe::Mode mode)
 {
     switch (mode)
@@ -1071,8 +1080,13 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     const bool bound=hand.active && hand.fast && hand.accepted && !hand.consumed && probe
         && probe->mode==Probe::Mode::Zone && probe->source==hand.source && !hand.c.empty();
     const bool by_columns=bound && hand.deferred;
-    if (!accepted_dmk && !by_columns) { velocity_basis_k.resize(kv.get_nks()); }
-    if (!accepted_dmk && !by_columns) { velocity_k.resize(kv.get_nks()); }
+    const bool collinear = collinear_zone(ucell, probe);
+    const bool direct = collinear && probe->mode == Probe::Mode::Zone;
+    if (!accepted_dmk && !by_columns && !direct)
+    {
+        velocity_basis_k.resize(kv.get_nks());
+        velocity_k.resize(kv.get_nks());
+    }
     for (size_t i_alpha = 0; i_alpha != 3; ++i_alpha)
     {
         position_owner[i_alpha].reset(new hamilt::HContainer<double>(pv));
@@ -1088,7 +1102,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     if(!(bound && hand.axes_set))
     set_rR_from_hR(ucell, GridD, orb, pv, td_p->r_calculator, spin_hr.front(), rR);
     // set velocity_basis_k
-    if (accepted_dmk || by_columns)
+    if (!collinear && (accepted_dmk || by_columns))
     {
 #ifdef __MPI
         if (!probe || probe->mode != Probe::Mode::Zone)
@@ -1126,7 +1140,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
         }
 #endif
     }
-    else
+    else if (!direct)
     {
         cal_velocity_basis_k(ucell, td_p, orb, pv, kv, rR, sR, spin_hr, velocity_basis_k);
         cal_velocity_matrix(psi, pv, kv, velocity_basis_k, velocity_k);
@@ -1183,6 +1197,28 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
             delete[] velocity_basis_k[ik][i_alpha];
         }
     }
+#ifdef __MPI
+    if (collinear)
+    {
+        // Use the same H, S, r and weights as the native band contraction.
+        // In check mode only the original result reaches the output writer.
+        const module_rt::CollinearReadout<TR> endpoint{*pv, *psi, kv.kvec_d, weights, kv.isk,
+                                                       spin_hr, sR, rR, ucell, TD_info::A_prop_ha};
+        AxisCurrents candidate;
+        probe->comparison = module_rt::collinear_readout(endpoint, candidate);
+        if (direct)
+        {
+            current_k.swap(candidate);
+        }
+        else
+        {
+            std::ostringstream diff;
+            diff << std::scientific << std::setprecision(16);
+            compare_currents(diff, "zone", current_k, candidate, ucell.omega);
+            probe->comparison += diff.str();
+        }
+    }
+#endif
 
     ModuleBase::timer::end("ModuleIO", "cal_current_comm_k_with_weights");
 }
@@ -1294,16 +1330,27 @@ void ModuleIO::write_current(const UnitCell& ucell,
         const bool bound=hand.active&&hand.fast&&hand.accepted&&probe&&probe->source==hand.source
             && probe->mode==Probe::Mode::Zone && !hand.h.values.empty() && !hand.c.empty() && !hand.s.values.empty();
         const bool columns=bound && hand.deferred && hand.q==istep;
-        bool usable = probe && (columns || probe->density) && (bound || (probe->h && probe->s)) && psi
-            && probe->source != 0 && pv->get_local_size() > 0 && spin_hR.size() == 1
+        const bool collinear = collinear_zone(ucell, probe);
+        bool usable = probe && psi && probe->source != 0 && pv->get_local_size() > 0
             && psi->get_nk() == kv.get_nks() && pelec->wg.nr == kv.get_nks()
-            && pelec->wg.nc == pv->get_wfc_global_nbands()
-            && (columns || probe->density->size() == static_cast<std::size_t>(kv.get_nks()));
+            && pelec->wg.nc == pv->get_wfc_global_nbands();
+        if (collinear)
+        {
+            usable = usable && kv.isk.size() == static_cast<std::size_t>(kv.get_nks());
+        }
+        else
+        {
+            usable = usable && spin_hR.size() == 1 && (bound || (probe->h && probe->s))
+                && (columns || (probe->density && probe->density->size() == static_cast<std::size_t>(kv.get_nks())));
+        }
         if (usable)
         {
             for (int k = 0; k < kv.get_nks(); ++k)
             {
-                if(!columns)usable = usable && (*probe->density)[k].size() == static_cast<std::size_t>(pv->get_local_size());
+                if (!columns && !collinear)
+                {
+                    usable = usable && (*probe->density)[k].size() == static_cast<std::size_t>(pv->get_local_size());
+                }
                 for (int band = 0; band < pelec->wg.nc; ++band)
                 {
                     const double weight = pelec->wg(k, band);
@@ -1337,7 +1384,7 @@ void ModuleIO::write_current(const UnitCell& ucell,
             spin_hr.push_back(full_hR.get());
             owners.push_back(std::move(full_hR));
         }
-        const bool with_density = probe && (probe->mode == Probe::Mode::Dmk || zone_mode(probe));
+        const bool with_density = !collinear && probe && (probe->mode == Probe::Mode::Dmk || zone_mode(probe));
         const auto* trace = with_density ? probe->density : nullptr;
         write_current_comm_with_weights(ucell, GridD, istep, psi, pelec->wg, kv, pv, orb, td_p, *sR,
                                         spin_hr, trace, probe);

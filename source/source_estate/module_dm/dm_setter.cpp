@@ -146,31 +146,53 @@ void DensityMatrix<TK, TR>::import_zone_dmr(const std::vector<TR>& values,
                                             const hamilt::HContainer<TR>& graph,
                                             const Parallel_Orbitals& layout)
 {
-    int invalid = this->nspin != 4 || this->spin_mult != 1 || this->pv != &layout
-        || this->dmr.size() != 1 || this->dmr[0] != &graph || !this->dmr_tmp.empty()
-        || graph.get_paraV() != &layout || graph.get_current_R() != -1 || values.size() != graph.get_nnr();
-    for (const TR& x : values)
+    const bool spinor = this->nspin == 4 && this->dmr.size() == 1 && this->dmr[0] == &graph;
+    // Carry the local validity into the common collective, including ranks
+    // with no local elements. No rank may leave before its peers.
+    import_zone_channels({spinor ? &values : nullptr}, layout);
+}
+
+template <typename TK, typename TR>
+void DensityMatrix<TK, TR>::import_zone_channels(const std::vector<const std::vector<TR>*>& channels,
+                                                const Parallel_Orbitals& layout)
+{
+    // Validate both collinear channels before making either one visible.
+    int invalid = this->pv != &layout || this->spin_mult != static_cast<int>(channels.size())
+        || this->dmr.size() != channels.size() || channels.empty() || !this->dmr_tmp.empty();
+    for (std::size_t spin = 0; !invalid && spin < channels.size(); ++spin)
     {
-        invalid |= !std::isfinite(std::real(x)) || !std::isfinite(std::imag(x));
+        const auto* graph = this->dmr[spin];
+        const auto* values = channels[spin];
+        invalid = !graph || !values || graph->get_paraV() != &layout || graph->get_current_R() != -1
+            || values->size() != graph->get_nnr();
+        if (!invalid)
+        {
+            for (const TR& x : *values)
+            {
+                invalid |= !std::isfinite(std::real(x)) || !std::isfinite(std::imag(x));
+            }
+        }
     }
 #ifdef __MPI
-    int rejected = 0;
-    Parallel_Reduce::reduce_comm(&invalid, &rejected, 1, MPI_MAX, layout.comm());
-    invalid = rejected;
+    Parallel_Reduce::reduce_comm_in_place(&invalid, 1, MPI_MAX, layout.comm());
 #endif
     if (invalid)
     {
-        throw std::invalid_argument("Invalid zone spinor density import");
+        throw std::invalid_argument("Invalid zone density import");
     }
-    std::size_t offset = 0;
-    for (int p = 0; p < graph.size_atom_pairs(); ++p)
+    for (std::size_t spin = 0; spin < channels.size(); ++spin)
     {
-        auto& pair = this->dmr[0]->get_atom_pair(p);
-        const int size = pair.get_size();
-        for (std::size_t r = 0; size && r < pair.get_R_size(); ++r)
+        std::size_t offset = 0;
+        auto& graph = *this->dmr[spin];
+        for (int p = 0; p < graph.size_atom_pairs(); ++p)
         {
-            std::copy_n(values.data() + offset, size, pair.get_pointer(r));
-            offset += size;
+            auto& pair = graph.get_atom_pair(p);
+            const int size = pair.get_size();
+            for (std::size_t r = 0; size && r < pair.get_R_size(); ++r)
+            {
+                std::copy_n(channels[spin]->data() + offset, size, pair.get_pointer(r));
+                offset += size;
+            }
         }
     }
     this->_dmr_ready = true;

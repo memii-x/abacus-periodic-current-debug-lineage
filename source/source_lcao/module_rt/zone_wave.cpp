@@ -36,14 +36,19 @@ void ZoneWave::Segments::append(long long length)
 }
 
 ZoneWave::ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied)
-    : nk_(nk), bands_(bands), rows_(layout.nrow), cols_(layout.ncol_bands)
+    : ZoneWave(layout, nk, bands, occupied, 0, nk)
+{
+}
+
+ZoneWave::ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied, int offset, int storage_nk)
+    : nk_(nk), offset_(offset), storage_nk_(storage_nk), bands_(bands), rows_(layout.nrow), cols_(layout.ncol_bands)
 {
     const auto comm = layout.comm();
     world_ = Parallel::ParaWorld::make_mpi_ptr("zone_wave", comm);
     const int ranks = world_->size();
     const int me = world_->rank();
     const int n = layout.get_global_row_size();
-    const bool valid = nk > 0 && occupied > 0 && occupied <= bands && bands <= n
+    const bool valid = nk > 0 && offset >= 0 && offset <= storage_nk - nk && occupied > 0 && occupied <= bands && bands <= n
         && layout.desc_wfc[1] == layout.desc[1] && layout.desc_wfc[2] == n && layout.desc_wfc[3] == bands
         && layout.desc_wfc[4] == layout.desc[4] && layout.desc_wfc[5] == layout.desc[5]
         && layout.desc_wfc[6] == 0 && layout.desc_wfc[7] == 0 && layout.desc_wfc[8] == rows_
@@ -92,10 +97,11 @@ ZoneWave::ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occup
 
 ZoneScalar* ZoneWave::base(const Wave& wave) const
 {
-    const bool valid = wave.get_k_first() && wave.get_nk() == nk_ && wave.get_nbands() == cols_
+    const bool valid = wave.get_k_first() && wave.get_nk() == storage_nk_ && wave.get_nbands() == cols_
         && wave.get_nbasis() == rows_ && (!active_ || wave.get_pointer());
     all_valid(valid, "Zone k-first wavefunction storage", *world_);
-    return active_ ? wave.get_pointer() - wave.get_psi_bias() : nullptr;
+    const std::size_t skip = std::size_t(offset_) * rows_ * cols_;
+    return active_ ? wave.get_pointer() - wave.get_psi_bias() + skip : nullptr;
 }
 
 void ZoneWave::prepare(std::vector<ZoneScalar>& host, std::vector<ZoneScalar>& owner) const

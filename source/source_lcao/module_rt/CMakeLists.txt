@@ -14,6 +14,7 @@ if(ENABLE_LCAO)
         density_predictor.cpp
         zone_wave.cpp
         zone_step.cpp
+        zone_selection.cpp
         kspace_covariant_derivative.cpp
         imag_time_symmetry.cpp
         imag_time_lcao_symmetry.cpp

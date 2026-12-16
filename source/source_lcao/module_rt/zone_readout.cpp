@@ -18,10 +18,10 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace module_rt
 {
-std::vector<ZoneVector> dual_current(const CurrentFrame&, CurrentTimes&);
 int zone_occupied_count(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
 {
     int occupied = 0;
@@ -152,7 +152,7 @@ void save_frame(const CurrentFrame& frame, int first, const std::vector<ZoneVect
     file.close();
 }
 
-void publish(const ZoneReadout& endpoint, const ZoneWave& wave, const std::vector<ZoneVector>& mine,
+void publish(const Parallel_Orbitals& layout, const ZoneWave& wave, const std::vector<ZoneVector>& mine,
              std::vector<ZoneVector>& output)
 {
     std::vector<double> axes(3 * output.size(), 0.0);
@@ -163,13 +163,118 @@ void publish(const ZoneReadout& endpoint, const ZoneWave& wave, const std::vecto
             axes[3 * (wave.first() + i) + d] = mine[i][d];
         }
     }
-    Parallel_Reduce::reduce_comm_in_place(axes.data(), static_cast<int>(axes.size()), MPI_SUM, endpoint.layout.comm());
+    const int length = axes.size();
+    Parallel_Reduce::reduce_comm_in_place(axes.data(), length, MPI_SUM, layout.comm());
     for (std::size_t k = 0; k < output.size(); ++k)
     {
         output[k] = ZoneVector(axes[k * 3], axes[k * 3 + 1], axes[k * 3 + 2]);
     }
 }
+
+template<class T>
+void import_scalar(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout, CurrentBank& bank)
+{
+    ZoneLayout<T> mapping(local, layout, ZoneBasis::Scalar);
+    mapping.gather(local, bank.values);
+    bank.pairs = mapping.graph().pairs();
+}
 } // namespace
+
+template<class T>
+std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<ZoneVector>& result)
+{
+    const auto start = Clock::now();
+    const auto& layout = endpoint.layout;
+    const auto& weights = endpoint.weights;
+    result.assign(weights.nr, ZoneVector{});
+    CurrentFrame frame;
+    frame.n = layout.get_global_row_size();
+    frame.bands = zone_occupied_count(weights, layout);
+    if (!frame.bands) { return " bands=0"; }
+    frame.field = endpoint.field;
+    frame.lat0 = endpoint.cell.lat0;
+    frame.lattice = {{endpoint.cell.a1, endpoint.cell.a2, endpoint.cell.a3}};
+    const ZoneWave wave(layout, weights.nr, weights.nc, frame.bands);
+    auto columns = wave.gather(endpoint.wave);
+    import_scalar(endpoint.s, layout, frame.banks[1]);
+    for (int d = 0; d < 3; ++d)
+    {
+        import_scalar(*endpoint.axes[d], layout, frame.banks[2 + d]);
+    }
+    // Every rank imports both operators even when its k slice has only one spin.
+    std::vector<CurrentBank> h(endpoint.h.size());
+    for (std::size_t s = 0; s < h.size(); ++s)
+    {
+        import_scalar(*endpoint.h[s], layout, h[s]);
+    }
+    const auto assembled = Clock::now();
+    CurrentTimes timing;
+    std::vector<ZoneVector> mine(wave.count());
+    int failed = 0;
+    try
+    {
+        const std::size_t extent = std::size_t(frame.n) * frame.bands;
+        for (int s = 0; s < static_cast<int>(h.size()); ++s)
+        {
+            std::vector<int> rows;
+            frame.points.clear();
+            frame.weights.clear();
+            for (int i = 0; i < wave.count(); ++i)
+            {
+                const int k = wave.first() + i;
+                if (endpoint.spin[k] != s) { continue; }
+                rows.push_back(i);
+                frame.points.push_back(endpoint.points[k]);
+                for (int b = 0; b < frame.bands; ++b)
+                {
+                    frame.weights.push_back(weights(k, b));
+                }
+            }
+            if (rows.empty()) { continue; }
+            frame.banks[0] = std::move(h[s]);
+            if (static_cast<int>(rows.size()) == wave.count())
+            {
+                frame.coefficients = std::move(columns);
+            }
+            else
+            {
+                const std::size_t length = rows.size() * extent;
+                frame.coefficients.resize(length);
+                for (std::size_t i = 0; i < rows.size(); ++i)
+                {
+                    const auto* source = columns.data() + rows[i] * extent;
+                    auto* target = frame.coefficients.data() + i * extent;
+                    std::copy_n(source, extent, target);
+                }
+            }
+            const auto current = scalar_current(frame, timing);
+            for (std::size_t i = 0; i < rows.size(); ++i)
+            {
+                mine[rows[i]] = current[i];
+            }
+        }
+    }
+    catch (const std::exception& error)
+    {
+        failed = 1;
+        std::cerr << "Collinear current at k group " << wave.first() << ": " << error.what() << std::endl;
+    }
+    Parallel_Reduce::reduce_all(failed);
+    if (failed) { throw std::runtime_error("Collinear zone current calculation failed"); }
+    const auto ready = Clock::now();
+    publish(layout, wave, mine, result);
+    const auto end = Clock::now();
+    std::ostringstream log;
+    log << std::scientific << std::setprecision(8) << " bands=" << frame.bands
+        << " channels=" << h.size() << " import_s=" << std::chrono::duration<double>(assembled - start).count()
+        << " fold_s=" << timing.fold << " trace_s=" << timing.trace
+        << " publish_s=" << std::chrono::duration<double>(end - ready).count()
+        << " local_s=" << std::chrono::duration<double>(end - start).count();
+    return log.str();
+}
+
+template std::string collinear_readout(const CollinearReadout<double>&, std::vector<ZoneVector>&);
+template std::string collinear_readout(const CollinearReadout<ZoneScalar>&, std::vector<ZoneVector>&);
 
 std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& result,
                          const std::vector<ZoneVector>* snapshot_reference)
@@ -214,7 +319,7 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
         throw std::runtime_error("Zone current calculation failed");
     }
     const auto ready = Clock::now();
-    publish(endpoint, wave, mine, result);
+    publish(endpoint.layout, wave, mine, result);
     const auto end = Clock::now();
     // Sampling cannot make an otherwise valid current fail. The ordinary
     // readout has finished before any optional snapshot I/O.

@@ -1,4 +1,5 @@
 #include "source_io/module_current/td_current_io.h"
+#include "source_lcao/module_rt/zone_readout.h"
 #include "source_base/constants.h"
 #include <gtest/gtest.h>
 #include <cmath>
@@ -269,6 +270,34 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
         EXPECT_NEAR(current[k].x,expected[k],2e-13);
         EXPECT_NEAR(current[k].y,-0.5*expected[k],2e-13);
         EXPECT_NEAR(current[k].z,2.0*expected[k],2e-13);
+    }
+
+    // Scalar LCAO stores S(R) as real. The two equal k coordinates use
+    // different H, and a different number of nonzero weights per channel.
+    hamilt::HContainer<double> real_overlap(rx);
+    const auto* source = overlap.get_wrapper();
+    auto* target = real_overlap.get_wrapper();
+    for (std::size_t i = 0; i < real_overlap.get_nnr(); ++i)
+    {
+        target[i] = source[i].real();
+    }
+    cell.a1 = {1., 0., 0.};
+    cell.a2 = {0., 1., 0.};
+    cell.a3 = {0., 0., 1.};
+    weights(0, 1) = 0.;
+    const module_rt::CollinearReadout<double> endpoint{pv, states, kv.kvec_d, weights, kv.isk,
+                                                       spins, real_overlap, positions, cell, a};
+    std::vector<module_rt::ZoneVector> actual;
+    module_rt::collinear_readout(endpoint, actual);
+    std::vector<module_rt::ZoneVector> reference(2);
+    ModuleIO::contract_current_comm_weights(weights, band_velocity, reference);
+    ASSERT_EQ(reference.size(), actual.size());
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            EXPECT_NEAR(reference[k][d], actual[k][d], 2.e-13);
+        }
     }
 }
 

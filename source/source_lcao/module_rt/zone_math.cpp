@@ -390,7 +390,7 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
         throw std::invalid_argument("Invalid or repeated zone interval");
     }
     std::vector<DenseInterval> prepared(nk);
-    if(!fixed_right && startup::bind(shape_,graphs_,s,old_s,old_h,stage_s_.pairs,arrival_s_.pairs,left_s_.pairs,left_h_.pairs,plane_.get(),threads_,prepared)){
+    if (graphs_.s.kind() == ZoneBasis::Spinor && !fixed_right && startup::bind(shape_,graphs_,s,old_s,old_h,stage_s_.pairs,arrival_s_.pairs,left_s_.pairs,left_h_.pairs,plane_.get(),threads_,prepared)){
         interval_.swap(prepared);
         left_.swap(previous);
         return;
@@ -507,6 +507,17 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
         {
             add_density(total, nullptr);
         }
+    }
+    if (graphs_.density.kind() == ZoneBasis::Scalar)
+    {
+        // Each collinear spin has its own real D(R). Weights already include
+        // any scalar spin degeneracy. The occupied density is conjugated first.
+        out.pauli.resize(total.size());
+        for (std::size_t j = 0; j < total.size(); ++j)
+        {
+            out.pauli[j] = total[j].real();
+        }
+        return;
     }
     pauli(graphs_.density, total, out.pauli);
 

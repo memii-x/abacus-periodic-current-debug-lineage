@@ -44,6 +44,32 @@ TEST(ZoneMap, DuplicateSlotAndMissingImage)
 }
 
 #if 1 // Run the same oracle with both integer interfaces
+TEST(ZoneMath, ScalarOddBlockUsesTheSuppliedOccupationOnce)
+{
+    const std::vector<int> one{9,1, 0,0,3,3,1, 0,1,2,0,1,2, 0,0,0};
+    EXPECT_THROW(ZoneMap(3, one, 0), std::invalid_argument);
+    const ZoneMap map(3, one, 0, module_rt::ZoneBasis::Scalar);
+    const module_rt::ZoneGeometry graphs{map, map, map, map, map};
+    const module_rt::ZoneVector zero(0, 0, 0);
+    const module_rt::ZonePhases fields{{1,0,0}, {0,1,0}, {0,0,1}, 1, zero, zero};
+    const module_rt::ZoneDimensions shape{3, 1, 7, .2, {zero}, {1.5}};
+    const ZoneBlocks overlap{1,0,0, 0,1,0, 0,0,1};
+    const ZoneBlocks h(9);
+    const ZoneBlocks left{.6, 0, .8};
+    const module_rt::ZoneOperators op{h, overlap, h, overlap};
+    module_rt::ZoneMath math(shape, graphs, fields);
+    module_rt::ZoneTrial trial;
+    math.propose(op, left, trial);
+    ASSERT_EQ(trial.pauli.size(), 9u);
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+        {
+            EXPECT_NEAR(trial.pauli[3*i+j], 1.5 * std::real(std::conj(left[i]) * left[j]), 1.e-13);
+        }
+    }
+}
+
 TEST(ZoneMath, IntervalReusesLeftAndMetricsAcrossChangedTrials)
 {
     const std::vector<int> one = {4,1, 0,0,2,2,1, 0,1,0,1, 0,0,0};
@@ -267,6 +293,29 @@ TEST(ZoneWave, OccupiedOnlyReorderedBlacsAndEmptyKOwner)
                 {
                     const ZoneScalar ref(10*k+i+increment,band);
                     EXPECT_EQ(psi.get_pointer()[j*n+i], ref);
+                }
+            }
+        }
+        // Update just the last k in the combined list as a second channel.
+        // Ranks without a local k still join the column exchange.
+        module_rt::ZoneWave down(ao, 1, n, 1, nk - 1, nk);
+        ZoneBlocks tail = down.gather(psi);
+        for (auto& x : tail)
+        {
+            x += 0.25;
+        }
+        down.return_columns(tail, psi, false);
+        EXPECT_EQ(psi.get_psi_bias(), bias);
+        for (int k = 0; k < nk; ++k)
+        {
+            psi.fix_k(k);
+            for (int j = 0; j < ao.ncol; ++j)
+            {
+                const int band = ao.local2global_col(j);
+                const double extra = (band < 2 ? .125 : 0.) + (k == nk - 1 && band == 0 ? .25 : 0.);
+                for (int i = 0; i < n; ++i)
+                {
+                    EXPECT_EQ(psi.get_pointer()[j*n+i], ZoneScalar(10*k+i+extra, band));
                 }
             }
         }

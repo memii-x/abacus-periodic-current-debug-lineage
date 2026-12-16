@@ -12,11 +12,21 @@ namespace module_dm { template<class TK, class TR> class DensityMatrix; }
 
 namespace module_rt
 {
+template<typename TR> class RealSpaceHSHistory;
+
 struct ZoneBanks
 {
     const hamilt::HContainer<ZoneScalar>& h;
     const hamilt::HContainer<ZoneScalar>& s;
     const hamilt::HContainer<double>& density;
+};
+
+struct CollinearBanks
+{
+    const std::vector<hamilt::HContainer<double>*>& h;
+    const hamilt::HContainer<double>& s;
+    const RealSpaceHSHistory<double>& history;
+    unsigned long long source;
 };
 
 struct ZoneSetup
@@ -35,11 +45,15 @@ class ZoneStep
   public:
     using Density = module_dm::DensityMatrix<ZoneScalar, double>;
     using Wave = ZoneWave::Wave;
-    static std::unique_ptr<ZoneStep> request(int step, bool compatible);
+    static std::unique_ptr<ZoneStep> request(int step, bool compatible, bool allow_native);
     ~ZoneStep();
     bool feedback() const { return !check_; }
     void begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
                const hamilt::HContainer<ZoneScalar>& old_h, const hamilt::HContainer<ZoneScalar>& old_s);
+    static bool collinear_layout(int spins, const std::vector<int>& isk, const ModuleBase::matrix& weights);
+    void propose_collinear(const ZoneSetup& setup, int iteration,
+                           const CollinearBanks& banks, Density& target,
+                           const Wave& previous, Wave& wave, ModuleBase::matrix& energies);
     void propose(int iteration, const ZoneBanks& banks, Wave& wave, ModuleBase::matrix& energies);
     void probe(const hamilt::HContainer<ZoneScalar>& fresh,Density& target);
     void density(Density& target, int iteration, std::ostream& log);
@@ -49,7 +63,14 @@ class ZoneStep
     enum class Reuse { None, Fold, Right, Series, Plane, Both };
     ZoneStep(int step, bool check, Reuse reuse);
     struct State;
+    static int prefix(const ModuleBase::matrix& weights, int first, int nk);
+    static Reuse interval_mode();
+    void report(const State& channel, int iteration, double dd, std::ostream& log) const;
+    void finish_channel(State& channel, int iteration, bool accepted, Wave& wave, std::ostream& log);
+    void sweep(State& channel, Wave& wave, ModuleBase::matrix& energies);
+    void emit(State& channel, Density& target, int iteration, std::ostream& log);
     std::unique_ptr<State> state_;
+    std::vector<std::unique_ptr<State>> channels_;
     int step_;
     bool check_;
     const Reuse reuse_;

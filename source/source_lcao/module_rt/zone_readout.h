@@ -23,6 +23,25 @@ struct ZoneReadout
     ZoneVector field;
 };
 
+// Collinear spin is a channel on the k list, not an AO index. H is the
+// complete operator of each channel, with S and r shared by both channels.
+template<class T> struct CollinearReadout
+{
+    const Parallel_Orbitals& layout;
+    const ZoneWave::Wave& wave;
+    const std::vector<ZoneVector>& points;
+    const ModuleBase::matrix& weights;
+    const std::vector<int>& spin;
+    const std::vector<const hamilt::HContainer<ZoneScalar>*>& h;
+    const hamilt::HContainer<T>& s;
+    const ModuleBase::Vector3<hamilt::HContainer<double>*>& axes;
+    const UnitCell& cell;
+    ZoneVector field;
+};
+
+template<class T>
+std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<ZoneVector>& result);
+
 struct CurrentFrame;
 int zone_occupied_count(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
 void gather_zone_frame(const ZoneReadout& endpoint, const ZoneWave& wave, CurrentFrame& frame);

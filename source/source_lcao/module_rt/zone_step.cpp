@@ -5,7 +5,7 @@
 #include "zone_step.h"
 
 #ifdef __MPI
-#include "band_energy.h"
+#include "real_space_hs_history.h"
 #include "source_base/constants.h"
 #include "source_base/matrix.h"
 #include "source_base/parallel_reduce.h"
@@ -31,12 +31,6 @@ namespace
 {
 using Clock = std::chrono::steady_clock;
 
-bool inactive(const char* key)
-{
-    const char* value = std::getenv(key);
-    return !value || !value[0] || std::string(value) == "off";
-}
-
 void collective(bool ok, const char* reason)
 {
     int failed = !ok;
@@ -45,31 +39,6 @@ void collective(bool ok, const char* reason)
     {
         throw std::runtime_error(reason);
     }
-}
-
-int prefix(const ModuleBase::matrix& weights)
-{
-    if (weights.nr < 1 || weights.nc < 1)
-    {
-        return 0;
-    }
-    int b = 0;
-    while (b < weights.nc && weights(0, b) > 0)
-    {
-        ++b;
-    }
-    for (int k = 0; k < weights.nr; ++k)
-    {
-        for (int j = 0; j < weights.nc; ++j)
-        {
-            const double w = weights(k, j);
-            if (!std::isfinite(w) || (j < b ? w <= 0 || w != weights(k, 0) : w != 0))
-            {
-                return 0;
-            }
-        }
-    }
-    return b;
 }
 
 double error(double value, double reference)
@@ -82,6 +51,8 @@ double error(double value, double reference)
 struct ZoneStep::State
 {
     const Parallel_Orbitals& layout;
+    int spin = 0;
+    int offset = 0;
     int nk = 0;
     int bands = 0;
     int occupied = 0;
@@ -93,6 +64,10 @@ struct ZoneStep::State
     std::unique_ptr<ZoneLayout<ZoneScalar>> s;
     std::unique_ptr<ZoneLayout<ZoneScalar>> old_h;
     std::unique_ptr<ZoneLayout<ZoneScalar>> old_s;
+    std::unique_ptr<ZoneLayout<double>> real_h;
+    std::unique_ptr<ZoneLayout<double>> real_old_h;
+    std::shared_ptr<const ZoneLayout<double>> real_s;
+    std::shared_ptr<const ZoneLayout<double>> real_old_s;
     std::unique_ptr<ZoneLayout<double>> d;
     std::unique_ptr<ZoneMath> math;
     ZoneBlocks left;
@@ -113,7 +88,7 @@ struct ZoneStep::State
     {
         nk = static_cast<int>(setup.points.size());
         bands = setup.weights.nc;
-        occupied = prefix(setup.weights);
+        occupied = prefix(setup.weights, 0, nk);
         const bool valid = occupied > 0 && setup.weights.nr == nk && nk > 0;
         collective(valid, "Zone sweep requires frozen equal-weight occupied prefixes");
         int low = occupied;
@@ -151,17 +126,20 @@ struct ZoneStep::State
     void build_math(const ZoneSetup& setup, Reuse reuse)
     {
         ZoneDimensions shape;
-        shape.first_k = wave->first();
+        shape.first_k = offset + wave->first();
         shape.n = layout.get_global_row_size();
         shape.occupied = occupied;
         shape.dt_au = setup.dt_fs / ModuleBase::AU_to_FS;
         for (int i = 0; i < wave->count(); ++i)
         {
-            const int k = wave->first() + i;
+            const int k = shape.first_k + i;
             shape.points.push_back(setup.points.at(k));
             shape.weights.push_back(setup.weights(k, 0));
         }
-        const ZoneGeometry geometry{h->graph(), s->graph(), (old_h?old_h->graph():h->graph()), (old_s?old_s->graph():s->graph()), d->graph()};
+        const ZoneGeometry geometry = real_h
+            ? ZoneGeometry{real_h->graph(), real_s->graph(), real_old_h->graph(), real_old_s->graph(), d->graph()}
+            : ZoneGeometry{h->graph(), s->graph(), old_h ? old_h->graph() : h->graph(),
+                           old_s ? old_s->graph() : s->graph(), d->graph()};
         const bool series = reuse == Reuse::Series || reuse == Reuse::Both;
         const bool planes = reuse == Reuse::Plane || reuse == Reuse::Both;
         math.reset(new ZoneMath(shape, geometry, setup.fields, series, planes));
@@ -171,8 +149,8 @@ struct ZoneStep::State
     void bands_to_host(ModuleBase::matrix& output, bool check)
     {
         std::fill(energies.begin(), energies.end(), 0.0);
-        const int offset = wave->first() * occupied;
-        std::copy(trial.energies.begin(), trial.energies.end(), energies.begin() + offset);
+        const int local = wave->first() * occupied;
+        std::copy(trial.energies.begin(), trial.energies.end(), energies.begin() + local);
         const int count = nk * occupied;
         Parallel_Reduce::reduce_comm_in_place(energies.data(), count, MPI_SUM, layout.comm());
         de = 0;
@@ -183,11 +161,11 @@ struct ZoneStep::State
                 const double e = energies[k * occupied + j];
                 if (check)
                 {
-                    de = std::max(de, error(e, output(k, j)));
+                    de = std::max(de, error(e, output(offset + k, j)));
                 }
                 else
                 {
-                    output(k, j) = e;
+                    output(offset + k, j) = e;
                 }
             }
         }
@@ -251,54 +229,6 @@ ZoneStep::ZoneStep(int step, bool check, Reuse reuse)
     : step_(step), check_(check), reuse_(reuse) {}
 ZoneStep::~ZoneStep() = default;
 
-std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible)
-{
-    const char* option = std::getenv("ABACUS_RT_ZONE");
-    const std::string mode = option ? option : "off";
-    const bool off = mode.empty() || mode == "off";
-    const bool check = mode == "check";
-    const bool feedback = mode == "feedback";
-
-    const bool allowed = off || (compatible && !prints_band_energy_matrix()
-                                  && inactive("ABACUS_RT_K_OWNER") && inactive("ABACUS_RT_FOLD"));
-    int flags[] = {off, check, feedback, !allowed || !(off || check || feedback)};
-    Parallel_Reduce::reduce_all(flags, 4);
-    if (flags[3] || (flags[0] > 0) + (flags[1] > 0) + (flags[2] > 0) != 1)
-    {
-        throw std::invalid_argument("ABACUS_RT_ZONE requires one compatible full-zone CPU mode");
-    }
-    if (off)
-    {
-        return nullptr;
-    }
-    const char* setting = std::getenv("ABACUS_RT_INTERVAL");
-    const std::string interval = setting ? setting : "";
-    const bool fold = interval == "fold";
-    const bool right = interval == "rhs";
-    const bool full = interval.empty() || interval == "off";
-    const bool series = interval == "series";
-    const bool planes = interval == "planes";
-    const bool both = interval == "planes_series";
-    int choices[] = {full, fold, right, series, planes, both, !(full || fold || right || series || planes || both)};
-    Parallel_Reduce::reduce_all(choices, 7);
-    const Reuse modes[] = {Reuse::None, Reuse::Fold, Reuse::Right, Reuse::Series, Reuse::Plane, Reuse::Both};
-    Reuse reuse = Reuse::None;
-    int selected = 0;
-    for (int i = 0; i < 6; ++i)
-    {
-        if (choices[i])
-        {
-            ++selected;
-            reuse = modes[i];
-        }
-    }
-    if (choices[6] || selected != 1)
-    {
-        throw std::invalid_argument("Inconsistent or unknown zone interval rule");
-    }
-    return std::unique_ptr<ZoneStep>(new ZoneStep(step, check, reuse));
-}
-
 void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
                      const hamilt::HContainer<ZoneScalar>& old_h, const hamilt::HContainer<ZoneScalar>& old_s)
 {
@@ -354,6 +284,85 @@ void ZoneStep::propose(int iteration, const ZoneBanks& banks, Wave& wave, Module
         t.s->gather(banks.s, fresh);
         collective(fresh == t.sr, "Overlap changed within an electronic step");
     }
+    sweep(t, wave, energies);
+}
+
+void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
+                                 const CollinearBanks& banks, Density& target,
+                                 const Wave& previous, Wave& wave, ModuleBase::matrix& energies)
+{
+    const std::vector<hamilt::HContainer<double>*>& h = banks.h;
+    if (iteration == 1)
+    {
+        const hamilt::HContainer<double>& s = banks.s;
+        const int spins = static_cast<int>(h.size());
+        const int total = setup.weights.nr;
+        collective(spins > 0 && spins <= 2 && total % spins == 0
+                   && target.get_dmr_vec().size() == h.size() && total <= static_cast<int>(setup.points.size()),
+                   "Collinear H and DMR spin layout mismatch");
+        const auto old_s = banks.history.copy_overlap(step_ - 1, banks.source);
+        for (int spin = 0; spin < spins; ++spin)
+        {
+            const auto old_h = banks.history.copy_hamiltonian(spin, step_ - 1, banks.source);
+            channels_.emplace_back(new State(setup.layout));
+            State& t = *channels_.back();
+            t.spin = spin;
+            t.nk = total / spins;
+            t.offset = spin * t.nk;
+            t.bands = setup.weights.nc;
+            t.occupied = prefix(setup.weights, t.offset, t.nk);
+            t.wave.reset(new ZoneWave(t.layout, t.nk, t.bands, t.occupied, t.offset, total));
+            t.left = t.wave->gather(previous);
+            using Map = ZoneLayout<double>;
+            t.real_h.reset(new Map(*h[spin], t.layout, ZoneBasis::Scalar));
+            t.real_old_h.reset(new Map(*old_h, t.layout, ZoneBasis::Scalar));
+            t.d.reset(new Map(*target.get_dmr_ptr(spin + 1), t.layout, ZoneBasis::Scalar));
+            t.real_old_h->gather(*old_h, t.history_h);
+            // The two spins see the same overlap at a given endpoint. The
+            // previous endpoint can have a different geometry and graph.
+            if (spin == 0)
+            {
+                t.real_s = std::make_shared<Map>(s, t.layout, ZoneBasis::Scalar);
+                t.real_old_s = std::make_shared<Map>(*old_s, t.layout, ZoneBasis::Scalar);
+                t.real_s->gather(s, t.sr);
+                t.real_old_s->gather(*old_s, t.history_s);
+            }
+            else
+            {
+                const State& first = *channels_.front();
+                t.real_s = first.real_s;
+                t.real_old_s = first.real_old_s;
+                t.sr = first.sr;
+                t.history_s = first.history_s;
+            }
+            bool ready = true;
+            try
+            {
+                t.build_math(setup, reuse_);
+            }
+            catch (const std::exception&)
+            {
+                ready = false;
+            }
+            collective(ready, "Failed to prepare a collinear owner");
+        }
+    }
+    for (auto& channel : channels_)
+    {
+        State& t = *channel;
+        if (t.pending || iteration != t.iteration + 1)
+        {
+            throw std::logic_error("Previous spin trial still pending");
+        }
+        t.start = Clock::now();
+        t.iteration = iteration;
+        t.real_h->gather(*h.at(t.spin), t.hr);
+        sweep(t, wave, energies);
+    }
+}
+
+void ZoneStep::sweep(State& t, Wave& wave, ModuleBase::matrix& energies)
+{
     t.solve(reuse_);
     t.dc = check_ ? t.wave->return_columns(t.trial.coefficients, wave, true) : 0.0;
     t.bands_to_host(energies, check_);
@@ -362,7 +371,25 @@ void ZoneStep::propose(int iteration, const ZoneBanks& banks, Wave& wave, Module
 
 void ZoneStep::density(Density& target, int iteration, std::ostream& log)
 {
-    State& t = *state_;
+    if (channels_.empty())
+    {
+        emit(*state_, target, iteration, log);
+        return;
+    }
+    std::vector<const std::vector<double>*> local;
+    for (auto& channel : channels_)
+    {
+        emit(*channel, target, iteration, log);
+        local.push_back(&channel->local_density);
+    }
+    if (feedback())
+    {
+        target.import_zone_channels(local, channels_.front()->layout);
+    }
+}
+
+void ZoneStep::emit(State& t, Density& target, int iteration, std::ostream& log)
+{
     if (!t.pending || t.delivered || t.iteration != iteration)
     {
         throw std::logic_error("Mismatched zone trial density");
@@ -373,7 +400,7 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
         // its density. Retain the same per-k diagnostics as the host solver.
         for (int k = 0; k < t.nk; ++k)
         {
-            log << "RT_OCCUPIED_LOWDIN step=" << step_ << " k=" << k << " selected=" << t.occupied
+            log << "RT_OCCUPIED_LOWDIN step=" << step_ << " k=" << t.offset + k << " selected=" << t.occupied
                 << " bands=" << t.bands << " apply=1 metric=endpoint" << std::endl;
             if (t.occupied != t.bands)
             {
@@ -383,7 +410,7 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
         }
     }
     double dd = 0;
-    auto& local = *target.get_dmr_ptr(1);
+    auto& local = *target.get_dmr_ptr(t.spin + 1);
     if (check_)
     {
         const std::vector<double> ref = t.d->values(local);
@@ -397,14 +424,27 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
     else
     {
         t.d->validate(local);
-        target.import_zone_dmr(t.local_density, local, t.layout);
+        if (!t.real_h)
+        {
+            target.import_zone_dmr(t.local_density, local, t.layout);
+        }
     }
+    report(t, iteration, dd, log);
+    t.delivered = true;
+}
+
+void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& log) const
+{
     const double elapsed = std::chrono::duration<double>(Clock::now() - t.start).count();
     std::ostringstream row;
     row << std::scientific << std::setprecision(16)
         << "RT_ZONE step=" << step_ << " iter=" << iteration << " mode=" << (check_ ? "check" : "feedback")
         << " nk=" << t.nk << " occupied=" << t.occupied << " DMR=" << t.d->graph().size()
         << " seconds_local=" << elapsed;
+    if (t.real_h)
+    {
+        row << " spin=" << t.spin << " offset=" << t.offset;
+    }
     if (reuse_ != Reuse::None)
     {
         const char* rules[] = {"off", "fold", "rhs", "series", "planes", "planes_series"};
@@ -433,7 +473,6 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
     {
         throw std::runtime_error("Zone feedback disagrees with reference");
     }
-    t.delivered = true;
 }
 
 void ZoneStep::probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& target)
@@ -466,7 +505,23 @@ void ZoneStep::probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& targe
 
 void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& log)
 {
-    State& t = *state_;
+    if (state_)
+    {
+        finish_channel(*state_, iteration, accepted, wave, log);
+    }
+    for (const auto& channel : channels_)
+    {
+        finish_channel(*channel, iteration, accepted, wave, log);
+    }
+    if (accepted)
+    {
+        state_.reset();
+        channels_.clear();
+    }
+}
+
+void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave, std::ostream& log)
+{
     if (!t.pending || !t.delivered || t.iteration != iteration)
     {
         throw std::logic_error("Zone acceptance out of sequence");
@@ -476,7 +531,8 @@ void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& lo
         t.wave->return_columns(t.trial.coefficients, wave, false);
 
         auto& a=ac::shared();
-        if(a.active){
+        if (!t.real_h && a.active)
+        {
             a.accepted=true;
             a.first=t.wave->first();a.count=t.wave->count();a.bands=t.occupied;
             a.dmap=t.d->graph().pairs();
@@ -490,14 +546,15 @@ void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& lo
                 a.dm=std::move(t.d);
             }
         }
-        log << "RT_ZONE_EXPORT step=" << step_ << " iter=" << iteration << " nk=" << t.nk << std::endl;
+        log << "RT_ZONE_EXPORT step=" << step_ << " iter=" << iteration << " nk=" << t.nk;
+        if (t.real_h)
+        {
+            log << " spin=" << t.spin;
+        }
+        log << std::endl;
     }
     t.pending = false;
     t.delivered = false;
-    if (accepted)
-    {
-        state_.reset();
-    }
 }
 } // namespace module_rt
 #endif

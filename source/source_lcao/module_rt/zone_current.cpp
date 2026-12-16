@@ -431,20 +431,29 @@ void tile_pair(const CurrentFrame& frame,int t,const ZonePair& p,int start,int n
 }
 } // namespace zone_columns
 
-std::vector<ZoneVector> dual_current(const CurrentFrame& frame, CurrentTimes& elapsed)
+namespace
+{
+std::vector<ZoneVector> contract_columns(const CurrentFrame& frame, CurrentTimes& elapsed, int spin)
 {
     using namespace zone_columns;
     constexpr int tile=32;
-    const int nk=frame.points.size(),n=frame.n,b=frame.bands;
-    if(n<1||n%2||b<1||b>n||frame.weights.size()!=std::size_t(nk)*b||
+    const int nk = frame.points.size();
+    const int n = frame.n;
+    const int b = frame.bands;
+    if(n<1||n%spin||b<1||b>n||frame.weights.size()!=std::size_t(nk)*b||
        frame.coefficients.size()!=std::size_t(nk)*n*b)throw std::invalid_argument("Current dimensions");
     std::array<Values,5> small;
-    for(int t=1;t<5;++t){
-        small[t]=scalar_part(frame.banks[t]);
-        if(small[t].empty())return local_current(frame,elapsed);
+    if (spin == 2)
+    {
+        for (int t = 1; t < 5; ++t)
+        {
+            small[t] = scalar_part(frame.banks[t]);
+            if (small[t].empty()) { return local_current(frame, elapsed); }
+        }
     }
-    elapsed.spin=2;
-    const int m=n/2,stride=n*n+2*m*m;
+    elapsed.spin = spin;
+    const int m = n / spin;
+    const int stride = n * n + 2 * m * m;
     int workers = 1;
 #ifdef _OPENMP
     workers = omp_get_max_threads();
@@ -484,7 +493,9 @@ std::vector<ZoneVector> dual_current(const CurrentFrame& frame, CurrentTimes& el
 #pragma omp parallel for schedule(static)
                 for(int k=0;k<count;k++){
                     try{
-                        moments(frame,start+k,dense.data()+k*stride,pool[worker()],2);
+                        const int point = start + k;
+                        auto* matrices = dense.data() + k * stride;
+                        moments(frame, point, matrices, pool[worker()], spin);
                     }catch(...){errors[k]=std::current_exception();}
                 }
                 for(auto& err:errors)if(err)std::rethrow_exception(err);
@@ -500,5 +511,16 @@ std::vector<ZoneVector> dual_current(const CurrentFrame& frame, CurrentTimes& el
         elapsed.fold+=std::chrono::duration<double>(Clock::now()-begin).count();
     }
     return answer;
+}
+} // namespace
+
+std::vector<ZoneVector> dual_current(const CurrentFrame& frame, CurrentTimes& elapsed)
+{
+    return contract_columns(frame, elapsed, 2);
+}
+
+std::vector<ZoneVector> scalar_current(const CurrentFrame& frame, CurrentTimes& elapsed)
+{
+    return contract_columns(frame, elapsed, 1);
 }
 } // namespace module_rt

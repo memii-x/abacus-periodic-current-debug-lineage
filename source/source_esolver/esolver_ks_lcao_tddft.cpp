@@ -1681,6 +1681,33 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::print_step()
     std::cout << " -------------------------------------------" << std::endl;
 }
 
+#ifdef __MPI
+template <>
+void ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>::propose_zone(
+    const UnitCell& cell, int step, int iteration)
+{
+    const int nk = this->kv.get_nks();
+    if (this->zone_->feedback())
+    {
+        // Trigger each spin's real-space assembly before taking the two wrappers.
+        this->p_hamilt->updateHk(0);
+        if (nk > 1)
+        {
+            this->p_hamilt->updateHk(nk - 1);
+        }
+    }
+    auto* ham = static_cast<hamilt::HamiltLCAO<std::complex<double>, double>*>(this->p_hamilt);
+    const auto h = ham->getHR_vector();
+    const module_rt::ZonePhases fields{cell.a1, cell.a2, cell.a3, cell.lat0,
+                                        td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha()};
+    const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt};
+    const module_rt::CollinearBanks banks{h, *ham->getSR(), this->real_space_hs_history_,
+                                           this->accepted_source_version_};
+    this->zone_->propose_collinear(setup, iteration, banks, *this->dmat.dm, *this->psi_laststep,
+                                   this->psi[0], this->pelec->ekb);
+}
+#endif
+
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr)
 {
@@ -1732,14 +1759,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         ModuleRT::SewingTiming::PropagationScope history_scope(&timing, phase);
         this->resident_k_.reset();
 #ifdef __MPI
-        const bool compatible = ModuleRT::mobile_imaginary_rt(*this->inp_)
-            && ModuleRT::imaginary_rt_layout(*this->inp_) && !this->exx_info_.info_global.cal_exx
+        const bool spinor = std::is_same<TR, std::complex<double>>::value
+            && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_);
+        const bool scalar = std::is_same<TR, double>::value && std::is_same<Device, base_device::DEVICE_CPU>::value
+            && this->inp_->propagator == 3 && apply_orthonormalization
+            && !this->inp_->td_fixed_sewing_frame && !this->inp_->td_kpoint_symmetry
+            && this->kv.get_nks() == this->pelec->wg.nr
+            && module_rt::ZoneStep::collinear_layout(this->inp_->nspin, this->kv.isk, this->pelec->wg);
+        const bool compatible = (spinor || scalar) && !this->exx_info_.info_global.cal_exx
             && !use_tensor && !use_lapack && !use_td_moving_gauge && !this->inp_->td_orthonormalize_diagnostics
             && !this->inp_->deepks_out_labels && this->kv.get_nks() == this->kv.get_nkstot()
             && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver)
-            && this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep
-            && std::is_same<TR, std::complex<double>>::value;
-        this->zone_ = module_rt::ZoneStep::request(istep, compatible);
+            && this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep;
+        this->zone_ = module_rt::ZoneStep::request(istep, compatible, std::is_same<TR, double>::value);
         if (!this->zone_ || !this->zone_->feedback())
 #endif
         {
@@ -1821,9 +1853,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         }
     }
 
-    if (this->inp_->init_wfc == "file")
+    if (use_rt_weights)
     {
-        if (istep >= TD_info::estep_shift + 1)
+        if (propagate)
         {
             timing.phase("propagate_psi");
 #ifdef __MPI
@@ -1869,43 +1901,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             }
 #endif
         }
-        timing.phase("density_pipeline");
-        this->weight_dm_rho(ucell, istep, iter);
-    }
-    else if (istep >= 1)
-    {
-        timing.phase("propagate_psi");
-        module_rt::Evolve_elec<Device>::solve_psi(istep,
-                                                  this->inp_->td_dt,
-                                                  this->inp_->nbands,
-                                                  PARAM.globalv.nlocal,
-                                                  this->kv.get_nks(),
-                                                  static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt),
-                                                  this->pv,
-                                                  this->psi,
-                                                  this->psi_laststep,
-                                                  previous_h,
-                                                  previous_s,
-                                                  this->pelec->ekb,
-                                                  GlobalV::ofs_running,
-                                                  this->inp_->propagator,
-                                                  use_tensor,
-                                                  use_lapack,
-                                                  this->td_mg_,
-                                                  &ucell,
-                                                  this->kv.kvec_d,
-                                                  td_field_manager_->A_prop_ha(),
-                                                  use_td_moving_gauge,
-                                                  this->inp_->td_orthonormalize,
-                                                  this->fixed_occupied_set_.bands(),
-                                                  this->fixed_occupied_set_.positive_weights(),
-                                                  apply_orthonormalization,
-                                                  this->inp_->td_orthonormalize_diagnostics,
-                                                  iter,
-                                                  diagnostics_output,
-                                                  endpoint_provider.get(),
-                                                  fixed_frame,
-                                                  &timing);
         timing.phase("density_pipeline");
         this->weight_dm_rho(ucell, istep, iter);
     }
@@ -2651,7 +2646,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             audit.mode = ModuleIO::CurrentDmkProbe::Mode::Unsupported;
             const std::string mode(request);
             const bool eligible = conv_esolver && this->inp_->td_stype == 2
-                && this->inp_->nspin == 4 && this->inp_->device == "cpu"
+                && this->inp_->device == "cpu"
                 && !use_tensor && !use_td_moving_gauge && !this->exx_info_.info_global.cal_exx
                 && this->psi && this->dmat.dm && this->td_p && this->td_p->get_istep() == istep
                 && this->kv.get_nks() == this->kv.get_nkstot()
@@ -2663,8 +2658,22 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             zone = (mode == "zone" || mode == "zone_check") && std::is_same<TR, std::complex<double>>::value
                 && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_)
                 && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
+            if (eligible && (mode == "zone" || mode == "zone_check")
+                && std::is_same<TR, double>::value && (this->inp_->nspin == 1 || this->inp_->nspin == 2)
+                && !this->inp_->td_fixed_sewing_frame && !this->inp_->td_kpoint_symmetry
+                && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver))
+            {
+                const auto& arriving = td_field_manager_->A_state_ha();
+                const auto& active = TD_info::A_prop_ha;
+                if (active.x == arriving.x && active.y == arriving.y && active.z == arriving.z)
+                {
+                    audit.mode = mode == "zone" ? ModuleIO::CurrentDmkProbe::Mode::Zone
+                                                : ModuleIO::CurrentDmkProbe::Mode::ZoneCheck;
+                    audit.source = this->accepted_source_version_;
+                }
+            }
 #endif
-            if (eligible && (mode == "check" || mode == "dmk" || zone))
+            if (eligible && this->inp_->nspin == 4 && (mode == "check" || mode == "dmk" || zone))
             {
                 const auto& arriving = td_field_manager_->A_state_ha();
                 const auto& active = TD_info::A_prop_ha;
