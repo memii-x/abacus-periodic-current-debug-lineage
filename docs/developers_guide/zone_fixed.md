@@ -771,3 +771,21 @@ least 4096 lines are present and 64 otherwise. For z, the sticks
 are contiguous and the batch size is 64. Both start offsets preserve
 base alignment. Plan nonempty tails separately. Use one MKL thread
 per transform team member and no nested OpenMP.
+
+### Share the z-stick workspace on a single host
+
+ABACUS_RT_FFT_EXCHANGE=shared is an opt-in for scalar CPU TD MD
+with a single k pool and band group. On Linux, create a private
+temporary file in /dev/shm and unlink after every participant has
+mapped it. If reservation or mapping fails, keep the regular MPI
+transpose. Every FFT reconstructs the rank offsets and preserves the
+original z buffer alignment. Each rank writes disjoint z sections of
+the distributed sticks. After a barrier each owner applies the z FFT
+in place and extracts its own coefficients. In reverse, complete
+all z transforms before reading the sections. The next collective
+precedes any reuse of this scratch buffer. No contents are cached.
+
+On the first use in each direction compare every transferred value
+with the regular exchange. Revert to reference data and disable the
+path if they disagree. The scope ends with the MD loop. No changes
+to floating-point precision, frequency support or MPI ownership.

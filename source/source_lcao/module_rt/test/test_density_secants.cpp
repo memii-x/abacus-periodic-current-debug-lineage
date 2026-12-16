@@ -1,3 +1,4 @@
+#include "source_basis/module_pw/stick_scope.h"
 #include "source_base/module_fft/fft_cpu.h"
 #include "source_estate/module_charge/charge_write_scope.h"
 #include "source_pw/module_pwdft/force_phases.h"
@@ -952,3 +953,28 @@ TEST(ScalarFFTTest, InPlaceLineBatchesAndTails)
     }
 }
 #endif
+
+TEST(StickScopeTest, RankAlignmentAndLifetime)
+{
+    using ModulePW::StickScope;
+    EXPECT_EQ(nullptr, StickScope::current());
+    StickScope parent(true);
+    EXPECT_EQ(&parent, StickScope::current());
+    for (const int nz : {1, 50, 480})
+    {
+        std::size_t offset = 0;
+        for (const int count : {0, 17, 854, 855, 1809, 1810})
+        {
+            const auto pitch = StickScope::pitch(count,nz);
+            EXPECT_EQ(0u, (offset*16)%64);
+            EXPECT_GE(pitch, std::size_t(count*nz));
+            EXPECT_LT(pitch, std::size_t(count*nz+4));
+            offset += pitch+4;
+        }
+    }
+    {
+        StickScope disabled(false);
+        EXPECT_EQ(nullptr, StickScope::current());
+    }
+    EXPECT_EQ(&parent, StickScope::current());
+}

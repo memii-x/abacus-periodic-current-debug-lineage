@@ -1,4 +1,8 @@
 #include "run_md.h"
+#include "source_basis/module_pw/stick_scope.h"
+#include <cstdlib>
+#include <cstdio>
+#include <cstring>
 #include "source_io/module_current/current_streams.h"
 
 #include "source_base/constants.h"
@@ -125,6 +129,11 @@ void md_line(MDCell& mdcell,
     const bool scalar_td = mdcell.has_backing_unitcell() && input.esolver_type == "tddft"
         && input.basis_type == "lcao" && input.td_stype == 2 && input.nspin == 1
         && (input.out_wfc_lcao == 2 || mdp.md_restart);
+    const char* exchange = std::getenv("ABACUS_RT_FFT_EXCHANGE");
+    int shared = exchange && !std::strcmp(exchange,"shared") && scalar_td
+        && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1;
+    if (scalar_td) { Parallel_Reduce::reduce_min(shared); }
+    ModulePW::StickScope sticks(shared != 0);
     const bool direct_replay = scalar_td && mdp.md_restart && mdcell.backing_unitcell().Coordinate == "Direct";
     if (ModuleRT::mobile_imaginary_rt(input) || direct_replay)
     {
@@ -245,6 +254,12 @@ void md_line(MDCell& mdcell,
         mdrun->step_++;
     }
 
+    if (shared)
+    {
+        std::fprintf(stderr, "RT_STICK_EXCHANGE rank=%d bytes=%zu forward=%d backward=%d checks=%d mismatch=%d unavailable=%d\n",
+                     my_rank, sticks.bytes, sticks.forward, sticks.backward, sticks.checks,
+                     sticks.mismatch, int(sticks.unavailable));
+    }
     delete mdrun;
     current_streams.close();
     ModuleBase::timer::end("Run_MD", "md_line");

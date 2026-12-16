@@ -1,6 +1,7 @@
 #include "fft_cpu.h"
 #include "fftw3.h"
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #if defined(_OPENMP) && !defined(__KML)
@@ -504,7 +505,8 @@ void FFT_CPU<double>::fftxybac(std::complex<double>* in,std::complex<double>* ou
 template <>
 void FFT_CPU<double>::fftzfor(std::complex<double>* in, std::complex<double>* out) const
 {
-    if (z_lines_.width && in == z_auxg && out == in)
+    if (z_lines_.width && out == in
+        && reinterpret_cast<std::uintptr_t>(in)%64 == reinterpret_cast<std::uintptr_t>(z_auxg)%64)
     {
         execute_lines(z_lines_.forward, z_lines_.width, ns, nz, in);
     }
@@ -514,7 +516,8 @@ void FFT_CPU<double>::fftzfor(std::complex<double>* in, std::complex<double>* ou
 template <>
 void FFT_CPU<double>::fftzbac(std::complex<double>* in, std::complex<double>* out) const
 {
-    if (z_lines_.width && in == z_auxg && out == in)
+    if (z_lines_.width && out == in
+        && reinterpret_cast<std::uintptr_t>(in)%64 == reinterpret_cast<std::uintptr_t>(z_auxg)%64)
     {
         execute_lines(z_lines_.backward, z_lines_.width, ns, nz, in);
     }
