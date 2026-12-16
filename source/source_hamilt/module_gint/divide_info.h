@@ -25,6 +25,7 @@ class DivideInfo
     
 #ifdef __MPI
     bool pair_slabs(const Parallel::ParaWorld& pool, const std::vector<int>& widths, int step);
+    bool balance_boxes(const Parallel::ParaWorld& pool, const std::vector<int>& widths, int step);
     const double* import_field(const double* fft) const;
     double* begin_density() const;
     void export_density(double* fft) const;

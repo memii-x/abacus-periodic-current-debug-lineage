@@ -1,3 +1,4 @@
+#include "source_hamilt/module_gint/grid_boxes.h"
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_lcao/module_rt/density_secants.h"
@@ -385,4 +386,61 @@ TEST(ResponseStencilTest, PeriodicWrapAndRankDeficiency)
     const double singular[] = {1., 1., 1., 1., 1., 1., 1., 1., 1.};
     module_rt::ResponseStencil::solve(singular, coeff);
     EXPECT_DOUBLE_EQ(coeff[0], 0.5);
+}
+
+TEST(GridCutsTest, DenseAndVacuum)
+{
+    for (int vacuum : {0, 3})
+    {
+        const int nz = 10 + 2 * vacuum;
+        std::vector<int> widths(400 * nz, 0);
+        for (int i = 0; i < 400 * nz; ++i)
+        {
+            if (i % nz >= vacuum && i % nz < nz - vacuum) { widths[i] = 7; }
+        }
+        ModuleGint::FourBoxes fft, grid;
+        ASSERT_TRUE(ModuleGint::GridCuts(20, 20, nz, widths).plan(fft, grid));
+        std::vector<int> hits(widths.size(), 0);
+        for (const auto& box : grid)
+        {
+            ASSERT_EQ(1000, box.volume());
+            std::vector<int> local(1000, 0);
+            for (const auto& slab : fft)
+            {
+                std::vector<int> wire(slab.overlap(box).volume());
+                slab.rows(box, [&](int off, int pos, int n) {
+                    for (int j = 0; j < n; ++j)
+                    {
+                        const int i = (off + j) / slab.length(2) * nz + slab.lo[2] + (off + j) % slab.length(2);
+                        wire.at(pos + j) = i;
+                        ++hits.at(i);
+                    }
+                });
+                box.rows(slab, [&](int off, int pos, int n) {
+                    for (int j = 0; j < n; ++j) { local.at(off + j) = wire.at(pos + j); }
+                });
+            }
+            int pos = 0;
+            for (int x = box.lo[0]; x < box.hi[0]; ++x)
+            {
+                for (int y = box.lo[1]; y < box.hi[1]; ++y)
+                {
+                    for (int z = box.lo[2]; z < box.hi[2]; ++z)
+                    {
+                        ASSERT_EQ((x * 20 + y) * nz + z, local.at(pos++));
+                    }
+                }
+            }
+        }
+        for (std::size_t i = 0; i < hits.size(); ++i) { ASSERT_EQ(widths[i] ? 1 : 0, hits[i]); }
+    }
+}
+
+TEST(GridCutsTest, UnchangedWhenEmptyOrBalanced)
+{
+    ModuleGint::FourBoxes fft, grid;
+    for (int w : {0, 2})
+    {
+        EXPECT_FALSE(ModuleGint::GridCuts(3, 4, 8, std::vector<int>(96, w)).plan(fft, grid));
+    }
 }

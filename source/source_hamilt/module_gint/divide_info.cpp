@@ -1,6 +1,7 @@
 #include "divide_info.h"
 
 #ifdef __MPI
+#include "grid_boxes.h"
 #include "source_base/module_parallel/para_world.h"
 #include "source_base/parallel_device.h"
 #include <algorithm>
@@ -68,6 +69,53 @@ struct DivideInfo::Exchange
     int densities = 0;
     double copy_time = 0.0;
     double message_time = 0.0;
+
+    bool boxes = false;
+    FourBoxes fft_boxes{};
+    FourBoxes grid_boxes{};
+    std::vector<double> receive;
+
+    void redistribute(const double* from, double* to, bool reverse)
+    {
+        const auto& src = reverse ? grid_boxes : fft_boxes;
+        const auto& dst = reverse ? fft_boxes : grid_boxes;
+        const int tag = reverse ? density_tag : potential_tag;
+        // At each round the same XOR mask pairs all four ranks. Each
+        // direction can have a different volume, including zero.
+        for (int mask = 0; mask < 4; ++mask)
+        {
+            const int other = rank ^ mask;
+            const int out = src[rank].overlap(dst[other]).volume();
+            const int in = dst[rank].overlap(src[other]).volume();
+            if (!out && !in) { continue; }
+            const auto pack = SlabClock::now();
+            src[rank].rows(dst[other], [&](int offset, int pos, int n) {
+                std::copy_n(from + offset, n, wire.data() + pos);
+            });
+            copy_time += elapsed_since(pack);
+            if (mask)
+            {
+                const auto message = SlabClock::now();
+                const auto send = [&]() {
+                    if (out) { Parallel_Common::send_data(wire.data(), out, other, tag, comm); }
+                };
+                if (rank < other) { send(); }
+                if (in) { Parallel_Common::recv_data(receive.data(), in, other, tag, comm, MPI_STATUS_IGNORE); }
+                if (rank > other) { send(); }
+                message_time += elapsed_since(message);
+            }
+            const auto unpack = SlabClock::now();
+            const double* buffer = mask ? receive.data() : wire.data();
+            dst[rank].rows(src[other], [&](int offset, int pos, int n) {
+                if (reverse)
+                {
+                    for (int i = 0; i < n; ++i) { to[offset + i] += buffer[pos + i]; }
+                }
+                else { std::copy_n(buffer + pos, n, to + offset); }
+            });
+            copy_time += elapsed_since(unpack);
+        }
+    }
 
     ~Exchange()
     {
@@ -153,6 +201,59 @@ bool DivideInfo::pair_slabs(const Parallel::ParaWorld& pool, const std::vector<i
     return true;
 }
 
+bool DivideInfo::balance_boxes(const Parallel::ParaWorld& pool, const std::vector<int>& widths, int step)
+{
+    const auto& uc = *unitcell_info_;
+    auto ex = std::make_shared<Exchange>();
+    if (!GridCuts(uc.get_nbx(), uc.get_nby(), uc.get_nbz(), widths).plan(ex->fft_boxes, ex->grid_boxes))
+    {
+        return false;
+    }
+    const int rank = pool.rank();
+    const GridBox mine = ex->grid_boxes[rank];
+    const auto& bg = *uc.get_bgrid_info();
+    const int scale[] = {bg.get_nmx(), bg.get_nmy(), bg.get_nmz()};
+    for (auto* layout : {&ex->fft_boxes, &ex->grid_boxes})
+    {
+        for (auto& box : *layout)
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                box.lo[d] *= scale[d];
+                box.hi[d] *= scale[d];
+            }
+            if (box.volume() > std::numeric_limits<int>::max()) { return false; }
+        }
+    }
+    ex->rank = rank;
+    ex->peer = -1;
+    ex->step = step;
+    ex->boxes = true;
+    ex->comm = pool.comm();
+    long long capacity = 0;
+    for (int r = 0; r < 4; ++r)
+    {
+        const auto send = ex->fft_boxes[rank].overlap(ex->grid_boxes[r]).volume();
+        const auto recv = ex->grid_boxes[rank].overlap(ex->fft_boxes[r]).volume();
+        capacity = std::max(capacity, std::max(send, recv));
+        if (r != rank) { ex->count += static_cast<int>(send); }
+    }
+    ex->wire.resize(capacity);
+    ex->receive.resize(capacity);
+    startidx_bx_new_ = mine.lo[0];
+    startidx_by_new_ = mine.lo[1];
+    startidx_bz_new_ = mine.lo[2];
+    nbx_new_ = mine.length(0);
+    nby_new_ = mine.length(1);
+    nbz_new_ = mine.length(2);
+    localcell_info_ = std::make_shared<LocalCellInfo>(startidx_bx_new_, startidx_by_new_, startidx_bz_new_,
+                                                      nbx_new_, nby_new_, nbz_new_, unitcell_info_);
+    ex->local.resize(localcell_info_->get_mgrids_num());
+    exchange_ = std::move(ex);
+    is_redivided_ = true;
+    return true;
+}
+
 int DivideInfo::transfer_planes() const
 {
     return exchange_ ? exchange_->moved : 0;
@@ -162,6 +263,12 @@ const double* DivideInfo::import_field(const double* fft) const
 {
     if (!exchange_) { return fft; }
     auto& e = *exchange_;
+    if (e.boxes)
+    {
+        e.redistribute(fft, e.local.data(), false);
+        ++e.fields;
+        return e.local.data();
+    }
     if (e.donor)
     {
         // z runs fastest. The borrowed planes are not one contiguous
@@ -195,6 +302,12 @@ double* DivideInfo::begin_density() const
 void DivideInfo::export_density(double* fft) const
 {
     auto& e = *exchange_;
+    if (e.boxes)
+    {
+        e.redistribute(e.local.data(), fft, true);
+        ++e.densities;
+        return;
+    }
     const auto message = SlabClock::now();
     if (e.donor) { Parallel_Common::recv_data(e.wire.data(), e.count, e.peer, density_tag, e.comm, MPI_STATUS_IGNORE); }
     else { Parallel_Common::send_data(e.local.data(), e.count, e.peer, density_tag, e.comm); }

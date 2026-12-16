@@ -610,3 +610,11 @@ communicator. ResponseStencilTest covers wraparound, inconsistent extent
 and singular normal equations. The option changes the SCF path and
 is off by default. A smaller offline error for an individual proposal
 does not guarantee fewer complete electronic iterations.
+
+### Scalar quadrature boxes on four ranks
+
+The optional `ABACUS_RT_SLAB=boxes` shares the eligibility of the paired scalar CPU layout. All ranks agree on one mode before planning. The Fourier layout stays unchanged. Each geometry first measures orbital width on the original big grids, including periodic images. A summed volume table of squared widths scores axis-aligned cuts. For each first cut, bisect both children to minimize the larger load, then choose a permutation maximizing retained FFT volume among equally good candidates. Drop only empty exterior z layers. Keep the original layout without an improvement. This is a work estimate, with no guarantee for elapsed time or matrix locality.
+
+Rebuild the existing local geometry and matrix ownership using the accepted boxes. Check support against the original width map before publishing. Every intersection is packed in global xyz order with z fastest. Three matching rounds pair ranks by XOR mask, with independent counts in each direction. Potential imports overwrite the compact field and density exports add increments to original storage. Vacuum points outside the active bounds keep their prior values. The original FFT, orbitals, gradient interpolation, SCF stopping rule and observables are unchanged. The order of floating-point additions may differ.
+
+For boxes, `RT_SLAB` prints x/y offsets and lengths in big grids and z bounds in mesh points. Peer -1 indicates multiple possible peers. The legacy moved-plane counter is zero. `RT_SLAB_TIME bytes_each` is the number of bytes this FFT owner sends during one potential import or receives per density export. Message times include waiting. The layout has no persistent restart state. The existing pair mode and the default remain available.

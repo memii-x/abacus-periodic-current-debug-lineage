@@ -92,14 +92,17 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
     const int expected = rank * (nz / 4) + std::min(rank, nz % 4);
     const int length = nz / 4 + (rank < nz % 4);
     const char* mode = std::getenv("ABACUS_RT_SLAB");
-    int enabled = mode && std::strcmp(mode, "pair") == 0 && !panels_ && !paired_grid()
+    const bool eligible = mode && !panels_ && !paired_grid()
         && !use_gpu_ && !gamma_only_ && nspin_ == 1 && exec_precision_ == GintPrecision::fp64
         && original->get_startidx_bx() == 0 && original->get_startidx_by() == 0
         && original->get_nbx() == unitcell_info_->get_nbx() && original->get_nby() == unitcell_info_->get_nby()
         && original->get_startidx_bz() == expected && original->get_nbz() == length
         && nz * bz == unitcell_info_->get_nmz() && count > 0 && count < std::numeric_limits<int>::max();
-    Parallel_Reduce::reduce_comm_in_place(&enabled, 1, MPI_MIN, pool.comm());
-    if (!enabled) { return; }
+    int enabled[2] = {eligible && std::strcmp(mode, "pair") == 0,
+                      eligible && std::strcmp(mode, "boxes") == 0};
+    Parallel_Reduce::reduce_comm_in_place(enabled, 2, MPI_MIN, pool.comm());
+    if (!enabled[0] && !enabled[1]) { return; }
+    const bool boxes = enabled[1];
 
     // The original FFT boxes are disjoint. A positive entry is an actual
     // BigGrid hit, including periodic images, even on a zero-width atom.
@@ -131,7 +134,7 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
     int failed = 0;
     try
     {
-        changed = next->pair_slabs(pool, before, step);
+        changed = boxes ? next->balance_boxes(pool, before, step) : next->pair_slabs(pool, before, step);
         if (changed)
         {
             // Use a single active BigGrid layout. Existing image maps live in
@@ -188,9 +191,11 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
     const int moved = changed ? next->transfer_planes() : 0;
     std::printf("RT_SLAB step=%d rank=%d active=%d peer=%d fft_begin=%d fft_end=%d grid_begin=%d grid_end=%d "
                 "old_hits=%d new_hits=%d moved_planes=%d failed=%d old_images=%lld new_images=%lld "
-                "old_work=%.0f new_work=%.0f\n",
-                step, rank, int(changed), rank ^ 1, expected * bz, (expected + length) * bz, begin, end,
-                old_hits, new_hits, moved, int(mismatch), old_images, new_images, old_work, new_work);
+                "old_work=%.0f new_work=%.0f boxes=%d x_first=%d x_count=%d y_first=%d y_count=%d\n",
+                step, rank, int(changed), boxes ? -1 : (rank ^ 1), expected * bz, (expected + length) * bz, begin, end,
+                old_hits, new_hits, moved, int(mismatch), old_images, new_images, old_work, new_work, int(boxes),
+                localcell_info_->get_startidx_bx(), localcell_info_->get_nbx(),
+                localcell_info_->get_startidx_by(), localcell_info_->get_nby());
 }
 #endif
 
