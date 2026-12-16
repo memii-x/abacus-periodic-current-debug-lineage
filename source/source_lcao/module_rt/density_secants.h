@@ -29,6 +29,7 @@ class DensitySecants
         {
             columns_.clear();
         }
+        recycled_.clear();
         points_ = points;
         depth_ = depth;
         last_step_ = step;
@@ -38,6 +39,31 @@ class DensitySecants
 
     int rank() const { return static_cast<int>(columns_.size()); }
     double uncovered() const { return uncovered_; }
+    int recycled_rank() const { return static_cast<int>(recycled_.size()); }
+
+    // Move out only the measured pairs from THIS step. No older pairs, raw
+    // iterates, charge ranges or inter-step differences enter the next fit.
+    void publish(DensitySecants& saved, unsigned long long version, std::vector<int> layout)
+    {
+        saved.begin(last_step_, points_, depth_, false);
+        saved.columns_ = std::move(columns_);
+        saved.version_ = version;
+        saved.layout_ = std::move(layout);
+    }
+
+    void recycle(DensitySecants* saved, unsigned long long version, const std::vector<int>& layout)
+    {
+        int available = saved && first_ && columns_.empty() && saved->last_step_ == last_step_ - 1
+            && saved->version_ == version && version != 0 && saved->layout_ == layout
+            && saved->points_ == points_ && saved->depth_ == depth_ ? saved->rank() : 0;
+#ifdef __MPI
+        int largest = available;
+        Parallel_Reduce::reduce_min(available);
+        Parallel_Reduce::reduce_max(largest);
+        if (available != largest) { return; }
+#endif
+        if (available > 0) { recycled_ = std::move(saved->columns_); }
+    }
 
     // x is exactly rho_save as seen by cal_drho. y is its full trial F(x).
     // Reconstruct only a suggestion for the NEXT input, never a test residual.
@@ -88,7 +114,7 @@ class DensitySecants
         first_ = false;
         previous_r_.swap(r);
         previous_y_.assign(y, y + points_);
-        if (!propose || columns_.empty()) { return; }
+        if (!propose || (columns_.empty() && recycled_.empty())) { return; }
 
         // Orthogonal least squares: min ||r - V a||, delta = W a.
         // For F(x) = Jx + b, V = (I-J) dx and W = J dx.
@@ -100,18 +126,38 @@ class DensitySecants
             add(delta, coefficients[j], columns_[j].w);
             missing -= coefficients[j] * coefficients[j];
         }
-        if (channels)
+        // The new secants have priority. Apply the previous inverse fit
+        // only to u = r - Va, then model u - V_old b with the local fit.
+        // The old directions need not be orthogonal to the new ones.
+        Grid shifted;
+        if (!recycled_.empty())
         {
-            correct_channels(coefficients, delta);
+            shifted = previous_r_;
+            for (int j = 0; j < rank(); ++j) { add(shifted, -coefficients[j], columns_[j].v); }
+            Grid b(recycled_rank());
+            for (int j = 0; j < recycled_rank(); ++j) { b[j] = dot(shifted, recycled_[j].v); }
+            global_sum(b.data(), recycled_rank());
+            shifted = previous_r_;
+            for (int j = 0; j < recycled_rank(); ++j)
+            {
+                add(delta, b[j], recycled_[j].w);
+                add(shifted, -b[j], recycled_[j].v);
+                missing -= b[j] * b[j];
+            }
         }
-        else if (spectral)
+        const auto& rhs = recycled_.empty() ? previous_r_ : shifted;
+        if (channels && !columns_.empty())
+        {
+            correct_channels(coefficients, delta, rhs);
+        }
+        else if (spectral && !columns_.empty())
         {
             // On the orthogonal complement only, estimate the inverse
             // response from the most recent measured unit direction.
             const auto& last = columns_.back();
             double scale = dot(last.v, last.w);
             global_sum(&scale, 1);
-            add(delta, scale, previous_r_);
+            add(delta, scale, rhs);
             for (int j = 0; j < rank(); ++j) { add(delta, -scale * coefficients[j], columns_[j].v); }
         }
         const double norm = coefficients.back();
@@ -127,9 +173,9 @@ class DensitySecants
 
     // Fit J (I-J)^-1 separately on density ranges. The measured directions
     // keep W V^T r exactly. Only the complement u = (I - V V^T) r is modeled.
-    void correct_channels(const Grid& coefficients, Grid& delta) const
+    void correct_channels(const Grid& coefficients, Grid& delta, const Grid& rhs) const
     {
-        Grid u = previous_r_;
+        Grid u = rhs;
         Grid stats(3 * groups + 2, 0.0);
         const auto& last = columns_.back();
         for (int j = 0; j < rank(); ++j)
@@ -245,6 +291,9 @@ class DensitySecants
     Grid previous_r_;
     Grid previous_y_;
     std::vector<Column> columns_;
+    std::vector<Column> recycled_;
+    std::vector<int> layout_;
+    unsigned long long version_ = 0;
 };
 } // namespace module_rt
 #endif

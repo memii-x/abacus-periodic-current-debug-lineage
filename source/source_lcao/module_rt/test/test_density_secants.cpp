@@ -63,6 +63,79 @@ TEST_F(DensitySecantsTest, ExactAffineMapAndChangeOfField)
     EXPECT_EQ(history.rank(), 0);
 }
 
+TEST_F(DensitySecantsTest, RecycleOnlyUnmeasuredDirectionsFromOneAcceptedStep)
+{
+    const double zero[] = {0., 0.};
+    const double unit[] = {1., 0.};
+    const double next[] = {.95, 0.};
+    const std::vector<int> layout = {3, 2};
+    module_rt::DensitySecants saved;
+    history.begin(4, 2, 4, false);
+    history.observe(zero, unit, true, delta, true);
+    history.observe(unit, next, false, delta, true);
+    history.publish(saved, 20, layout);
+
+    history.begin(5, 2, 4, false);
+    history.recycle(&saved, 20, layout);
+    const double field[] = {3., 2.};
+    history.observe(zero, field, true, delta, true);
+    EXPECT_EQ(history.recycled_rank(), 1);
+    EXPECT_EQ(history.rank(), 0);
+    ASSERT_EQ(delta.size(), 2u);
+    EXPECT_NEAR(field[0] + delta[0], 3. / 1.05, 1e-13);
+    EXPECT_NEAR(delta[1], 0., 1e-13);
+
+    // A new slope on the old direction supersedes that prediction.
+    const double updated[] = {3.04, 2.};
+    history.observe(unit, updated, true, delta, true);
+    ASSERT_EQ(delta.size(), 2u);
+    EXPECT_NEAR(updated[0] + delta[0], 3. / .96, 1e-13);
+    EXPECT_NEAR(updated[1] + delta[1], 2. / .96, 1e-13);
+    history.publish(saved, 21, layout);
+    EXPECT_EQ(saved.rank(), 1);
+    EXPECT_EQ(saved.recycled_rank(), 0);
+
+    history.begin(6, 2, 4, false);
+    history.recycle(&saved, 20, layout);
+    EXPECT_EQ(history.recycled_rank(), 0);
+    history.recycle(&saved, 21, {2, 3});
+    EXPECT_EQ(history.recycled_rank(), 0);
+    history.begin(7, 2, 4, false);
+    history.recycle(&saved, 21, layout);
+    EXPECT_EQ(history.recycled_rank(), 0);
+    history.recycle(nullptr, 21, layout);
+    EXPECT_EQ(history.recycled_rank(), 0);
+}
+
+TEST_F(DensitySecantsTest, RecycleChannelsRetiresTheOldDirection)
+{
+    const double zero[] = {0., 0.};
+    const double unit[] = {1., 0.};
+    const double next[] = {.95, 0.};
+    const double field[] = {2., 3.};
+    const double rotated[] = {0., 1.};
+    const double updated[] = {2., 3.02};
+    module_rt::DensitySecants saved;
+    history.begin(1, 2, 4, false);
+    history.observe_channels(zero, unit, true, delta);
+    history.observe_channels(unit, next, false, delta);
+    history.publish(saved, 1, {7});
+    history.begin(2, 2, 4, false);
+    history.recycle(&saved, 1, {7});
+    history.observe_channels(zero, field, true, delta);
+    history.observe_channels(rotated, updated, true, delta);
+    ASSERT_EQ(delta.size(), 2u);
+    EXPECT_NEAR(updated[0] + delta[0], 2. / 1.05, 1e-13);
+    EXPECT_NEAR(updated[1] + delta[1], 3. / .98, 1e-13);
+    history.publish(saved, 2, {7});
+    history.begin(3, 2, 4, false);
+    history.recycle(&saved, 2, {7});
+    history.observe_channels(zero, unit, true, delta);
+    ASSERT_EQ(delta.size(), 2u);
+    EXPECT_NEAR(delta[0], 0., 1e-13);
+    EXPECT_NEAR(delta[1], 0., 1e-13);
+}
+
 TEST_F(DensitySecantsTest, ExpandingResponseDoesNotModifyPicard)
 {
     const double x = 0.;

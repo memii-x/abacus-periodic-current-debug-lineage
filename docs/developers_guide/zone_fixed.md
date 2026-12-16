@@ -254,6 +254,20 @@ noncontractive ranges. The added component is charge neutral. Check
 the full trial residual, forces, current and restart before accepting
 results from a new material.
 
+ABACUS_RT_SCF=recycle and recycle_channels opt into one-step response
+reuse on the ordinary mobile scalar PBE path with one propagation per
+NVE step. They retain the spectral and channels policies respectively.
+A converged step may supply pairs measured before any mixer fallback.
+For residual r, fit the current secants first, with a = V^T r. Project
+the remainder on the previous step with b = V_old^T (r - V a). Use
+W a + W_old b plus the local model of r - V a - V_old b as the correction
+to the next input. The first trial has no local model. No pair spans
+two fields or geometries. These vectors live on the fixed real-space
+charge mesh, with no transfer of orbital coefficients or density matrices.
+The next step consumes the fit once, subject to source, mesh, mode and
+step checks. Cold starts and native restarts have no fit. Check force,
+current and restart tolerances because the iteration sequence may change.
+
 ABACUS_RT_SCF=spectral_start is an opt-in experiment for ordinary mobile
 scalar steps that already qualify for spectral fitting. The first plain
 trial supplies a direction. If the second residual decreases and a bounded

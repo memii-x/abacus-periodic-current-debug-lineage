@@ -211,6 +211,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void audit_accepted_sewing_operators(const UnitCell& ucell);
     void write_scc_grid_metadata(const UnitCell& ucell);
     void validate_unitary_field_state(const UnitCell& ucell) const;
+    // Optional one-step SCF preconditioner. Never part of the physical restart state.
+    std::unique_ptr<module_rt::DensitySecants> accepted_response_;
 };
 
 } // namespace ModuleESolver

@@ -171,6 +171,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     // A new solver initialization cannot reuse an accepted source from an old
     // basis/grid. Ordinary MD blocks enter runner(), not this reset boundary.
     this->response_phase_ = ResponseWorkerPhase::Unprepared;
+    this->accepted_response_.reset();
     this->response_sequence_step_ = 0;
     this->fixed_occupied_set_.reset();
     this->totstep = -1;
@@ -875,7 +876,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval,
     const bool defer_endpoint, module_rt::DensitySecants* secants)
 {
-    // calculate total time step
+    // Consume once, even on failure, replay, a mode change or a discontinuity.
+    auto previous_response = std::move(this->accepted_response_);
 
     trial_mix::Step mix_trial;
     auto& route=ac::shared();
@@ -1022,6 +1024,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool spectral = false;
     bool fit_start = false;
     bool density_channels = false;
+    bool recycle = false;
+    std::vector<int> response_layout;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
         && input.precision == "double" && input.gint_precision == "double" && !input.imp_sol && !input.sc_mag_switch
@@ -1035,17 +1039,33 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const char* mode = std::getenv("ABACUS_RT_SCF");
         const bool eligible = !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics;
         const bool fresh = ordinary && !input.fixed_atoms && this->chr.nrxx > 0;
-        int missing[5] = {!(eligible && mode && std::string(mode) == "direct"),
+        const bool mobile = eligible && secants && fresh && input.estep_per_md == 1
+            && input.mdp.md_type == "nve" && !ucell.cell_parameter_updated;
+        int missing[7] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
-                          !(eligible && secants && fresh && mode && std::string(mode) == "channels")};
-        Parallel_Reduce::reduce_all(missing, 5);
-        density_channels = missing[4] == 0;
+                          !(eligible && secants && fresh && mode && std::string(mode) == "channels"),
+                          !(mobile && mode && std::string(mode) == "recycle"),
+                          !(mobile && mode && std::string(mode) == "recycle_channels")};
+        Parallel_Reduce::reduce_all(missing, 7);
+        recycle = missing[5] == 0 || missing[6] == 0;
+        density_channels = missing[4] == 0 || missing[6] == 0;
         fit_start = density_channels || missing[3] == 0;
-        spectral = fit_start || missing[2] == 0;
+        spectral = fit_start || missing[2] == 0 || recycle;
         fit = spectral || missing[1] == 0;
         if (fit) { secants->begin(this->totstep, this->chr.nrxx, input.mixing_ndim, input.fixed_atoms); }
+        if (recycle)
+        {
+            const auto& pw = *this->pw_rhod;
+            response_layout = {pw.nx, pw.ny, pw.nz, pw.startz_current, pw.nplane, pw.poolrank, pw.poolnproc,
+                               ucell.nat, this->kv.get_nks(), input.nbands, static_cast<int>(density_channels)};
+            const auto& previous = this->real_space_hs_history_;
+            const bool matched = previous.ready() && previous.electronic_step() == this->totstep - 1
+                && previous.source_version() == this->accepted_source_version_ && previous.layout_owner() == &this->pv;
+            secants->recycle(matched ? previous_response.get() : nullptr, this->accepted_source_version_, response_layout);
+            scf_log << "RT_SCF_RECYCLE q=" << this->totstep << " rank=" << secants->recycled_rank() << '\n';
+        }
         enabled = fit || missing[0] == 0;
     }
     module_charge::DirectDensity direct_step(correction, fit_start);
@@ -1178,8 +1198,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     } // end SCF iterations
     if (direct)
     {
-        if (fit && (direct_step.fallback() || !conv_esolver)) { *secants = module_rt::DensitySecants{}; }
-        const char* strategy = density_channels ? "channels" : fit_start ? "spectral_start"
+        if (fit && (!conv_esolver || (direct_step.fallback() && !recycle))) { *secants = module_rt::DensitySecants{}; }
+        const char* strategy = recycle ? (density_channels ? "recycle_channels" : "recycle")
+            : density_channels ? "channels" : fit_start ? "spectral_start"
             : spectral ? "spectral" : fit ? "secant" : "direct";
         scf_log << "RT_SCF q=" << this->totstep << " mode=" << strategy
                 << " updates=" << direct_step.updates()
@@ -1223,6 +1244,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     }
     route.mark(19);
     if(route.active)route.report(this->pv.comm());
+    // A Broyden rescue does not invalidate the measured F(x) pairs before
+    // the switch. No proposed density or post-switch pair is exported.
+    if (recycle && conv_esolver && secants->rank() > 0)
+    {
+        this->accepted_response_.reset(new module_rt::DensitySecants());
+        secants->publish(*this->accepted_response_, this->accepted_source_version_, std::move(response_layout));
+    }
     return conv_esolver;
 }
 
@@ -1747,7 +1775,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         defer = request && std::string(request) == "defer";
         Parallel_Reduce::reduce_min(defer);
     }
-    // Discard the fitted directions at every MD boundary and every restart.
+    // The trial history is local. Only recycle modes publish a one-step preconditioner.
     module_rt::DensitySecants response;
     for (int estep = 0; estep < estep_max; estep++)
     {
