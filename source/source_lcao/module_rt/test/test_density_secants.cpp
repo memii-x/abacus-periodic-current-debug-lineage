@@ -1,3 +1,5 @@
+#include "source_hamilt/module_gint/panel_response.h"
+#include "source_estate/module_charge/chg_routine.h"
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_base/parallel_comm.h"
 #include <gtest/gtest.h>
@@ -257,3 +259,47 @@ TEST_F(DensitySecantsTest, ChannelChangeIsNeutralAcrossSlabs)
 }
 
 } // namespace
+
+
+TEST(PanelResponseTest, AdditiveReferencesAndTrialScope)
+{
+    using ModuleGint::PanelResponse;
+    PanelResponse ref;
+    EXPECT_FALSE(PanelResponse::active());
+    {
+        PanelResponse::Scope local(&ref);
+        EXPECT_EQ(&ref, PanelResponse::active());
+        const double x[] = {4., 3.};
+        const double y[] = {8., 12.};
+        const double origin[] = {2., 3.};
+        const double full[] = {10., 9.};
+        ref.density.capture(x, 2, origin, 2);
+        ref.density.finish(full);
+        ref.density.difference(y, ref.work);
+        EXPECT_DOUBLE_EQ(ref.work[0], 4.);
+        EXPECT_DOUBLE_EQ(ref.work[1], 9.);
+        double next[] = {1., 3.};
+        ref.density.add(next);
+        EXPECT_DOUBLE_EQ(next[0], 9.);
+        EXPECT_DOUBLE_EQ(next[1], 9.);
+        PanelResponse::Scope nested(nullptr);
+        EXPECT_FALSE(PanelResponse::active());
+    }
+    EXPECT_FALSE(PanelResponse::active());
+}
+
+TEST(PanelResponseTest, PredictionCannotAccept)
+{
+    ModuleGint::PanelResponse::Mask mask;
+    mask.norms = {1., 0.01, 0.0001};
+    mask.threshold = 0.001;
+    EXPECT_TRUE(mask.omit(0, 2));
+    EXPECT_TRUE(mask.omit(2, 0));
+    EXPECT_FALSE(mask.omit(1, 0));
+    module_charge::DirectDensity update;
+    EXPECT_TRUE(update.permits_acceptance());
+    update.set_proposal(true);
+    EXPECT_FALSE(update.permits_acceptance());
+    update.set_proposal(false);
+    EXPECT_TRUE(update.permits_acceptance());
+}

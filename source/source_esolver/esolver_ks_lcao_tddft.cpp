@@ -1,3 +1,4 @@
+#include "source_hamilt/module_gint/panel_response.h"
 #include "source_hamilt/module_gint/gint.h"
 #include "source_lcao/module_rt/zone_sampling.h"
 #include "source_lcao/module_rt/accepted.h"
@@ -1027,6 +1028,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool density_channels = false;
     bool recycle = false;
     bool cumulative = false;
+    ModuleGint::PanelResponse panel_response;
+    bool paired_response = false;
+    bool response_ready = false;
     std::vector<int> response_layout;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
@@ -1071,6 +1075,19 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             scf_log << "RT_SCF_RECYCLE q=" << this->totstep << " rank=" << secants->recycled_rank() << '\n';
         }
         enabled = fit || missing[0] == 0;
+        if (fit_start && !recycle)
+        {
+            const char* request = std::getenv("ABACUS_RT_RESPONSE");
+            const bool allow = mobile && !input.scf_os_stop && input.symmetry == "-1"
+                && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
+                && input.out_freq_elec > 4 && !predictor && request;
+            int unavailable[] = {!(allow && std::string(request) == "pair"),
+                                 !(allow && std::string(request) == "window")};
+            Parallel_Reduce::reduce_all(unavailable, 2);
+            paired_response = !unavailable[0];
+            response_ready = paired_response || !unavailable[1];
+            panel_response.ratio = paired_response ? 1.e-3 : 1.e-4;
+        }
     }
     using Update = module_charge::DirectDensity;
     Update direct_step = cumulative ? Update(correction, Update::Progress::SinceStart)
@@ -1092,7 +1109,27 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if(take)spatial_probe::dual().start(this->chr.rho,this->chr.nrxx);
 
         // 4) Use Hamiltonian to obtain charge density
-        this->hamilt2rho(ucell, totstep, iter, this->diag_ethr); // From ESolver_KS
+        // Bracket only the Hamiltonian and charge builds. No grid state
+        // leaks into a force, output callback, restart or a new geometry.
+        const bool preview = response_ready && iter <= 4 && iter < this->maxniter
+            && !direct_step.fallback();
+        const bool proposal = preview && iter > 1 && (!paired_response || iter % 2 == 0);
+        direct_step.set_proposal(proposal);
+        panel_response.begin(proposal);
+        {
+            ModuleGint::PanelResponse::Scope view(preview ? &panel_response : nullptr);
+            this->hamilt2rho(ucell, totstep, iter, this->diag_ethr);
+        }
+        if (preview)
+        {
+            int missing = !panel_response.complete() || !(this->drho > this->scf_thr);
+            Parallel_Reduce::reduce_all(missing);
+            response_ready = !missing;
+            scf_log << "RT_PANEL_RESPONSE q=" << this->totstep << " iter=" << iter
+                    << " proposal=" << proposal << " complete=" << panel_response.complete()
+                    << " skipped=" << panel_response.skipped << " possible=" << panel_response.possible
+                    << " drho=" << this->drho << '\\n';
+        }
 
 
         if (take)
