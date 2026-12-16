@@ -94,6 +94,29 @@ TEST_F(TwoCenterIntegratorTest, RepeatedDisplacement)
         op.calculate(1, l, 0, 0, 1, l, 0, 0, point, result.data(), grad);
         return result;
     };
+    // Hessians use the original complete Gaunt sum. Compare both radial
+    // operators and every magnetic pair in the s, p, d and f shells.
+    for (const auto* op : {&S_intor, &T_intor})
+    {
+        for (int a = 0; a <= 3; ++a)
+        {
+            for (int b = 0; b <= 3; ++b)
+            {
+                for (int u = -a; u <= a; ++u)
+                {
+                    for (int v = -b; v <= b; ++v)
+                    {
+                        Result full = {};
+                        Result cached = {};
+                        double hessian[9] = {};
+                        op->calculate(1, a, 0, u, 1, b, 0, v, other, full.data(), full.data()+1, hessian);
+                        op->calculate(1, a, 0, u, 1, b, 0, v, other, cached.data(), cached.data()+1);
+                        for (int j = 0; j < 4; ++j) { EXPECT_NEAR(full[j], cached[j], 1.e-12); }
+                    }
+                }
+            }
+        }
+    }
     // Force a miss before each reference. In the parallel pass the same
     // worker reuses degree 6 for smaller shells and changes radial operator.
     Result reference[4][2];

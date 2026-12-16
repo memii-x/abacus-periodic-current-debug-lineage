@@ -20,6 +20,8 @@ class DensitySecants
     {
         Grid v;
         Grid w;
+        // Per-column density-bin moments. New steps start with an empty basis.
+        Grid moments;
     };
 
   public:
@@ -88,7 +90,251 @@ class DensitySecants
         observe_impl(x, y, propose, delta, true, true);
     }
 
+    // Mobile scalar steps only. Fit the same density-bin response in blocks
+    // and optionally apply its transpose on unmeasured directions.
+    void observe_blocks(const double* x, const double* y, bool propose, Grid& delta, bool reciprocal)
+    {
+        delta.clear();
+        uncovered_ = 1.0;
+        if (depth_ <= 0 || !propose) { return; }
+        if (first_)
+        {
+            columns_.clear();
+            channels_.resize(points_);
+            previous_r_.resize(points_);
+            previous_y_.resize(points_);
+#pragma omp parallel for schedule(static)
+            for (int i = 0; i < points_; ++i)
+            {
+                int exponent = -digits;
+                if (y[i] > 0.0 && std::isfinite(y[i])) { std::frexp(y[i], &exponent); }
+                channels_[i] = std::max(0, std::min(groups - 1, exponent + digits));
+                previous_r_[i] = y[i] - x[i];
+                previous_y_[i] = y[i];
+            }
+            first_ = false;
+            return;
+        }
+
+        Column fresh;
+        fresh.v.resize(points_);
+        fresh.w.resize(points_);
+#pragma omp parallel for schedule(static)
+        for (int i = 0; i < points_; ++i)
+        {
+            const double r = y[i] - x[i];
+            fresh.v[i] = previous_r_[i] - r;
+            fresh.w[i] = y[i] - previous_y_[i];
+            previous_r_[i] = r;
+            previous_y_[i] = y[i];
+        }
+        append_blocks(fresh);
+        if (!rank()) { return; }
+        const auto weights = project_blocks(previous_r_);
+        const double norm = weights.back();
+        if (!(norm > 0.0 && std::isfinite(norm))) { return; }
+        double missing = norm;
+        for (int j = 0; j < rank(); ++j) { missing -= weights[j] * weights[j]; }
+
+        // Apply W a and r - V a together. Bin moments of a normalized
+        // column are constant until that column leaves the basis.
+        Grid stats(2 * groups + 1, 0.0);
+        for (const auto& column : columns_)
+        {
+            for (int b = 0; b < 2 * groups; ++b) { stats[b] += column.moments[b]; }
+        }
+        stats.back() = columns_.back().moments.back();
+        global_sum(stats.data(), stats.size());
+        const double scalar = stats.back();
+        const double floor = std::numeric_limits<double>::epsilon() * rank();
+        for (int b = 0; b < groups; ++b)
+        {
+            const double vv = stats[b];
+            const double vw = stats[groups + b];
+            stats[b] = vv > floor && std::abs(vw) < vv ? vw / vv : scalar;
+        }
+        delta.resize(points_);
+        const int width = reciprocal ? rank() + 2 : 2;
+        Grid parts(blocks() * width, 0.0);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int begin = k * chunk;
+            const int end = std::min(points_, begin + chunk);
+            double* sums = parts.data() + k * width;
+            double u[chunk];
+            std::copy(previous_r_.begin() + begin, previous_r_.begin() + end, u);
+            for (int j = 0; j < rank(); ++j)
+            {
+                const auto& col = columns_[j];
+                const double a = weights[j];
+                for (int i = begin; i < end; ++i)
+                {
+                    u[i-begin] -= a * col.v[i];
+                    delta[i] += a * col.w[i];
+                }
+            }
+            for (int i = begin; i < end; ++i)
+            {
+                const double scale = stats[channels_[i]];
+                const double v = u[i-begin];
+                sums[0] += (scale - scalar) * v;
+                sums[1] += previous_y_[i];
+                delta[i] += scale * v;
+            }
+            // B = W V^T + D(I - VV^T). Add V(W-DV)^T u only on
+            // the orthogonal complement. This is a predictor, not a
+            // symmetry assumption imposed on the Hamiltonian or density.
+            if (reciprocal)
+            {
+                for (int j = 0; j < rank(); ++j)
+                {
+                    const auto& col = columns_[j];
+                    double dot = 0.0;
+                    for (int i = begin; i < end; ++i)
+                    {
+                        dot += u[i-begin] * (col.w[i] - stats[channels_[i]] * col.v[i]);
+                    }
+                    sums[j+2] = dot;
+                }
+            }
+        }
+        const Grid factors = merge_blocks(parts, width);
+        if (!(factors[1] > 0.0 && std::isfinite(factors[0]))) { delta.clear(); return; }
+        const double shift = factors[0] / factors[1];
+        Grid changes(blocks(), 0.0);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int begin = k * chunk;
+            const int end = std::min(points_, begin + chunk);
+            if (reciprocal)
+            {
+                for (int j = 0; j < rank(); ++j)
+                {
+                    const double scale = factors[j+2];
+                    const auto& col = columns_[j];
+                    for (int i = begin; i < end; ++i) { delta[i] += scale * col.v[i]; }
+                }
+            }
+            double square = 0.0;
+            for (int i = begin; i < end; ++i)
+            {
+                delta[i] -= shift * previous_y_[i];
+                square += delta[i] * delta[i];
+            }
+            changes[k] = square;
+        }
+        const auto length = merge_blocks(changes, 1);
+        if (!(length[0] < norm)) { delta.clear(); return; }
+        uncovered_ = std::sqrt(std::max(0.0, missing / norm));
+    }
+
   private:
+    static constexpr int chunk = 2048;
+    int blocks() const { return (points_ + chunk - 1) / chunk; }
+
+    // Fold partial sums in grid order, independently of the OpenMP team.
+    Grid merge_blocks(const Grid& parts, int width) const
+    {
+        Grid sum(width, 0.0);
+        for (int k = 0; k < blocks(); ++k)
+        {
+            for (int i = 0; i < width; ++i) { sum[i] += parts[k * width + i]; }
+        }
+        global_sum(sum.data(), width);
+        return sum;
+    }
+
+    Grid project_blocks(const Grid& data) const
+    {
+        const int width = rank() + 1;
+        Grid partial(blocks() * width, 0.0);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int begin = k * chunk;
+            const int end = std::min(points_, begin + chunk);
+            for (int j = 0; j < width; ++j)
+            {
+                const auto& v = j == rank() ? data : columns_[j].v;
+                double sum = 0.0;
+                for (int i = begin; i < end; ++i) { sum += v[i] * data[i]; }
+                partial[k * width + j] = sum;
+            }
+        }
+        return merge_blocks(partial, width);
+    }
+
+    void append_blocks(Column& next)
+    {
+        double before = 0.0;
+        Grid partial(blocks() * 2);
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const auto weights = project_blocks(next.v);
+            if (pass == 0) { before = weights.back(); }
+#pragma omp parallel for schedule(static)
+            for (int k = 0; k < blocks(); ++k)
+            {
+                const int begin = k * chunk;
+                const int end = std::min(points_, begin + chunk);
+                for (int j = 0; j < rank(); ++j)
+                {
+                    const auto& col = columns_[j];
+                    const double a = weights[j];
+                    for (int i = begin; i < end; ++i)
+                    {
+                        next.v[i] -= a * col.v[i];
+                        next.w[i] -= a * col.w[i];
+                    }
+                }
+                if (pass == 1)
+                {
+                    double v2 = 0.0;
+                    double w2 = 0.0;
+                    for (int i = begin; i < end; ++i)
+                    {
+                        v2 += next.v[i] * next.v[i];
+                        w2 += next.w[i] * next.w[i];
+                    }
+                    partial[2*k] = v2;
+                    partial[2*k+1] = w2;
+                }
+            }
+        }
+        const auto norms = merge_blocks(partial, 2);
+        if (!(norms[0] > std::numeric_limits<double>::epsilon() * before && norms[1] < norms[0])) { return; }
+        const double scale = 1.0 / std::sqrt(norms[0]);
+        const int width = 2 * groups + 1;
+        Grid parts(blocks() * width, 0.0);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int begin = k * chunk;
+            const int end = std::min(points_, begin + chunk);
+            double* local = parts.data() + k * width;
+            for (int i = begin; i < end; ++i)
+            {
+                next.v[i] *= scale;
+                next.w[i] *= scale;
+                const double v = next.v[i];
+                const double w = next.w[i];
+                const int b = channels_[i];
+                local[b] += v * v;
+                local[groups + b] += v * w;
+                local[2 * groups] += v * w;
+            }
+        }
+        next.moments.assign(width, 0.0);
+        for (int k = 0; k < blocks(); ++k)
+        {
+            for (int j = 0; j < width; ++j) { next.moments[j] += parts[k * width + j]; }
+        }
+        if (rank() == depth_) { columns_.erase(columns_.begin()); }
+        columns_.push_back(std::move(next));
+    }
+
     static constexpr int digits = std::numeric_limits<double>::digits;
     static constexpr int groups = 2 * digits + 1;
 

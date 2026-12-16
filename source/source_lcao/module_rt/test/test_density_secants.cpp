@@ -303,3 +303,48 @@ TEST(PanelResponseTest, PredictionCannotAccept)
     update.set_proposal(false);
     EXPECT_TRUE(update.permits_acceptance());
 }
+
+TEST_F(DensitySecantsTest, BlocksMatchChannelUpdateIncludingPartialBlock)
+{
+    const int count = 4263;
+    module_rt::DensitySecants blocked;
+    history.begin(1, count, 3, false);
+    blocked.begin(1, count, 3, false);
+    std::vector<double> x(count);
+    std::vector<double> y(count);
+    std::vector<double> other;
+    for (int step = 0; step < 6; ++step)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const double base = 1.0 / (i % 17 + 1);
+            x[i] = base + 0.001 * std::sin((i + 1) * (step + 1) * 0.04);
+            y[i] = base + (0.01 + 0.002 * (i % 8)) * (x[i] - base);
+        }
+        history.observe_channels(x.data(), y.data(), true, delta);
+        blocked.observe_blocks(x.data(), y.data(), true, other, false);
+        ASSERT_EQ(history.rank(), blocked.rank());
+        ASSERT_EQ(delta.size(), other.size());
+        for (int i = 0; i < static_cast<int>(delta.size()); ++i) { EXPECT_NEAR(delta[i], other[i], 1.e-13); }
+    }
+    EXPECT_EQ(3, blocked.rank());
+}
+
+TEST_F(DensitySecantsTest, ReciprocalPreservesMeasuredDirections)
+{
+    const double zero[] = {0., 0.};
+    const double first[] = {1., 0.};
+    const double next[] = {.95, 0.};
+    history.begin(1, 2, 4, false);
+    history.observe_blocks(zero, first, true, delta, true);
+    EXPECT_TRUE(delta.empty());
+    history.observe_blocks(first, next, true, delta, true);
+    ASSERT_EQ(2u, delta.size());
+    EXPECT_NEAR(next[0] + delta[0], 1. / 1.05, 1.e-13);
+    EXPECT_NEAR(delta[1], 0., 1.e-13);
+    history.observe_blocks(first, next, false, delta, true);
+    EXPECT_TRUE(delta.empty());
+    history.begin(2, 2, 4, false);
+    history.observe_blocks(zero, first, true, delta, true);
+    EXPECT_EQ(history.rank(), 0);
+}

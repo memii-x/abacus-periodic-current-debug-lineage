@@ -43,7 +43,52 @@ struct SolidHarmonics
 bool reuse_harmonics()
 {
     const char* mode = std::getenv("ABACUS_RT_2C");
-    return mode && std::strcmp(mode, "ylm") == 0;
+    return mode && (std::strcmp(mode, "ylm") == 0 || std::strcmp(mode, "sparse") == 0);
+}
+
+bool sparse_angular()
+{
+    const char* mode = std::getenv("ABACUS_RT_2C");
+    return mode && std::strcmp(mode, "sparse") == 0;
+}
+
+// For s through f the coupling list is short. Cache the exact nonzero
+// entries of the native table in its original (l,m) summation order.
+// Neither the displacement nor the radial operator enters this list.
+struct Coupling
+{
+    int degree;
+    int order;
+    double signed_value;
+};
+
+const std::vector<Coupling>& angular_terms(int l1, int m1, int l2, int m2)
+{
+    struct Entry
+    {
+        int extent = -1;
+        std::vector<Coupling> terms;
+    };
+    static thread_local Entry pairs[16][16];
+    auto& entry = pairs[l1 * (l1 + 1) + m1][l2 * (l2 + 1) + m2];
+    const auto& table = RealGauntTable::instance();
+    if (entry.extent != table.lmax())
+    {
+        entry.terms.clear();
+        const int first = std::abs(l1 - l2);
+        int sign = (l1 - l2 - first) % 4 == 0 ? 1 : -1;
+        for (int l = first; l <= l1 + l2; l += 2)
+        {
+            for (int m = -l; m <= l; ++m)
+            {
+                const double g = table(l1, l2, l, m1, m2, m);
+                if (g != 0.0) { entry.terms.push_back({l, m, sign * g}); }
+            }
+            sign = -sign;
+        }
+        entry.extent = table.lmax();
+    }
+    return entry.terms;
 }
 
 SolidHarmonics& previous_harmonics(bool derivatives)
@@ -132,6 +177,31 @@ void TwoCenterIntegrator::calculate(const int itype1,
     double* S_by_Rl = tmp;
     double* d_S_by_Rl = (grad_out || hess_out) ? tmp + 1 : nullptr;
     double* d2_S_by_Rl = hess_out ? tmp + 2 : nullptr;
+
+    static const bool sparse = sparse_angular();
+    if (sparse && !hess_out && l1 <= 3 && l2 <= 3)
+    {
+        int previous = -1;
+        for (const auto& term : angular_terms(l1, m1, l2, m2))
+        {
+            if (term.degree != previous)
+            {
+                previous = term.degree;
+                table_.lookup(itype1, l1, izeta1, itype2, l2, izeta2, previous, R, S_by_Rl, d_S_by_Rl, nullptr);
+            }
+            const int index = ylm_index(term.degree, term.order);
+            if (out) { *out += term.signed_value * (*S_by_Rl) * Rl_Y[index]; }
+            if (grad_out)
+            {
+                for (int i = 0; i < 3; ++i)
+                {
+                    grad_out[i] += term.signed_value * ((*d_S_by_Rl) * uR[i] * Rl_Y[index]
+                                                      + (*S_by_Rl) * grad_Rl_Y[index * 3 + i]);
+                }
+            }
+        }
+        return;
+    }
 
     // the sign is given by i^(l1-l2-l) = (-1)^((l1-l2-l)/2)
     int sign = (l1 - l2 - std::abs(l1 - l2)) % 4 == 0 ? 1 : -1;

@@ -520,3 +520,30 @@ the trial scope. The approximations can change the SCF trajectory, so
 compare every accepted output to a full-grid control. Default is off.
 PanelResponseTest covers lifetime, nonzero caller buffers, mask symmetry
 and non-acceptance.
+
+## Exact angular support and blocked inverse-response fits
+
+ABACUS_RT_2C=sparse includes the harmonic reuse of ylm and uses an ordered
+list of nonzero real Gaunt terms for s through f pairs. The list holds
+only angular indices and signed coefficients and is rebuilt on a change
+of the table extent. Radial values and derivatives always use the actual
+geometry. Higher shells and Hessians keep the original loop. The mixed
+S and T test uses every magnetic pair through f against the full Hessian
+path at a non-axial displacement, in addition to repeated-position tests.
+
+For the mobile channels and cumulative density updates,
+ABACUS_RT_FIT=blocks applies the same two-pass orthogonalization in
+2048-point blocks. Each normalized direction keeps its local moments
+for each charge range. The solver sums partial results in block order.
+Only the next trial needs a new response direction. At convergence no
+new column is assembled. The reciprocal option also applies the term
+V (W - D V)^T u to the unmeasured residual u, where V and W are the
+orthonormal residual differences and corresponding output changes,
+and D is the diagonal response fitted by charge range. This is a model
+for the next trial only. It imposes no physical symmetry. Every iteration
+still uses the original grid and stopping criterion unless a separate
+panel predictor is explicitly requested.
+
+DensitySecantsTest compares the blocked and serial updates across history
+eviction and a partial last block. It also checks measured directions and
+the lifetime of the reciprocal correction.

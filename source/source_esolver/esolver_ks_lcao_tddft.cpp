@@ -1030,6 +1030,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool cumulative = false;
     ModuleGint::PanelResponse panel_response;
     bool response_ready = false;
+    bool blocked_fit = false;
+    bool reciprocal_fit = false;
     std::vector<int> response_layout;
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
@@ -1080,9 +1082,15 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             const bool allow = mobile && !input.scf_os_stop && input.symmetry == "-1"
                 && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
                 && input.out_freq_elec > 4 && !predictor && request;
+            const char* study = std::getenv("ABACUS_RT_FIT");
+            const bool blocking = mobile && density_channels && study;
             int unavailable[] = {!(allow && std::string(request) == "pair"),
-                                 !(allow && std::string(request) == "wide")};
-            Parallel_Reduce::reduce_all(unavailable, 2);
+                                 !(allow && std::string(request) == "wide"),
+                                 !(blocking && std::string(study) == "blocks"),
+                                 !(blocking && std::string(study) == "reciprocal")};
+            Parallel_Reduce::reduce_all(unavailable, 4);
+            reciprocal_fit = !unavailable[3];
+            blocked_fit = !unavailable[2] || reciprocal_fit;
             response_ready = !unavailable[0] || !unavailable[1];
             panel_response.ratio = !unavailable[0] ? 1.e-3 : 2.e-2;
         }
@@ -1139,8 +1147,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 
         if (fit && !direct_step.fallback())
         {
+            const auto fit_start_time = ac::now();
             const bool propose = this->drho >= this->scf_thr;
-            if (density_channels)
+            if (blocked_fit)
+            {
+                secants->observe_blocks(this->chr.rho_save[0], this->chr.rho[0], propose, correction, reciprocal_fit);
+            }
+            else if (density_channels)
             {
                 secants->observe_channels(this->chr.rho_save[0], this->chr.rho[0], propose, correction);
             }
@@ -1150,7 +1163,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             }
             scf_log << "RT_SCF_FIT q=" << this->totstep << " iter=" << iter << " drho=" << this->drho
                     << " rank=" << secants->rank() << " uncovered=" << secants->uncovered()
-                    << " proposed=" << !correction.empty() << '\n';
+                    << " blocks=" << blocked_fit << " reciprocal=" << reciprocal_fit
+                    << " seconds=" << ac::now() - fit_start_time << " proposed=" << !correction.empty() << '\n';
         }
 
         if (predictor && iter == 1)
