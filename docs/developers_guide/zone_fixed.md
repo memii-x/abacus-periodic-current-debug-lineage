@@ -590,3 +590,23 @@ contains six native ints (nx, ny, nz, first z, local z extent, stride)
 then interleaved double pairs at the sampled global mesh indices in xyz
 order, z varying fastest. Decimation is diagnostic only. Timings of a run
 using this option include its extra I/O.
+
+## Spatial model of the unresolved residual
+
+ABACUS_RT_FIT=spatial extends the mobile scalar blocked update with
+a short filter on the density grid. The matrix V contains orthonormal
+residual differences, and W the corresponding output changes. The solver
+preserves W times the projection coefficients. It fits the response to
+the remaining component in each density band using I, A and A squared,
+where A averages the six periodic neighbors at a three-point offset.
+Only observations within the current step enter the normal equations.
+A singular band keeps its diagonal coefficient. The original raw
+residual, charge normalization and convergence threshold remain in force.
+
+The grid must have rank-ordered z slabs wide enough for the offset.
+Otherwise the existing blocked response is used. Each stencil pass
+exchanges only the two boundary bands of each rank using the pool
+communicator. ResponseStencilTest covers wraparound, inconsistent extent
+and singular normal equations. The option changes the SCF path and
+is off by default. A smaller offline error for an individual proposal
+does not guarantee fewer complete electronic iterations.

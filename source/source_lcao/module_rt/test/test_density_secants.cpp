@@ -348,3 +348,41 @@ TEST_F(DensitySecantsTest, ReciprocalPreservesMeasuredDirections)
     history.observe_blocks(zero, first, true, delta, true);
     EXPECT_EQ(history.rank(), 0);
 }
+
+
+TEST(ResponseStencilTest, PeriodicWrapAndRankDeficiency)
+{
+    struct Slab
+    {
+        int nx = 9;
+        int ny = 7;
+        int nz = 8;
+        int nplane = 8;
+        int startz_current = 0;
+        int poolrank = 0;
+#ifdef __MPI
+        MPI_Comm pool_world = MPI_COMM_SELF;
+#endif
+    } pw;
+    module_rt::ResponseStencil stencil;
+    std::vector<double> grid(504, 0.0);
+    std::vector<double> out;
+    grid[0] = 6.0;
+    EXPECT_FALSE(stencil.configure(pw, 500, 3));
+    ASSERT_TRUE(stencil.configure(pw, 504, 3));
+    stencil.average(grid, out);
+    for (int i = 0; i < 504; ++i)
+    {
+        const bool hit = i == 3 || i == 5 || i == 24 || i == 32 || i == 168 || i == 336;
+        EXPECT_DOUBLE_EQ(out[i], hit ? 1.0 : 0.0);
+    }
+    const double stats[] = {2., 0., 0., 3., 0., 4., 1., 6., 12.};
+    double coeff[] = {0., 0., 0.};
+    module_rt::ResponseStencil::solve(stats, coeff);
+    EXPECT_DOUBLE_EQ(coeff[0], 0.5);
+    EXPECT_DOUBLE_EQ(coeff[1], 2.0);
+    EXPECT_DOUBLE_EQ(coeff[2], 3.0);
+    const double singular[] = {1., 1., 1., 1., 1., 1., 1., 1., 1.};
+    module_rt::ResponseStencil::solve(singular, coeff);
+    EXPECT_DOUBLE_EQ(coeff[0], 0.5);
+}

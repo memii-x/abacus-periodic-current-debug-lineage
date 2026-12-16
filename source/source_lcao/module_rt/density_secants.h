@@ -2,6 +2,7 @@
 #define MODULE_RT_DENSITY_SECANTS_H
 
 #include "source_base/parallel_reduce.h"
+#include "response_stencil.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -22,6 +23,7 @@ class DensitySecants
         Grid w;
         // Per-column density-bin moments. New steps start with an empty basis.
         Grid moments;
+        Grid cross;
     };
 
   public:
@@ -32,6 +34,7 @@ class DensitySecants
             columns_.clear();
         }
         recycled_.clear();
+        stencil_.clear();
         points_ = points;
         depth_ = depth;
         last_step_ = step;
@@ -90,6 +93,12 @@ class DensitySecants
         observe_impl(x, y, propose, delta, true, true);
     }
 
+    template<class Layout>
+    bool use_stencil(const Layout& layout, int gap)
+    {
+        return stencil_.configure(layout, points_, gap);
+    }
+
     // Mobile scalar steps only. Fit the same density-bin response in blocks
     // and optionally apply its transpose on unmeasured directions.
     void observe_blocks(const double* x, const double* y, bool propose, Grid& delta, bool reciprocal)
@@ -97,6 +106,7 @@ class DensitySecants
         delta.clear();
         uncovered_ = 1.0;
         if (depth_ <= 0 || !propose) { return; }
+        if (stencil_.enabled()) { reciprocal = false; }
         if (first_)
         {
             columns_.clear();
@@ -153,6 +163,7 @@ class DensitySecants
             const double vw = stats[groups + b];
             stats[b] = vv > floor && std::abs(vw) < vv ? vw / vv : scalar;
         }
+        if (stencil_.enabled()) { remainder_.resize(points_); }
         delta.resize(points_);
         const int width = reciprocal ? rank() + 2 : 2;
         Grid parts(blocks() * width, 0.0);
@@ -178,9 +189,13 @@ class DensitySecants
             {
                 const double scale = stats[channels_[i]];
                 const double v = u[i-begin];
-                sums[0] += (scale - scalar) * v;
+                if (stencil_.enabled()) { remainder_[i] = v; }
+                else
+                {
+                    sums[0] += (scale - scalar) * v;
+                    delta[i] += scale * v;
+                }
                 sums[1] += previous_y_[i];
-                delta[i] += scale * v;
             }
             // B = W V^T + D(I - VV^T). Add V(W-DV)^T u only on
             // the orthogonal complement. This is a predictor, not a
@@ -199,6 +214,7 @@ class DensitySecants
                 }
             }
         }
+        if (stencil_.enabled()) { apply_stencil(stats, scalar, delta, parts); }
         const Grid factors = merge_blocks(parts, width);
         if (!(factors[1] > 0.0 && std::isfinite(factors[0]))) { delta.clear(); return; }
         const double shift = factors[0] / factors[1];
@@ -266,6 +282,69 @@ class DensitySecants
         return merge_blocks(partial, width);
     }
 
+    void learn_stencil(Column& col)
+    {
+        stencil_.average(col.v, near_);
+        stencil_.average(near_, twice_);
+        const int width = 9 * groups;
+        Grid partial(width * blocks(), 0.0);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int begin = k * chunk;
+            const int end = std::min(points_, begin + chunk);
+            for (int i = begin; i < end; ++i)
+            {
+                double* s = partial.data() + k * width + 9 * channels_[i];
+                const double a = col.v[i];
+                const double b = near_[i];
+                const double c = twice_[i];
+                s[0] += a*a;
+                s[1] += a*b;
+                s[2] += a*c;
+                s[3] += b*b;
+                s[4] += b*c;
+                s[5] += c*c;
+                s[6] += a*col.w[i];
+                s[7] += b*col.w[i];
+                s[8] += c*col.w[i];
+            }
+        }
+        col.cross = merge_blocks(partial, width);
+    }
+
+    void apply_stencil(const Grid& diagonal, double scalar, Grid& delta, Grid& parts)
+    {
+        Grid total(9 * groups, 0.0);
+        for (const auto& col : columns_)
+        {
+            for (int k = 0; k < 9 * groups; ++k) { total[k] += col.cross[k]; }
+        }
+        Grid beta(3 * groups, 0.0);
+        for (int j = 0; j < groups; ++j)
+        {
+            beta[3*j] = diagonal[j];
+            ResponseStencil::solve(total.data() + 9*j, beta.data() + 3*j);
+        }
+        stencil_.average(remainder_, near_);
+        stencil_.average(near_, twice_);
+#pragma omp parallel for schedule(static)
+        for (int k = 0; k < blocks(); ++k)
+        {
+            const int begin = k * chunk;
+            const int end = std::min(points_, begin + chunk);
+            double sum = 0.0;
+            for (int i = begin; i < end; ++i)
+            {
+                const double* coeff = beta.data() + 3 * channels_[i];
+                const double value = coeff[0]*remainder_[i] + coeff[1]*near_[i] + coeff[2]*twice_[i];
+                delta[i] += value;
+                sum += value - scalar*remainder_[i];
+            }
+            parts[2*k] = sum;
+        }
+    }
+
     void append_blocks(Column& next)
     {
         double before = 0.0;
@@ -331,10 +410,15 @@ class DensitySecants
         {
             for (int j = 0; j < width; ++j) { next.moments[j] += parts[k * width + j]; }
         }
+        if (stencil_.enabled()) { learn_stencil(next); }
         if (rank() == depth_) { columns_.erase(columns_.begin()); }
         columns_.push_back(std::move(next));
     }
 
+    ResponseStencil stencil_;
+    Grid near_;
+    Grid twice_;
+    Grid remainder_;
     static constexpr int digits = std::numeric_limits<double>::digits;
     static constexpr int groups = 2 * digits + 1;
 
