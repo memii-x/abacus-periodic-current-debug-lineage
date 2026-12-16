@@ -10,8 +10,10 @@
 #endif
 #include <array>
 #include <complex>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 /**
@@ -345,6 +347,57 @@ TEST_F(ReadRhogTest, WriteFileFail)
     // try to write to a directory path (not a file) — should fail
     bool result = module_charge::write_rhog("/tmp", rhopw.gamma_only, &rhopw, 1, latvec(), rhog.data(), pw_world, nullptr);
     EXPECT_FALSE(result);
+}
+
+TEST_F(ReadRhogTest, SingleWriterMatchesRankOrderAndReportsOpenFailure)
+{
+    setup_pw_basis();
+    const char* key = "ABACUS_RT_RHOG";
+    const char* previous = std::getenv(key);
+    const bool had_setting = previous != nullptr;
+    const std::string saved = had_setting ? previous : "";
+    const auto lattice = latvec();
+    const double rank = pw_world.rank();
+    const std::complex<double> offset(rank, -rank);
+    for (int channels : {1, 2, 4})
+    {
+        fill_rhog(channels);
+        for (auto& component : rhog_data)
+        {
+            for (auto& value : component)
+            {
+                value += offset;
+            }
+        }
+        const auto suffix = std::to_string(channels) + ".dat";
+        const auto legacy = "test_rhog_legacy_" + suffix;
+        const auto single = "test_rhog_single_" + suffix;
+        EXPECT_EQ(0, unsetenv(key));
+        EXPECT_TRUE(module_charge::write_rhog(legacy, rhopw.gamma_only, &rhopw, channels,
+                                              lattice, rhog.data(), pw_world, nullptr));
+        EXPECT_EQ(0, setenv(key, "single", 1));
+        EXPECT_TRUE(module_charge::write_rhog(single, rhopw.gamma_only, &rhopw, channels,
+                                              lattice, rhog.data(), pw_world, nullptr));
+        if (pw_world.rank() == 0)
+        {
+            std::ifstream original(legacy, std::ios::binary);
+            std::ifstream candidate(single, std::ios::binary);
+            using Bytes = std::istreambuf_iterator<char>;
+            const std::string expected{Bytes(original), Bytes()};
+            const std::string actual{Bytes(candidate), Bytes()};
+            EXPECT_FALSE(expected.empty());
+            EXPECT_EQ(expected.size(), actual.size());
+            EXPECT_TRUE(expected == actual);
+            original.close();
+            candidate.close();
+            std::remove(legacy.c_str());
+            std::remove(single.c_str());
+        }
+    }
+    EXPECT_FALSE(module_charge::write_rhog(".", rhopw.gamma_only, &rhopw, 4,
+                                            lattice, rhog.data(), pw_world, nullptr));
+    if (had_setting) { EXPECT_EQ(0, setenv(key, saved.c_str(), 1)); }
+    else { EXPECT_EQ(0, unsetenv(key)); }
 }
 
 // Test write_rhog with nspin=2, round-trip both channels

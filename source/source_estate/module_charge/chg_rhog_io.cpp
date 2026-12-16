@@ -3,8 +3,13 @@
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "chg_rhog_io.h"
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <limits>
 #include <numeric>
 #include <unistd.h>
+#include <vector>
 
 namespace
 {
@@ -17,6 +22,198 @@ inline void warn(std::ostream* os,
     {
         *os << " " << file << "  warning : " << desc << std::endl;
     }
+}
+
+template <typename T>
+void write_record(std::ofstream& out, const std::vector<T>& values)
+{
+    // The native record markers count elements, including three ints per G.
+    const int count = static_cast<int>(values.size());
+    const char* marker = reinterpret_cast<const char*>(&count);
+    out.write(marker, sizeof(count));
+    if (count)
+    {
+        const char* bytes = reinterpret_cast<const char*>(values.data());
+        const std::streamsize length = values.size() * sizeof(T);
+        out.write(bytes, length);
+    }
+    out.write(marker, sizeof(count));
+}
+
+bool write_gathered_records(std::ofstream& out,
+                            const ModulePW::PW_Basis& basis,
+                            int nspin,
+                            std::complex<double>** rhog,
+                            const Parallel::ParaWorld& world)
+{
+    const bool root = world.rank() == 0;
+    const int ranks = world.size();
+    int local = basis.npw;
+    std::vector<int> counts(ranks);
+    std::vector<int> offsets(ranks);
+    Parallel::allgather_int(local, counts.data(), world);
+    const long long total = std::accumulate(counts.begin(), counts.end(), 0LL);
+    if (total != basis.npwtot || total > std::numeric_limits<int>::max() / 3)
+    {
+        return false;
+    }
+    // Concatenate the original rank slices without sorting G vectors.
+    const int received = root ? basis.npwtot : 0;
+    {
+        const int triples = 3 * local;
+        const int length = 3 * received;
+        std::vector<int> miller(triples);
+        std::vector<int> gathered(length);
+        for (int i = 0; i < local; ++i)
+        {
+            const ModuleBase::Vector3<double>& g = basis.gdirect[i];
+            miller[3 * i] = static_cast<int>(g.x);
+            miller[3 * i + 1] = static_cast<int>(g.y);
+            miller[3 * i + 2] = static_cast<int>(g.z);
+        }
+        for (int& count : counts) { count *= 3; }
+        for (int r = 1; r < ranks; ++r)
+        {
+            offsets[r] = offsets[r - 1] + counts[r - 1];
+        }
+        Parallel::gatherv_root(miller.data(), triples, gathered.data(), counts.data(), offsets.data(), world);
+        if (root) { write_record(out, gathered); }
+    }
+    for (int r = 0; r < ranks; ++r)
+    {
+        counts[r] /= 3;
+        offsets[r] /= 3;
+    }
+    std::vector<std::complex<double>> component(received);
+    for (int spin = 0; spin < nspin; ++spin)
+    {
+        Parallel::gatherv_root(rhog[spin], local, component.data(), counts.data(), offsets.data(), world);
+        if (root) { write_record(out, component); }
+    }
+    // Even if a buffered write failed, all ranks must finish the same gathers.
+    bool success = true;
+    if (root)
+    {
+        out.close();
+        success = !out.fail();
+    }
+    Parallel::bcast_bool(success, world);
+    return success;
+}
+
+enum Writer { header_error, sequential, single };
+
+int open_rhog(std::ofstream& ofs, const std::string& fchg, bool gamma_only, int count,
+              int nspin, const ModuleBase::Matrix3& gt, const Parallel::ParaWorld& world)
+{
+    int writer = sequential;
+    Parallel::barrier(world);
+    if (world.rank() == 0)
+    {
+        const char* mode = std::getenv("ABACUS_RT_RHOG");
+        if (mode && std::strcmp(mode, "single") == 0)
+        {
+            writer = single;
+        }
+        ofs.open(fchg, std::ios::binary);
+        write_record<int>(ofs, {int(gamma_only), count, nspin});
+        write_record<double>(ofs, {gt.e11, gt.e12, gt.e13, gt.e21, gt.e22, gt.e23, gt.e31, gt.e32, gt.e33});
+        if (writer == sequential)
+        {
+            ofs.close();
+        }
+        if (!ofs)
+        {
+            writer = header_error;
+        }
+    }
+    Parallel::bcast_int(writer, world);
+    return writer;
+}
+
+bool append_rank_records(const std::string& fchg, const ModulePW::PW_Basis* pw_rho,
+                         int nspin, std::complex<double>** rhog, const Parallel::ParaWorld& pw_world)
+{
+    const int irank = pw_world.rank();
+    const int nrank = pw_world.size();
+    const int ngm_g = pw_rho->npwtot;
+    std::ofstream ofs;
+    Parallel::barrier(pw_world);
+
+    // write the G-vectors in Miller indices
+    int size = 3 * ngm_g;
+    if (irank == 0)
+    {
+        ofs.open(fchg, std::ios::binary | std::ios::app);
+        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.close();
+    }
+    Parallel::barrier(pw_world);
+
+    for (int i = 0; i < nrank; ++i)
+    {
+        if (i == irank)
+        {
+            ofs.open(fchg, std::ios::binary | std::ios::app);
+            for (int ig = 0; ig < pw_rho->npw; ++ig)
+            {
+                const ModuleBase::Vector3<double> g = pw_rho->gdirect[ig];
+                std::vector<int> miller = {int(g.x), int(g.y), int(g.z)};
+                ofs.write(reinterpret_cast<char*>(&miller[0]), sizeof(miller[0]));
+                ofs.write(reinterpret_cast<char*>(&miller[1]), sizeof(miller[1]));
+                ofs.write(reinterpret_cast<char*>(&miller[2]), sizeof(miller[2]));
+            }
+            ofs.close();
+        }
+        Parallel::barrier(pw_world);
+    }
+
+    if (irank == 0)
+    {
+        ofs.open(fchg, std::ios::binary | std::ios::app);
+        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+        ofs.close();
+    }
+    Parallel::barrier(pw_world);
+
+    // write the rho(G) values
+    std::complex<double> sum_check;
+    size = ngm_g;
+    for (int ispin = 0; ispin < nspin; ++ispin)
+    {
+        if (irank == 0)
+        {
+            ofs.open(fchg, std::ios::binary | std::ios::app);
+            ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+            ofs.close();
+        }
+        Parallel::barrier(pw_world);
+
+        for (int i = 0; i < nrank; ++i)
+        {
+            if (i == irank)
+            {
+                ofs.open(fchg, std::ios::binary | std::ios::app);
+                sum_check = 0.0;
+                for (int ig = 0; ig < pw_rho->npw; ++ig)
+                {
+                    sum_check += rhog[ispin][ig];
+                    ofs.write(reinterpret_cast<char*>(&rhog[ispin][ig]), sizeof(rhog[ispin][ig]));
+                }
+                ofs.close();
+            }
+            Parallel::barrier(pw_world);
+        }
+
+        if (irank == 0)
+        {
+            ofs.open(fchg, std::ios::binary | std::ios::app);
+            ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
+            ofs.close();
+        }
+        Parallel::barrier(pw_world);
+    }
+    return true;
 }
 } // namespace
 
@@ -234,121 +431,23 @@ bool module_charge::write_rhog(const std::string& fchg,
         return false;
     }
 
-    // only rank 0 in the domain writes the header; all ranks cooperate
-    // on sequential writes synchronized by barriers.
-    const int irank = pw_world.rank();
-    const int nrank = pw_world.size();
-
-    // write the header (by rank 0): gamma_only, ngm_g, nspin
-    int size = 3;
-    int ngm_g = pw_rho->npwtot;
-    int gam = gamma_only;
-    int nsp = nspin;
-
     std::ofstream ofs;
-    Parallel::barrier(pw_world);
-
-    if (irank == 0)
+    const int writer = open_rhog(ofs, fchg, gamma_only, pw_rho->npwtot, nspin, GT, pw_world);
+    if (writer == header_error)
     {
-        ofs.open(fchg, std::ios::binary);
-        if (!ofs)
-        {
-            warn(os_warning, pw_world, "module_charge::write_rhog", "File I/O failure: cannot open file " + fchg);
-            return false;
-        }
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        ofs.write(reinterpret_cast<char*>(&gam), sizeof(gam));
-        ofs.write(reinterpret_cast<char*>(&ngm_g), sizeof(ngm_g));
-        ofs.write(reinterpret_cast<char*>(&nsp), sizeof(nsp));
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        // write the lattice vectors
-        std::vector<double> b = {GT.e11, GT.e12, GT.e13, GT.e21, GT.e22, GT.e23, GT.e31, GT.e32, GT.e33};
-        size = 9;
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        for (int i = 0; i < 9; ++i)
-        {
-            ofs.write(reinterpret_cast<char*>(&b[i]), sizeof(b[i]));
-        }
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        ofs.close();
+        warn(os_warning, pw_world, "module_charge::write_rhog", "File I/O failure: cannot open file " + fchg);
+        return false;
     }
-    Parallel::barrier(pw_world);
-    Parallel::barrier(pw_world);
-
-    // write the G-vectors in Miller indices
-    size = 3 * ngm_g;
-    if (irank == 0)
+    if (writer == single)
     {
-        ofs.open(fchg, std::ios::binary | std::ios::app);
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        ofs.close();
-    }
-    Parallel::barrier(pw_world);
-
-    for (int i = 0; i < nrank; ++i)
-    {
-        if (i == irank)
+        const bool success = write_gathered_records(ofs, *pw_rho, nspin, rhog, pw_world);
+        if (!success)
         {
-            ofs.open(fchg, std::ios::binary | std::ios::app);
-            for (int ig = 0; ig < pw_rho->npw; ++ig)
-            {
-                const ModuleBase::Vector3<double> g = pw_rho->gdirect[ig];
-                std::vector<int> miller = {int(g.x), int(g.y), int(g.z)};
-                ofs.write(reinterpret_cast<char*>(&miller[0]), sizeof(miller[0]));
-                ofs.write(reinterpret_cast<char*>(&miller[1]), sizeof(miller[1]));
-                ofs.write(reinterpret_cast<char*>(&miller[2]), sizeof(miller[2]));
-            }
-            ofs.close();
+            warn(os_warning, pw_world, "module_charge::write_rhog", "Failed to write density records to " + fchg);
         }
-        Parallel::barrier(pw_world);
+        return success;
     }
-
-    if (irank == 0)
-    {
-        ofs.open(fchg, std::ios::binary | std::ios::app);
-        ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        ofs.close();
-    }
-    Parallel::barrier(pw_world);
-
-    // write the rho(G) values
-    std::complex<double> sum_check;
-    size = ngm_g;
-    for (int ispin = 0; ispin < nspin; ++ispin)
-    {
-        if (irank == 0)
-        {
-            ofs.open(fchg, std::ios::binary | std::ios::app);
-            ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-            ofs.close();
-        }
-        Parallel::barrier(pw_world);
-
-        for (int i = 0; i < nrank; ++i)
-        {
-            if (i == irank)
-            {
-                ofs.open(fchg, std::ios::binary | std::ios::app);
-                sum_check = 0.0;
-                for (int ig = 0; ig < pw_rho->npw; ++ig)
-                {
-                    sum_check += rhog[ispin][ig];
-                    ofs.write(reinterpret_cast<char*>(&rhog[ispin][ig]), sizeof(rhog[ispin][ig]));
-                }
-                ofs.close();
-            }
-            Parallel::barrier(pw_world);
-        }
-
-        if (irank == 0)
-        {
-            ofs.open(fchg, std::ios::binary | std::ios::app);
-            ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-            ofs.close();
-        }
-        Parallel::barrier(pw_world);
-    }
-    return true;
+    return append_rank_records(fchg, pw_rho, nspin, rhog, pw_world);
 }
 
 // self-consistency test with the following python code

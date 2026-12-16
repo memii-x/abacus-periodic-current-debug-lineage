@@ -19,8 +19,8 @@ inline MPI_Datatype mpi_type(double*)
 }
 inline MPI_Datatype mpi_type(std::complex<double>*)
 {
-    return MPI_DOUBLE;
-} // 2 doubles
+    return MPI_DOUBLE_COMPLEX;
+}
 } // namespace
 #endif
 
@@ -258,6 +258,35 @@ void allgather_int(int& v, int* all, const ParaWorld& world)
     all[0] = v;
 #endif
 }
+
+template <typename T>
+void gatherv_root(const T* send,
+                  int send_count,
+                  T* recv,
+                  const int* recv_counts,
+                  const int* offsets,
+                  const ParaWorld& world)
+{
+    if (!world.valid()) { return; }
+#ifdef __MPI
+    if (world.size() > 1)
+    {
+        const MPI_Datatype type = mpi_type(recv);
+        MPI_Gatherv(send, send_count, type, recv, recv_counts, offsets, type, 0, world.comm());
+        return;
+    }
+#endif
+    if (send_count > 0)
+    {
+        T* target = recv + offsets[0];
+        std::copy_n(send, send_count, target);
+    }
+    static_cast<void>(recv_counts);
+}
+
+template void gatherv_root<int>(const int*, int, int*, const int*, const int*, const ParaWorld&);
+template void gatherv_root<std::complex<double>>(const std::complex<double>*, int, std::complex<double>*,
+                                                const int*, const int*, const ParaWorld&);
 
 void allgatherv_double(const double* send,
                        const int send_count,
