@@ -104,3 +104,20 @@ the three derivatives locally and reduce per-atom contributions in
 physical k order. The endpoint itself remains read-only except for
 the ordinary k cursor. Requests for original overlap diagnostics
 retain the reference route.
+
+## Batched real density and accepted full-grid blocks
+
+ABACUS_RT_DMR=batch groups streamed local density matrices for the real
+scalar or collinear density. Build the pair and translation plan for the
+current trial only. Each worker owns distinct output images. Within each
+image, sum in the original callback order, including the final short batch.
+An invalid callback latches the failure until the producer has finished its
+collectives. Require complete coverage before publishing the result.
+
+ABACUS_RT_RETAIN=dmk keeps one trial of restored physical density matrices
+for scalar reduced feedback. On acceptance, compare the trial generation,
+representative values, weights, map, layout and phases across the group.
+Move matching blocks and the real-space density together. Rebuild both
+on a miss. Replay and diagnostics use the original restoration route.
+The optional retained buffers have a memory cost proportional to the
+local AO tile times the number of physical k points.

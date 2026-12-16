@@ -7,11 +7,140 @@
 #include "source_base/timer.h"
 #include "source_cell/klist.h"
 #include "source_base/parallel_reduce.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+#include <string>
+#include <type_traits>
 #include <stdexcept>
 
 namespace module_dm
 {
+namespace
+{
+// A plan belongs to a single spin and one stream call. No geometry, field,
+// target pointer or borrowed DMK survives the current trial.
+template <typename TR>
+struct StreamFold
+{
+    using Complex = std::complex<double>;
+    static constexpr int capacity = 32;
+    struct Pair
+    {
+        DmrBlock block;
+        std::vector<std::vector<Complex>> rows;
+    };
+    struct Image
+    {
+        std::size_t pair;
+        std::size_t translation;
+        TR* target;
+    };
+    struct Translation
+    {
+        ModuleBase::Vector3<double> r;
+        Complex field;
+        Complex factor[capacity];
+    };
+    std::vector<Pair> pairs;
+    std::vector<Image> images;
+    std::vector<Translation> translations;
+    int points[capacity];
+    int count = 0;
+    int width = capacity;
+
+    bool prepare(hamilt::HContainer<TR>& container, const Parallel_Orbitals* pv, const int nk,
+        const std::map<ModuleBase::Vector3<int>, Complex>& phase)
+    {
+        if (nk < width) { width = nk; }
+        while (width > 1 && pv->get_local_size() > (1 << 20) / width) { width /= 2; }
+        std::map<ModuleBase::Vector3<int>, std::size_t> slots;
+        pairs.reserve(container.size_atom_pairs());
+        for (int i = 0; i < container.size_atom_pairs(); ++i)
+        {
+            auto& ap = container.get_atom_pair(i);
+            if (ap.get_row_size() == 0 || ap.get_col_size() == 0 || ap.get_R_size() == 0) { continue; }
+            const DmrBlock block = get_dmr_block(pv, ap.get_atom_i(), ap.get_atom_j());
+            if (block.nrows != ap.get_row_size() || block.ncols != ap.get_col_size()
+                || block.row0 != ap.get_begin_row() || block.col0 != ap.get_begin_col()) { return false; }
+            const std::size_t pair = pairs.size();
+            pairs.emplace_back();
+            pairs.back().block = block;
+            pairs.back().rows.resize(width);
+            for (auto& row : pairs.back().rows) { row.resize(block.size()); }
+            for (int ir = 0; ir < ap.get_R_size(); ++ir)
+            {
+                const auto r = ap.get_R_index(ir);
+                const auto entry = slots.emplace(r, translations.size());
+                if (entry.second)
+                {
+                    translations.emplace_back();
+                    auto& t = translations.back();
+                    t.r = ModuleBase::Vector3<double>(r.x, r.y, r.z);
+                    if (!phase.empty()) { t.field = phase.at(r); }
+                }
+                // The HContainer owns one distinct contiguous output for every (pair,R).
+                TR* target = ap.get_HR_values(ir).get_pointer();
+                if (!target) { return false; }
+                images.push_back({pair, entry.first->second, target});
+            }
+        }
+        return true;
+    }
+
+    void push(const int point, const std::vector<Complex>& local, const int ld)
+    {
+        points[count] = point;
+        for (auto& pair : pairs)
+        {
+            const auto& block = pair.block;
+            const Complex* source = local.data() + block.col0 * ld + block.row0;
+            transpose_dmk_block(source, ld, block, pair.rows[count].data());
+        }
+        ++count;
+    }
+
+    void flush(const std::vector<ModuleBase::Vector3<double>>& kvec, const bool with_field)
+    {
+        if (!count || images.empty()) { count = 0; return; }
+        const int nr = translations.size();
+        const int njobs = images.size();
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+        {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+            for (int ir = 0; ir < nr; ++ir)
+            {
+                auto& t = translations[ir];
+                for (int k = 0; k < count; ++k)
+                {
+                    const double angle = ModuleBase::TWO_PI * (kvec[points[k]] * t.r);
+                    t.factor[k] = Complex(std::cos(angle), std::sin(angle));
+                    if (with_field) { t.factor[k] *= t.field; }
+                }
+            }
+            // One writer per output. Keep the producer's exact summation order,
+            // including non-monotone member indices and partial tail batches.
+#ifdef _OPENMP
+#pragma omp for schedule(static, 8)
+#endif
+            for (int j = 0; j < njobs; ++j)
+            {
+                const auto& image = images[j];
+                const auto& rows = pairs[image.pair].rows;
+                const auto& t = translations[image.translation];
+                for (int k = 0; k < count; ++k) { exp_mul_dmk(t.factor[k], rows[k], image.target); }
+            }
+        }
+        count = 0;
+    }
+};
+} // namespace
 
 template <typename TK, typename TR>
 void DensityMatrix<TK, TR>::cal_dmr_from_stream(
@@ -77,13 +206,55 @@ void DensityMatrix<TK, TR>::cal_dmr_from_stream(
     reject_collectively();
     for (auto* container : this->dmr) { container->set_zero(); }
     std::vector<unsigned char> seen(this->_nk * this->spin_mult, 0);
+    const char* mode = std::getenv("ABACUS_RT_DMR");
+    const bool batch = mode && std::strcmp(mode, "batch") == 0
+        && std::is_same<TR, double>::value && (this->nspin == 1 || this->nspin == 2);
+#ifdef __MPI
+    int requested[2] = {static_cast<int>(batch), static_cast<int>(!batch)};
+    Parallel_Reduce::reduce_comm_in_place(requested, 2, MPI_MAX, this->pv->comm());
+    if (requested[0] && requested[1])
+    {
+        throw std::invalid_argument("Rank-inconsistent ABACUS_RT_DMR batch selection");
+    }
+#endif
+    std::vector<StreamFold<TR>> plans;
+    if (batch)
+    {
+        try
+        {
+            plans.resize(this->spin_mult);
+            for (int spin = 0; spin < this->spin_mult; ++spin)
+            {
+                invalid |= !plans[spin].prepare(*this->dmr[spin], this->pv, this->_nk, phase);
+            }
+        }
+        catch (const std::bad_alloc&) { invalid = 1; }
+        catch (const std::length_error&) { invalid = 1; }
+        catch (const std::out_of_range&) { invalid = 1; }
+        catch (const std::string&) { invalid = 1; } // AtomPair::get_HR_values
+        reject_collectively();
+    }
+    const bool with_field = !phase.empty();
     const DmrMemberConsumer consume = [&](const int index, const std::vector<TK>& local) {
+        // Do not throw on one rank or skip the producer's next collective.
+        // The batched consumer latches errors until all ranks leave produce().
+        if (invalid) { return; }
         invalid = index < 0 || index >= static_cast<int>(seen.size())
             || local.size() != static_cast<std::size_t>(this->pv->get_local_size());
         if (!invalid) { invalid |= seen[index] != 0; }
         for (const auto& value : local)
         {
             invalid |= !std::isfinite(value.real()) || !std::isfinite(value.imag());
+        }
+        if (batch)
+        {
+            if (invalid) { return; }
+            seen[index] = 1;
+            auto& plan = plans[index / this->_nk];
+            const int point = index % this->_nk;
+            plan.push(point, local, this->pv->get_row_size());
+            if (plan.count == plan.width) { plan.flush(this->_kvec_d, with_field); }
+            return;
         }
         reject_collectively();
         seen[index] = 1;
@@ -127,8 +298,9 @@ void DensityMatrix<TK, TR>::cal_dmr_from_stream(
         }
     };
     produce(consume);
-    invalid = std::find(seen.begin(), seen.end(), 0) != seen.end();
+    invalid |= std::find(seen.begin(), seen.end(), 0) != seen.end();
     reject_collectively();
+    for (auto& plan : plans) { plan.flush(this->_kvec_d, with_field); }
     // Q already includes normalized occupation/k weights. No 1/Nk here.
     this->_dmr_ready = true;
 }

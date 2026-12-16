@@ -3,6 +3,8 @@
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
+#include <algorithm>
+#include <new>
 #include <stdexcept>
 #include <cmath>
 #include <utility>
@@ -57,6 +59,41 @@ std::vector<double> dmr_points_key(const std::vector<ModuleBase::Vector3<double>
 }
 
 template <typename TR>
+struct UnitaryDmrWorkspace<TR>::Retained
+{
+    K_Vectors::UnitaryStarMap map;
+    std::vector<double> weights;
+    std::vector<std::vector<std::complex<double>>> representatives;
+    std::vector<std::vector<std::complex<double>>> members;
+    unsigned long long previous_version = 0;
+
+    bool matches(const Source& source) const
+    {
+        const auto& live = source.map;
+        if (map.star_sizes.empty() || map.star_sizes.size() != representatives.size()
+            || map.representative_indices.size() != members.size()
+            || source.weights.nr != static_cast<int>(representatives.size())
+            || source.weights.nc <= 0 || !source.weights.c
+            || weights.size() != representatives.size() * source.weights.nc)
+        {
+            return false;
+        }
+        for (const int rep : map.representative_indices)
+        {
+            if (rep < 0 || rep >= source.weights.nr || map.star_sizes[rep] <= 0) { return false; }
+        }
+        return map.full_points == live.full_points && map.full_weights == live.full_weights
+            && map.representative_points == live.representative_points
+            && map.representative_indices == live.representative_indices
+            && map.member_operations == live.member_operations && map.star_sizes == live.star_sizes
+            && map.restoration_indices == live.restoration_indices
+            && map.permitted_operations == live.permitted_operations
+            && std::equal(weights.begin(), weights.end(), source.weights.c)
+            && representatives == source.dmk;
+    }
+};
+
+template <typename TR>
 UnitaryDmrWorkspace<TR>::UnitaryDmrWorkspace(const UnitaryStateLayer layer, const int nspin)
     : layer_(layer), nspin_(nspin) {}
 
@@ -66,6 +103,7 @@ UnitaryDmrWorkspace<TR>::~UnitaryDmrWorkspace() = default;
 template <typename TR>
 void UnitaryDmrWorkspace<TR>::invalidate()
 {
+    retained_.reset();
     density_.reset();
     layout_owner_ = nullptr;
     layout_key_.clear();
@@ -117,6 +155,7 @@ bool UnitaryDmrWorkspace<TR>::try_accept_trial(UnitaryDmrWorkspace& trial,
     std::swap(nnr_, trial.nnr_);
     std::swap(channels_, trial.channels_);
     identity_ = endpoint;
+    trial.retained_.reset();
     trial.identity_ = UnitaryStateIdentity();
     trial.trial_phase_.clear();
     return true;
@@ -147,6 +186,80 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
 }
 
 template <typename TR>
+const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR>::refresh_retained(
+    const UnitaryStateIdentity& identity, const unsigned long long previous_accepted_version,
+    const Source& source, const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase, const MemberProducer& producer)
+{
+    // Never retain the visitor's bounded scratch or depend on callback order.
+    // The ordinary fold validates every member and collective coverage before publication.
+    retained_.reset();
+    std::unique_ptr<Retained> next;
+    try
+    {
+        next.reset(new Retained);
+        next->map = source.map;
+        const int count = source.weights.nr * source.weights.nc;
+        next->weights.assign(source.weights.c, source.weights.c + count);
+        next->previous_version = previous_accepted_version;
+        next->representatives = source.dmk;
+        next->members.resize(source.map.full_points.size());
+    }
+    catch (const std::bad_alloc&)
+    {
+        next.reset();
+    }
+    const MemberProducer record = [&](const MemberConsumer& consume) {
+        producer([&](int index, const std::vector<std::complex<double>>& block) {
+            consume(index, block);
+            if (next)
+            {
+                try { next->members[index] = block; }
+                catch (const std::bad_alloc&) { next.reset(); }
+            }
+        });
+    };
+    const int channels = 1;
+    const auto& values = refresh_stream(identity, source.map.full_points, channels, layout, shape, phase, record);
+    retained_ = std::move(next);
+    return values;
+}
+
+template <typename TR>
+std::unique_ptr<UnitaryFullState> UnitaryDmrWorkspace<TR>::try_accept_retained(
+    UnitaryDmrWorkspace& trial, const unsigned long long trial_version,
+    const UnitaryStateIdentity& endpoint, const Source& source,
+    const Parallel_Orbitals& layout, const Parallel_2D& coefficients,
+    const hamilt::HContainer<TR>& shape,
+    const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase)
+{
+    // A candidate is single-use, including mismatches. Never let a rank enter
+    // the owning restoration while peers are transferring the streamed state.
+    auto saved = std::move(trial.retained_);
+    int miss = !saved || nspin_ != 1 || endpoint.source_version == 0
+        || saved->previous_version != endpoint.source_version - 1
+        || source.weights.nc != coefficients.get_global_col_size()
+        || coefficients.get_global_row_size() != layout.get_global_row_size()
+        || !saved->matches(source);
+#ifdef __MPI
+    unsigned long long minimum = 0;
+    unsigned long long maximum = 0;
+    Parallel_Reduce::reduce_comm(&endpoint.source_version, &minimum, 1, MPI_MIN, layout.comm());
+    Parallel_Reduce::reduce_comm(&endpoint.source_version, &maximum, 1, MPI_MAX, layout.comm());
+    miss |= minimum != maximum || coefficients.blacs_ctxt != layout.blacs_ctxt;
+    Parallel_Reduce::reduce_comm_in_place(&miss, 1, MPI_MAX, layout.comm());
+#endif
+    if (miss) { return nullptr; }
+    std::unique_ptr<UnitaryFullState> state(new UnitaryFullState);
+    state->set_restored_metadata(endpoint, layout, coefficients, source.map, source.weights);
+    state->dmk_ = std::move(saved->members);
+    // The existing transfer verifies the exact step, iteration, generation,
+    // A, translation phases, full order, layout, shape and trial version.
+    if (!try_accept_trial(trial, trial_version, *state, layout, shape, phase)) { return nullptr; }
+    return state;
+}
+
+template <typename TR>
 const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR>::refresh_stream(
     const UnitaryStateIdentity& identity, const std::vector<ModuleBase::Vector3<double>>& points,
     const int channels, const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
@@ -167,6 +280,7 @@ const module_dm::DensityMatrix<std::complex<double>, TR>& UnitaryDmrWorkspace<TR
     {
         ~FinishTimer() { ModuleBase::timer::end("RTDmrWorkspace", "refresh"); }
     } finish_timer;
+    retained_.reset();
     int oversized = full_points.size() > static_cast<std::size_t>(std::numeric_limits<int>::max() / 3);
 #ifdef __MPI
     int collective_oversized = 0;

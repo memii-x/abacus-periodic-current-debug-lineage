@@ -238,6 +238,73 @@ void check_workspace(const int channels)
             consume(0, local(dense)); consume(0, local(dense));
         };
     EXPECT_THROW(streamed.refresh_stream(source, map.full_points, channels, pv, shape, phase, duplicate), std::invalid_argument);
+    if (channels == 1)
+    {
+        using Workspace = ModuleRT::UnitaryDmrWorkspace<TR>;
+        Workspace accepted(ModuleRT::UnitaryStateLayer::Accepted, channels);
+        auto endpoint = source;
+        endpoint.layer = ModuleRT::UnitaryStateLayer::Accepted;
+        endpoint.source_version = 10;
+        const typename Workspace::Source live{map, weights, dmk};
+        const auto record = [&]() {
+            streamed.refresh_retained(source, 9, live, pv, shape, phase, produce);
+        };
+        const auto take = [&]() {
+            return accepted.try_accept_retained(streamed, source.source_version, endpoint,
+                live, pv, coefficient_layout, shape, phase);
+        };
+        record();
+        EXPECT_THROW(streamed.refresh_retained(source, 9, live, pv, shape, phase, incomplete), std::invalid_argument);
+        EXPECT_FALSE(take());
+        record();
+        if (comm_rank == 0) { std::swap(map.restoration_indices[0], map.restoration_indices[1]); }
+        EXPECT_FALSE(take());
+        if (comm_rank == 0) { std::swap(map.restoration_indices[0], map.restoration_indices[1]); }
+        record();
+        if (comm_rank == 0) { weights(0, 0) += 0.25; }
+        EXPECT_FALSE(take());
+        if (comm_rank == 0) { weights(0, 0) -= 0.25; }
+        record();
+        const auto original = dmk;
+        if (!dmk[0].empty()) { dmk[0][0] += 1.0; }
+        EXPECT_FALSE(take());
+        dmk = original;
+        record();
+        endpoint.a_ha.x += 0.125;
+        EXPECT_FALSE(take());
+        endpoint.a_ha.x -= 0.125;
+        record();
+        ++endpoint.source_version;
+        EXPECT_FALSE(take());
+        --endpoint.source_version;
+        record();
+        auto restored = take();
+        ASSERT_TRUE(restored);
+        EXPECT_FALSE(take());
+        EXPECT_EQ(restored->dmk(), state.dmk());
+        EXPECT_EQ(restored->weights()(0, 0), weights(0, 0) / 2);
+        EXPECT_TRUE(restored->coefficients().empty());
+        EXPECT_EQ(restored->restored_dm_gemm_calls(), 0U);
+        verify(accepted.accepted_values(endpoint), 1.0, phase1);
+        const typename Workspace::MemberProducer reversed =
+            [&](const typename Workspace::MemberConsumer& consume) {
+                auto scratch = original[0];
+                consume(1, scratch);
+                for (auto& x : scratch) { x = -x; }
+                consume(0, scratch);
+            };
+        streamed.refresh_retained(source, 9, live, pv, shape, phase, reversed);
+        Workspace other(ModuleRT::UnitaryStateLayer::Accepted, channels);
+        auto ordered = other.try_accept_retained(streamed, source.source_version, endpoint,
+            live, pv, coefficient_layout, shape, phase);
+        ASSERT_TRUE(ordered);
+        EXPECT_EQ(ordered->dmk().at(1), original[0]);
+        auto opposite = original[0];
+        for (auto& x : opposite) { x = -x; }
+        EXPECT_EQ(ordered->dmk().at(0), opposite);
+        EXPECT_EQ(restored->dmk(), state.dmk());
+        verify(accepted.accepted_values(endpoint), 1.0, phase1);
+    }
 
     for (auto& block : dmk) { for (auto& value : block) { value *= 3.0; } }
     source.source_version = 2;

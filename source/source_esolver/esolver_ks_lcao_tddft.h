@@ -196,6 +196,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void prepare_common_phase_history(const UnitCell& ucell, const int electronic_step);
     void transport_image_state(const UnitCell& ucell);
     void weight_dm_rho(const UnitCell& ucell, const int electronic_step, const int iteration);
+    bool retain_trial_dmk() const;
     void restore_trial_density(const UnitCell& ucell, const int electronic_step, const int iteration);
     void capture_accepted_state(const UnitCell& ucell, int electronic_step, int iteration,
                                 bool accept_trial_dmr, bool defer_endpoint);

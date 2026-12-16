@@ -500,9 +500,6 @@ UnitaryFullState restore_unitary_state_impl(
     if (weights_min != weights_max) { throw std::invalid_argument("RT frozen weights differ across ranks"); }
 #endif
     UnitaryFullState result;
-    result.identity_ = identity;
-    result.coefficient_layout_key_ = coefficient_key(coefficient_layout);
-    result.ao_layout_key_ = coefficient_key(ao_layout);
     // DM restoration validates mapping and divides its existing weights once.
     ModuleSymmetry::RestorationWorkCounts dm_work;
     ModuleSymmetry::RestorationWorkCounts wfc_work;
@@ -530,9 +527,23 @@ UnitaryFullState restore_unitary_state_impl(
     }
     result.restored_dm_gemm_calls_ = 2 * dm_work.dense_members;
     result.restored_wfc_gemm_calls_ = wfc_work.dense_members;
+    result.set_restored_metadata(identity, ao_layout, coefficient_layout, mapping, representative_weights);
+    return result;
+}
+
+void UnitaryFullState::set_restored_metadata(const UnitaryStateIdentity& identity,
+    const Parallel_2D& ao_layout, const Parallel_2D& coefficient_layout,
+    const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& representative_weights)
+{
+    identity_ = identity;
+    coefficient_layout_key_ = coefficient_key(coefficient_layout);
+    ao_layout_key_ = coefficient_key(ao_layout);
+    const int nk = mapping.star_sizes.size();
+    const int nbands = representative_weights.nc;
+    const int channels = representative_weights.nr / nk;
     const int full_nk = mapping.full_points.size();
     const int rows = channels * full_nk;
-    result.weights_.create(rows, nbands);
+    weights_.create(rows, nbands);
     for (int spin = 0; spin < channels; ++spin)
     {
         for (int member = 0; member < full_nk; ++member)
@@ -542,12 +553,11 @@ UnitaryFullState restore_unitary_state_impl(
             const int target = spin * full_nk + member;
             for (int band = 0; band < nbands; ++band)
             {
-                result.weights_(target,band) = representative_weights(source,band) / mapping.star_sizes[representative];
+                weights_(target,band) = representative_weights(source,band) / mapping.star_sizes[representative];
             }
         }
     }
-    result.full_points_ = mapping.full_points;
-    return result;
+    full_points_ = mapping.full_points;
 }
 
 UnitaryFullState restore_static_unitary_state(

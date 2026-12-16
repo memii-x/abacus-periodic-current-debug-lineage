@@ -2997,6 +2997,28 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
 }
 
 template <typename TR, typename Device>
+bool ESolver_KS_LCAO_TDDFT<TR, Device>::retain_trial_dmk() const
+{
+#ifdef __MPI
+    // Only a propagated representative sweep returns columns before dm_from_psi.
+    // Startup, native replay and diagnostic captures use the owning route.
+    const bool reduced = this->zone_ && this->zone_->feedback() && !this->zone_->provides_density()
+        && this->inp_->td_fixed_sewing_frame && !this->rt_identity_full_bz_
+        && this->inp_->nspin == 1 && !this->inp_->td_sewing_diagnostics;
+    if (!reduced)
+    {
+        return false;
+    }
+    const char* choice = std::getenv("ABACUS_RT_RETAIN");
+    int retain = choice && std::string(choice) == "dmk";
+    Parallel_Reduce::reduce_min(retain);
+    return retain != 0;
+#else
+    return false;
+#endif
+}
+
+template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& ucell,
                                                          const int electronic_step, const int iteration)
 {
@@ -3073,6 +3095,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
     this->rt_density_source_validator_->validate(this->pelec->wg, identity, representatives, channels,
         this->inp_->nbands, this->rt_sewing_->get_sewing_generation(), this->pv);
     ModuleSymmetry::RestorationWorkCounts work;
+    const ModuleRT::UnitaryDmrWorkspace<double>::Source source{
+        this->rt_unitary_map_, this->pelec->wg, this->dmat.dm->get_dmk_vec()};
     const typename ModuleRT::UnitaryDmrWorkspace<double>::MemberProducer produce =
         [&](const typename ModuleRT::UnitaryDmrWorkspace<double>::MemberConsumer& consume) {
             if (this->inp_->td_fixed_sewing_frame)
@@ -3082,8 +3106,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
                     this->inp_->nspin, this->rt_unitary_map_.permitted_operations, identity.a_ha,
                     electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint);
                 timing.phase("restore_dm_dmr_stream");
-                this->rt_sewing_->visit_shg_dm_blocks(this->kv, this->rt_unitary_map_,
-                    this->dmat.dm->get_dmk_vec(), this->pv, snapshot, identity.a_ha,
+                this->rt_sewing_->visit_shg_dm_blocks(this->kv, source.map,
+                    source.dmk, this->pv, snapshot, identity.a_ha,
                     electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint, consume, work);
             }
             else
@@ -3094,8 +3118,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
             }
         };
     const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
-    const auto& restored = this->rt_trial_density_->refresh_stream(identity, this->rt_unitary_map_.full_points,
-        channels, this->pv, shape, state_phase, produce);
+    const auto& restored = this->retain_trial_dmk()
+        ? this->rt_trial_density_->refresh_retained(identity, this->accepted_source_version_,
+            source, this->pv, shape, state_phase, produce)
+        : this->rt_trial_density_->refresh_stream(identity, source.map.full_points, channels,
+            this->pv, shape, state_phase, produce);
     timing.set_phase_gemm_calls(0, 0);
     timing.phase("dmr_import");
     this->dmat.dm->import_dmr_values(restored, this->pv);
@@ -3162,7 +3189,29 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
     identity.time = electronic_step * this->inp_->td_dt;
     identity.a_ha = this->td_field_manager_->A_state_ha();
     timing.set_source(identity.source_version, identity.sewing_generation);
+    timing.phase("phase_map");
+    std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
+    for (const auto* matrix : this->dmat.dm->get_dmr_vec())
+    {
+        append_state_phase(*matrix, ucell, identity.a_ha, phase);
+    }
+    const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
+    const bool take_stream = accept_trial_dmr && !pack_coefficients && this->retain_trial_dmk();
+    bool reused_dmr = false;
     const auto restore = [&]() {
+        if (take_stream)
+        {
+            timing.phase("accept_streamed_dmk");
+            const ModuleRT::UnitaryDmrWorkspace<double>::Source source{
+                this->rt_unitary_map_, this->pelec->wg, this->dmat.dm->get_dmk_vec()};
+            auto retained = this->rt_accepted_density_->try_accept_retained(*this->rt_trial_density_,
+                this->trial_source_version_, identity, source, this->pv, coefficients, shape, phase);
+            if (retained)
+            {
+                reused_dmr = true;
+                return std::move(*retained);
+            }
+        }
         if (this->rt_identity_full_bz_)
         {
             timing.phase("identity_state_copy");
@@ -3194,17 +3243,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::capture_accepted_state(const UnitCell& u
         timing.phase("make_full_psi");
         full_psi = ModuleRT::make_unitary_psi(state, this->pv, coefficients);
     }
-    timing.phase("phase_map");
-    std::map<ModuleBase::Vector3<int>, std::complex<double>> phase;
-    for (const auto* matrix : this->dmat.dm->get_dmr_vec())
-    {
-        append_state_phase(*matrix, ucell, identity.a_ha, phase);
-    }
-    const auto& shape = *this->dmat.dm->get_dmr_ptr(1);
     timing.phase("dmr_accept_trial");
-    const bool reused_dmr = accept_trial_dmr && !this->rt_identity_full_bz_ && this->rt_trial_density_
-        && this->rt_accepted_density_->try_accept_trial(*this->rt_trial_density_,
+    // A failed source match requires recomputing both Q and DMR together.
+    if (!take_stream && accept_trial_dmr && !this->rt_identity_full_bz_ && this->rt_trial_density_)
+    {
+        reused_dmr = this->rt_accepted_density_->try_accept_trial(*this->rt_trial_density_,
             this->trial_source_version_, state, this->pv, shape, phase);
+    }
     if (!reused_dmr)
     {
         timing.phase("dmr_refresh");

@@ -38,6 +38,23 @@ public:
         const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase);
     using MemberConsumer = std::function<void(int, const std::vector<std::complex<double>>&)>;
     using MemberProducer = std::function<void(const MemberConsumer&)>;
+    // The producer must be the endpoint visitor for this exact representative source.
+    struct Source
+    {
+        const K_Vectors::UnitaryStarMap& map;
+        const ModuleBase::matrix& weights;
+        const std::vector<std::vector<std::complex<double>>>& dmk;
+    };
+    const module_dm::DensityMatrix<std::complex<double>, TR>& refresh_retained(
+        const UnitaryStateIdentity& identity, unsigned long long previous_accepted_version,
+        const Source& source, const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
+        const MemberProducer& producer);
+    std::unique_ptr<UnitaryFullState> try_accept_retained(UnitaryDmrWorkspace& trial,
+        unsigned long long trial_version, const UnitaryStateIdentity& endpoint, const Source& source,
+        const Parallel_Orbitals& layout, const Parallel_2D& coefficients,
+        const hamilt::HContainer<TR>& shape,
+        const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase);
     const module_dm::DensityMatrix<std::complex<double>, TR>& refresh_stream(
         const UnitaryStateIdentity& identity, const std::vector<ModuleBase::Vector3<double>>& points,
         int channels, const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
@@ -50,6 +67,8 @@ private:
         const Parallel_Orbitals& layout, const hamilt::HContainer<TR>& shape,
         const std::map<ModuleBase::Vector3<int>, std::complex<double>>& phase,
         const MemberProducer& producer);
+    struct Retained;
+    std::unique_ptr<Retained> retained_;
     const UnitaryStateLayer layer_;
     const int nspin_;
     std::unique_ptr<module_dm::DensityMatrix<std::complex<double>, TR>> density_;

@@ -102,6 +102,10 @@ public:
 
 private:
     UnitaryFullState() = default;
+    template <typename TR> friend class UnitaryDmrWorkspace;
+    void set_restored_metadata(const UnitaryStateIdentity& identity,
+        const Parallel_2D& ao_layout, const Parallel_2D& coefficient_layout,
+        const K_Vectors::UnitaryStarMap& mapping, const ModuleBase::matrix& representative_weights);
     UnitaryStateIdentity identity_;
     std::vector<std::vector<std::complex<double>>> coefficients_;
     std::vector<std::vector<std::complex<double>>> dmk_;
