@@ -814,3 +814,14 @@ the same displacement also supplies powers used by the normalized solid
 harmonics. Moving an atom replaces those values on a cache miss. Radial
 table values remain specific to each orbital pair. RT_FORCE_DIPOLE is
 inside RT_FORCE_WINDOW and must not be added to it.
+
+### Trial-only residual products
+
+The scalar CPU option `ABACUS_RT_RESPONSE=residual` forms density
+matrix and potential differences in double precision on one geometry.
+Only unaccepted grid products use float. Iterations 2 and 4 use the
+interlaced mesh. Iteration 3 uses every mesh point and refreshes the
+temporary references with its correction. In particular it still
+cannot accept convergence. Both the first and the accepting evaluations
+use the ordinary full double precision map. Forces and outputs retain
+their existing paths. The method can change the SCF trajectory.

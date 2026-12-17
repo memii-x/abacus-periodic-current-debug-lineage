@@ -1108,16 +1108,19 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                                    && this->pw_rhod->nplane > 0),
                                  !(blocking && std::string(study) == "field"),
                                  !(blocking && std::string(study) == "field_reuse"),
-                                 !(allow && contracting && std::string(request) == "interlaced"
+                                 !(allow && contracting && (std::string(request) == "interlaced"
+                                                           || std::string(request) == "residual")
                                    && !this->pw_rhod->gamma_only && this->pw_rhod->nx >= 4
                                    && this->pw_rhod->ny >= 4 && this->pw_rhod->nz >= 4
                                    && this->pw_rhod->nx%2 == 0 && this->pw_rhod->ny%2 == 0
                                    && this->pw_rhod->nz%2 == 0 && this->pw_rhod->nplane > 0
-                                   && this->pw_rhod->npw > 0)};
-            Parallel_Reduce::reduce_all(unavailable, 11);
+                                   && this->pw_rhod->npw > 0),
+                                 !(allow && std::string(request) == "residual")};
+            Parallel_Reduce::reduce_all(unavailable, 12);
             const bool no_field = unavailable[8] && unavailable[9];
             if (!unavailable[10]) { panel_response.mesh.interlace(*this->pw_rhod); }
-            mesh_sequence = !unavailable[7];
+            panel_response.residual_products = !unavailable[10] && !unavailable[11];
+            mesh_sequence = !unavailable[7] || panel_response.residual_products;
             if (!unavailable[6] || !no_field) { weighted_fit = secants->use_weighted_stencil(*this->pw_rhod); }
             if (!no_field) { field_fit = secants->enable_field(*this->pw_rhod); }
             if (field_fit && !unavailable[9]) { secants->reuse_field(); }
@@ -1176,6 +1179,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (mesh_sequence) { direct_step.set_sequence_proposal(proposal); }
         else { direct_step.set_proposal(proposal); }
         panel_response.begin(proposal);
+        panel_response.mesh.refresh(panel_response.narrow() && iter == 3);
         {
             ModuleGint::PanelResponse::Scope view(preview ? &panel_response : nullptr);
             this->hamilt2rho(ucell, totstep, iter, this->diag_ethr);
@@ -1186,10 +1190,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             Parallel_Reduce::reduce_all(missing);
             response_ready = !missing;
             scf_log << "RT_PANEL_RESPONSE q=" << this->totstep << " iter=" << iter
-                    << " bcc=" << panel_response.mesh.interlaced()
+                    << " bcc=" << (panel_response.mesh.interlaced() && !panel_response.mesh.refreshing())
+                    << " narrow=" << panel_response.narrow() << " refresh=" << panel_response.mesh.refreshing()
                     << " projected_s=" << panel_response.mesh.projection_seconds()
                     << " sequence=" << mesh_sequence << " mesh=" << panel_response.sampled << " ratio=" << panel_response.ratio << " proposal=" << proposal << " complete=" << panel_response.complete()
-                    << " skipped=" << panel_response.skipped << " possible=" << panel_response.possible
+                    << " skipped=" << (panel_response.mesh.refreshing() ? 0 : panel_response.skipped) << " possible=" << panel_response.possible
                     << " drho=" << this->drho << '\n';
         }
 

@@ -67,7 +67,10 @@ class PeriodicTrial
         return true;
     }
 
-    // The full field remains the anchor until the next unabridged trial.
+    // A full-resolution delta can re-anchor a later proposal. The actual
+    // convergence check never reads these transient values.
+    void refresh(bool on) { refresh_ = on; }
+    bool refreshing() const { return refresh_; }
     const double* field(const double* in, bool predict)
     {
         if (!predict)
@@ -76,7 +79,8 @@ class PeriodicTrial
             return in;
         }
         for (std::size_t k = 0; k < work_.size(); ++k) { work_[k] = in[k] - potential_[k]; }
-        transform(work_.data(), true);
+        if (refresh_) { std::copy_n(in, work_.size(), potential_.begin()); }
+        else { transform(work_.data(), true); }
         return work_.data();
     }
 
@@ -89,10 +93,12 @@ class PeriodicTrial
     void add_density(double* rho, bool predict)
     {
         if (!predict) { density_ = work_; }
-        else { transform(work_.data(), false); }
+        else if (!refresh_) { transform(work_.data(), false); }
         for (std::size_t k = 0; k < work_.size(); ++k)
         {
-            rho[k] += predict ? density_[k] + work_[k] : work_[k];
+            const double value = predict ? density_[k] + work_[k] : work_[k];
+            rho[k] += value;
+            if (refresh_) { density_[k] = value; }
         }
     }
 
@@ -117,6 +123,7 @@ class PeriodicTrial
     std::vector<double> weight_;
     mutable std::vector<std::complex<double>> spectrum_;
     mutable double seconds_ = 0.0;
+    bool refresh_ = false;
     int nx_ = 0;
     int ny_ = 0;
     int nz_ = 0;

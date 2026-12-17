@@ -73,6 +73,12 @@ struct PanelResponse
     std::vector<unsigned char> selected;
     std::vector<PanelTile> compact;
     bool predict = false;
+    bool residual_products = false;
+    bool narrow() const { return residual_products && predict && sampled; }
+    const PanelTile& trial_tile(const PanelTile& full, int i) const
+    {
+        return mesh.refreshing() ? full : compact[i];
+    }
     int density_calls = 0;
     int potential_calls = 0;
     double ratio = 0.0;
@@ -85,8 +91,7 @@ struct PanelResponse
     std::size_t possible = 0;
 
     // Finish each sequence of compact predictions with a full evaluation.
-    // In the longer sequence all increments still refer to the first
-    // complete evaluation at this geometry, never to another increment.
+    // A full-grid residual trial may refresh the reference at iteration 3.
     static bool use_increment(int iteration, int limit, bool sequence)
     {
         if (iteration < 2 || iteration > 4 || iteration >= limit) { return false; }

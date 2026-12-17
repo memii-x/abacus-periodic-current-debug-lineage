@@ -341,6 +341,36 @@ TEST(PanelResponseTest, SequenceEndsOnFullEvaluation)
     }
 }
 
+TEST(PeriodicTrialTest, SubtractBeforeNarrowingAndRefreshOnlyTrial)
+{
+    ModuleGint::PanelResponse response;
+    response.sampled = response.residual_products = true;
+    auto& mesh = response.mesh;
+    ASSERT_TRUE(mesh.init(4, 6, 1));
+    std::vector<double> v(24, 4.0);
+    std::vector<double> rho(24, 0.0);
+    mesh.field(v.data(), false);
+    std::fill_n(mesh.increment(), 24, 0.5);
+    mesh.add_density(rho.data(), false);
+    const double delta = std::ldexp(1.0, -32);
+    response.begin(true);
+    mesh.refresh(response.narrow());
+    for (double& value : v) { value += delta; }
+    const double* diff = mesh.field(v.data(), true);
+    EXPECT_DOUBLE_EQ(delta, static_cast<float>(diff[0]));
+    std::fill_n(mesh.increment(), 24, delta);
+    mesh.add_density(rho.data(), true);
+    for (double value : rho) { EXPECT_DOUBLE_EQ(1.0 + delta, value); }
+    mesh.refresh(false);
+    EXPECT_DOUBLE_EQ(0.0, mesh.field(v.data(), true)[0]);
+    std::fill_n(mesh.increment(), 24, 0.0);
+    std::fill(rho.begin(), rho.end(), 0.0);
+    mesh.add_density(rho.data(), true);
+    for (double value : rho) { EXPECT_DOUBLE_EQ(0.5 + delta, value); }
+    response.begin(false);
+    EXPECT_FALSE(response.narrow());
+}
+
 TEST(PeriodicTrialTest, SuccessiveIncrementsKeepFullReference)
 {
     ModuleGint::PeriodicTrial mesh;

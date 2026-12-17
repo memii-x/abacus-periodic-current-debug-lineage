@@ -267,7 +267,7 @@ bool supported(GintInfo& info, const ScalarBank& bank)
     return true;
 }
 
-template<int rows, int inner, int stride>
+template<int rows, int inner, int stride, class Real = double>
 struct Kernels
 {
     int ready = 0;
@@ -282,8 +282,8 @@ struct Kernels
         {
             const int n = potential ? inner : length;
             const int k = potential ? length : inner;
-            const auto shape = libxsmm_create_gemm_shape(stride, n, k, stride, inner, stride, LIBXSMM_DATATYPE_F64,
-                LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64);
+            const auto type = sizeof(Real) == sizeof(float) ? LIBXSMM_DATATYPE_F32 : LIBXSMM_DATATYPE_F64;
+            const auto shape = libxsmm_create_gemm_shape(stride, n, k, stride, inner, stride, type, type, type, type);
             fn[length] = libxsmm_dispatch_gemm(shape, flags, LIBXSMM_GEMM_PREFETCH_NONE);
             if (fn[length]) ++ready;
         }
@@ -292,15 +292,15 @@ struct Kernels
 #endif
     }
     template<bool Potential>
-    void add(int length, const double* a, const double* b, double* c) const
+    void add(int length, const Real* a, const Real* b, Real* c) const
     {
 #ifdef ABACUS_GINT_XSMM
         const auto kernel = fn[length];
         if (kernel)
         {
             libxsmm_gemm_param args{};
-            args.a.primary = const_cast<double*>(a);
-            args.b.primary = const_cast<double*>(b);
+            args.a.primary = const_cast<Real*>(a);
+            args.b.primary = const_cast<Real*>(b);
             args.c.primary = c;
             kernel(&args);
             return;
@@ -309,7 +309,7 @@ struct Kernels
         const char trans = Potential ? 'T' : 'N';
         const int n = Potential ? inner : length;
         const int k = Potential ? length : inner;
-        BlasConnector::gemm_cm('N', trans, stride, n, k, 1.0, a, stride, b, inner, 1.0, c, stride);
+        BlasConnector::gemm_cm('N', trans, stride, n, k, Real(1), a, stride, b, inner, Real(1), c, stride);
     }
 };
 
@@ -464,41 +464,43 @@ bool supported(GintInfo& info, const ScalarBank& bank)
     return true;
 }
 
+template<class Real>
 struct Products
 {
-    panel13::Kernels<limit,13,16> a;
-    panel13::Kernels<limit,27,16> b;
-    panel13::Kernels<limit,13,32> c;
-    panel13::Kernels<limit,27,32> d;
+    panel13::Kernels<limit,13,16,Real> a;
+    panel13::Kernels<limit,27,16,Real> b;
+    panel13::Kernels<limit,13,32,Real> c;
+    panel13::Kernels<limit,27,32,Real> d;
 
     explicit Products(bool potential) : a(potential), b(potential), c(potential), d(potential) {}
 
     int count() const { return a.ready + b.ready + c.ready + d.ready; }
 
     template<bool potential>
-    void add(int w, int ld, int n, const double* left, const double* right, double* out) const
+    void add(int w, int ld, int n, const Real* left, const Real* right, Real* out) const
     {
         if (ld == 16)
         {
-            if (w == 13) a.add<potential>(n, left, right, out);
-            else b.add<potential>(n, left, right, out);
+            if (w == 13) a.template add<potential>(n, left, right, out);
+            else b.template add<potential>(n, left, right, out);
         }
         else
         {
-            if (w == 13) c.add<potential>(n, left, right, out);
-            else d.add<potential>(n, left, right, out);
+            if (w == 13) c.template add<potential>(n, left, right, out);
+            else d.template add<potential>(n, left, right, out);
         }
     }
 };
 
-template<bool potential>
-const Products& kernels()
+template<bool potential, class Real = double>
+const Products<Real>& kernels()
 {
-    static const Products table(potential);
+    static const Products<Real> table(potential);
     return table;
 }
 
-void pack(const ScalarBank& dm, double* dst, int workers, bool points, const double* difference)
+template<class Real>
+void pack(const ScalarBank& dm, Real* dst, int workers, bool points, const double* difference)
 {
     const int count = static_cast<int>(dm.size_atom_pairs());
     const double* src = dm.get_wrapper();
@@ -512,7 +514,7 @@ void pack(const ScalarBank& dm, double* dst, int workers, bool points, const dou
         for (int image = 0; image < static_cast<int>(pair.get_R_size()); ++image)
         {
             const double* in = pair.get_pointer(image);
-            double* out = dst + padded(in - src);
+            Real* out = dst + padded(in - src);
             if (difference) { in = difference + (in - src); }
             const auto r = pair.get_R_index(image);
             const bool self = pair.get_atom_i() == pair.get_atom_j() && !r.x && !r.y && !r.z;
@@ -527,7 +529,7 @@ void pack(const ScalarBank& dm, double* dst, int workers, bool points, const dou
                     }
                     continue;
                 }
-                double* row = out + i * ld;
+                Real* row = out + i * ld;
                 if (self)
                 {
                     // Match SYMM's choice of the lower row-major triangle.
@@ -581,7 +583,7 @@ void density(const PanelTile& t, const double* dm, double* y, double* rho, RhoCl
              const PanelResponse::Mask* mask)
 {
     if (t.orbitals.empty()) return;
-    const Products& table = kernels<false>();
+    const auto& table = kernels<false>();
     double sum[limit] = {};
     std::size_t next = 0;
     for (int j = 0; j < static_cast<int>(t.atoms.size()); ++j)
@@ -650,6 +652,88 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
         }
     }
 }
+
+// Only increments enter the float products. The reference and its inputs
+// remain double. Each worker converts one tile into private scratch.
+struct ResidualPanel
+{
+    float buffer[limit * widest];
+
+    static void convert(const PanelTile& t, bool points, float* x)
+    {
+        if (!points)
+        {
+            std::copy(t.orbitals.begin(), t.orbitals.end(), x);
+            return;
+        }
+        for (const auto& a : t.atoms)
+        {
+            for (int i = 0; i < t.rows; ++i)
+            {
+                for (int j = 0; j < a.width; ++j)
+                {
+                    x[a.start*t.rows+i*a.width+j] = t.orbitals[(a.start+j)*t.rows+i];
+                }
+            }
+        }
+    }
+
+    void deposit(const PanelTile& t, const float* x, const float* dm, double* rho,
+                 const Products<float>& ops)
+    {
+        double sum[limit] = {};
+        std::size_t next = 0;
+        for (int j = 0; j < static_cast<int>(t.atoms.size()); ++j)
+        {
+            const auto& b = t.atoms[j];
+            const int ld = pitch(b.width);
+            std::fill_n(buffer, ld*t.rows, 0.f);
+            while (next < t.density.size() && t.density[next].right == j)
+            {
+                const auto& pair = t.density[next++];
+                const auto& a = t.atoms[pair.left];
+                ops.add<false>(a.width, ld, pair.rows, dm + padded(pair.offset),
+                               x + a.start*t.rows + pair.first*a.width, buffer + pair.first*ld);
+            }
+            const float* phi = x + b.start*t.rows;
+            for (int m = 0; m < t.rows; ++m)
+            {
+                float local = 0.f;
+                for (int u = 0; u < b.width; ++u) { local += phi[m*b.width+u] * buffer[m*ld+u]; }
+                sum[m] += local;
+            }
+        }
+        for (int m = 0; m < t.rows; ++m) { rho[t.index[m]] += sum[m]; }
+    }
+
+    void project(const PanelTile& t, const float* x, const double* dv, double dr3, float* out,
+                 const Products<float>& ops)
+    {
+        float scale[limit];
+        for (int m = 0; m < t.rows; ++m) { scale[m] = dv[t.index[m]] * dr3; }
+        std::size_t next = 0;
+        for (int j = 0; j < static_cast<int>(t.atoms.size()); ++j)
+        {
+            if (next == t.potential.size() || t.potential[next].right != j) { continue; }
+            const auto& b = t.atoms[j];
+            const int ld = pitch(b.width);
+            const float* phi = x + b.start*t.rows;
+            for (int m = 0; m < t.rows; ++m)
+            {
+                float* row = buffer + m*ld;
+                for (int u = 0; u < b.width; ++u) { row[u] = scale[m] * phi[m*b.width+u]; }
+                std::fill(row+b.width, row+ld, 0.f);
+            }
+            while (next < t.potential.size() && t.potential[next].right == j)
+            {
+                const auto& pair = t.potential[next++];
+                const auto& a = t.atoms[pair.left];
+                ops.add<true>(a.width, ld, pair.rows, buffer+pair.first*ld,
+                              x + a.start*t.rows + pair.first*a.width, out+padded(pair.offset));
+            }
+        }
+    }
+};
 
 // Normalized squared AO amplitudes give the same decision for both
 // orientations of a pair and for both directions of the grid mapping.
@@ -1329,6 +1413,32 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
         if (delta) { response->density.difference(dm.get_wrapper(), response->work); }
         else { response->density.capture(dm.get_wrapper(), size_, rho, extent); }
     }
+    if (sampled && response->narrow())
+    {
+        const auto& ops = mixed::kernels<false, float>();
+        const bool full = response->mesh.refreshing();
+        const auto width = max_tile(full ? tiles_ : response->compact);
+        std::unique_ptr<float[]> phi(new float[workers*width]);
+        std::unique_ptr<float[]> matrix(new float[mixed::padded(size_)]);
+        mixed::pack(dm, matrix.get(), workers, false, response->work.data());
+        if (full) { std::copy_n(dm.get_wrapper(), size_, response->density.input.begin()); }
+#pragma omp parallel num_threads(workers)
+        {
+            mixed::ResidualPanel worker;
+            float* columns = phi.get() + width*worker_id();
+#pragma omp for schedule(dynamic)
+            for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
+            {
+                const auto& t = response->trial_tile(tiles_[i], i);
+                if (t.orbitals.empty()) { continue; }
+                worker.convert(t, full && points_, columns);
+                worker.deposit(t, columns, matrix.get(), rho, ops);
+            }
+        }
+        ++response->density_calls;
+        ModuleBase::timer::end("PauliGrid","scalar_density");
+        return true;
+    }
     if (variable_)
     {
         mixed::pack(dm, packed.get(), workers, !sampled && points_ != nullptr, delta ? response->work.data() : nullptr);
@@ -1474,20 +1584,37 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
             response->potential.capture(vl, extent, hr.get_wrapper(), size_);
         }
     }
+    const bool narrow = sampled && response->narrow();
+    const bool full = narrow && response->mesh.refreshing();
+    const auto width = narrow ? max_tile(full ? tiles_ : response->compact) : 0;
+    const auto* ops = narrow ? &mixed::kernels<true, float>() : nullptr;
+    std::unique_ptr<float[]> phi(narrow ? new float[width*workers] : nullptr);
+    std::unique_ptr<float[]> contributions(narrow ? new float[span*workers] : nullptr);
 #pragma omp parallel num_threads(workers)
     {
+        mixed::ResidualPanel worker;
         const int me = worker_id();
         int active = 1;
 #ifdef _OPENMP
         active = omp_get_num_threads();
 #endif
         double* out = partial.get() + me * span;
-        std::fill_n(out, span, 0.0);
+        float* change = narrow ? contributions.get()+me*span : nullptr;
+        if (narrow) { std::fill_n(change, span, 0.f); }
+        else { std::fill_n(out, span, 0.0); }
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
             double* work = scratch.get() + me * stride;
-            if (jit_) shape->potential(tiles_[i], vl, dr3, work, out);
+            if (narrow)
+            {
+                const auto& t = response->trial_tile(tiles_[i], i);
+                if (t.orbitals.empty()) { continue; }
+                float* columns = phi.get() + me*width;
+                worker.convert(t, full && points_, columns);
+                worker.project(t, columns, vl, dr3, change, *ops);
+            }
+            else if (jit_) shape->potential(tiles_[i], vl, dr3, work, out);
             else if (sampled) mixed::potential(response->compact[i], vl, dr3, work, out, nullptr, nullptr);
             else if (variable_) mixed::potential(tiles_[i], vl, dr3, work, out, points_,
                                                 delta ? response->mask(i) : nullptr);
@@ -1506,7 +1633,16 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                     double sum = 0.0;
                     const auto index = jit_ ? ((b.offset/panel13::w)+r)*panel13::ld+c
                                      : variable_ ? mixed::padded(b.offset) + r * mixed::pitch(b.cols) + c : k;
-                    for (int t = 0; t < active; ++t) sum += partial[t*span + index];
+                    for (int t = 0; t < active; ++t)
+                    {
+                        sum += narrow ? contributions[t*span+index] : partial[t*span+index];
+                    }
+                    if (full)
+                    {
+                        response->potential.output[k] += sum;
+                        sum = response->potential.output[k];
+                        if (b.reverse != size_) { response->potential.output[b.reverse+c*b.rows+r] = sum; }
+                    }
                     hr.get_wrapper()[k] += sum;
                     if (b.reverse != size_) hr.get_wrapper()[b.reverse + c*b.rows + r] += sum;
                 }
@@ -1515,8 +1651,8 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
     }
     if (response)
     {
-        if (delta) { response->potential.add(hr.get_wrapper()); }
-        else { response->potential.finish(hr.get_wrapper()); }
+        if (delta && !full) { response->potential.add(hr.get_wrapper()); }
+        if (!delta) { response->potential.finish(hr.get_wrapper()); }
         ++response->potential_calls;
     }
     return true;
