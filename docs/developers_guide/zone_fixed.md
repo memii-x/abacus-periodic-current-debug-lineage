@@ -825,3 +825,14 @@ temporary references with its correction. In particular it still
 cannot accept convergence. Both the first and the accepting evaluations
 use the ordinary full double precision map. Forces and outputs retain
 their existing paths. The method can change the SCF trajectory.
+
+### One adjacency pass per geometry
+
+For a non-Gamma scalar orbital layout, `ABACUS_RT_ADJ=once` computes
+the local row and column counts separately. Each thread scans the list
+of one atom in native order and tests indirect connections only against
+projector centers already reached by that atom. The two cutoff tests
+keep strict inequalities. After concatenation the per-atom dimensions,
+offsets and periodic records are checked against the old implementation
+on first use. The old result is used on that call. Every call rebuilds
+adjacency at the current geometry. No old neighbor graph is assumed.

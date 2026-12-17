@@ -1,3 +1,4 @@
+#include <chrono>
 #include <cstdio>
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_hamilt/module_gint/gint.h"
@@ -2913,9 +2914,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
         td_p->set_A_prop(istep, td_field_manager_->A_state_ha());
     }
 
+    const auto begin_host = std::chrono::steady_clock::now();
     ESolver_KS_LCAO<std::complex<double>, TR>::after_scf(ucell, istep, conv_esolver);
+    const auto begin_readout = std::chrono::steady_clock::now();
 
     this->observe_rt_accepted_state(ucell, istep, conv_esolver);
+    if (std::getenv("ABACUS_RT_ADJ"))
+    {
+        std::ostringstream line;
+        line << "RT_POST step=" << istep << " host=" << std::chrono::duration<double>(begin_readout-begin_host).count()
+             << " readout=" << std::chrono::duration<double>(std::chrono::steady_clock::now()-begin_readout).count() << '\n';
+        std::cout << line.str();
+    }
 
     ModuleBase::timer::end(this->classname, "after_scf");
 }

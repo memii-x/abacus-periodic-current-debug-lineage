@@ -1,4 +1,8 @@
 #include "esolver_ks_lcao.h"
+#include <chrono>
+#include <cstdlib>
+#include <sstream>
+#include <iostream>
 #include "source_lcao/module_ri/exx_density_state.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
@@ -147,6 +151,8 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     ModuleBase::TITLE("ESolver_KS_LCAO", "before_scf");
     ModuleBase::timer::start("ESolver_KS_LCAO", "before_scf");
 
+    using Clock = std::chrono::steady_clock;
+    const auto start_setup = Clock::now();
     //! 1) call before_scf() of ESolver_KS.
     ESolver_KS::before_scf(ucell, istep);
 
@@ -159,6 +165,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     atom_arrange::search(PARAM.globalv.search_pbc, GlobalV::ofs_running,
       this->gd, ucell, search_radius, this->inp_->test_atom_input);
 
+    const auto start_grid = Clock::now();
     //! 4) initialize NAO basis set
     // here new is a unique pointer, which will be deleted automatically
     gint_info_.reset(
@@ -193,7 +200,9 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     // 7) For each atom, calculate the adjacent atoms in different cells
     // and allocate the space for H(R) and S(R).
     // If k point is used here, allocate HlocR after atom_arrange.
+    const auto start_pairs = Clock::now();
     this->RA.for_2d(ucell, this->gd, this->pv, PARAM.globalv.gamma_only_local, PARAM.globalv.npol, orb_.cutoffs());
+    const auto start_matrix = Clock::now();
     if (this->inp_->out_level != "m" && !PARAM.globalv.gamma_only_local)
     {
         ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "ParaV.nnr", this->pv.nnr);
@@ -241,6 +250,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     }
     this->dmat.dm->init_dmr(*hamilt_lcao->getHR());
 
+    const auto start_density = Clock::now();
     // 13.1) decide the strategy for initializing DMR and HR
     if(istep == 0)//if the first scf step, readin DMR from file,
     {
@@ -284,6 +294,19 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
         rdmft_solver.update_ion(ucell, *(this->pw_rho), this->locpp.vloc, this->sf.strucFac);
     }
 
+    if (std::getenv("ABACUS_RT_ADJ"))
+    {
+        const auto done = Clock::now();
+        std::ostringstream line;
+        line << "RT_PREP step=" << istep
+             << " search=" << std::chrono::duration<double>(start_grid-start_setup).count()
+             << " grid=" << std::chrono::duration<double>(start_pairs-start_grid).count()
+             << " adj=" << std::chrono::duration<double>(start_matrix-start_pairs).count()
+             << " matrix=" << std::chrono::duration<double>(start_density-start_matrix).count()
+             << " init=" << std::chrono::duration<double>(done-start_density).count()
+             << " total=" << std::chrono::duration<double>(done-start_setup).count() << '\n';
+        std::cout << line.str();
+    }
     ModuleBase::timer::end("ESolver_KS_LCAO", "before_scf");
     return;
 }

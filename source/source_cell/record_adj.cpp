@@ -1,4 +1,10 @@
 #include "record_adj.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <sstream>
 #include "source_base/timer.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 
@@ -68,6 +74,94 @@ static bool is_adjacent(const UnitCell& ucell,
     return false;
 }
 
+namespace
+{
+using Records = std::vector<std::array<int, 5>>;
+
+// The local row and column maps are independent. Count each atom once,
+// including atoms for which this rank owns no rows or no columns.
+void single_pass(Record_adj& result, const UnitCell& cell, const Grid_Driver& grid,
+                 Parallel_Orbitals& pv, const std::vector<double>& cutoff)
+{
+    const int n = cell.nat;
+    std::vector<int> rows(n, 0);
+    std::vector<int> cols(n, 0);
+    std::vector<double> beta(cell.ntype);
+    for (int t = 0; t < cell.ntype; ++t) { beta[t] = cell.infoNL->get_rcut_max(t); }
+    for (int i = 0; i < n; ++i)
+    {
+        const int type = cell.iat2it[i];
+        const int first = cell.itiaiw2iwt(type, cell.iat2ia[i], 0);
+        for (int k = first; k < first+cell.atoms[type].nw; ++k)
+        {
+            rows[i] += pv.global2local_row(k) >= 0;
+            cols[i] += pv.global2local_col(k) >= 0;
+        }
+    }
+
+    std::vector<Records> ordered(n);
+    result.na_proc = n;
+    result.na_each.resize(n);
+    result.info_offset.resize(n);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+    for (int i = 0; i < n; ++i)
+    {
+        const int type = cell.iat2it[i];
+        const int atom = cell.iat2ia[i];
+        const auto& origin = cell.atoms[type].tau[atom];
+        AdjacentAtomInfo list;
+        grid.Find_atom(cell, type, atom, &list);
+        auto& images = ordered[i];
+        images.reserve(list.adj_num+1);
+        std::vector<int> centers;
+        centers.reserve(list.adj_num+1);
+        // For every candidate j, the first leg i--beta is identical.
+        for (int k = 0; k <= list.adj_num; ++k)
+        {
+            const double distance = (list.adjacent_tau[k] - origin).norm() * cell.lat0;
+            if (distance < cutoff[type] + beta[list.ntype[k]]) { centers.push_back(k); }
+        }
+        int columns = 0;
+        for (int j = 0; j <= list.adj_num; ++j)
+        {
+            const int t = list.ntype[j];
+            const auto& target = list.adjacent_tau[j];
+            const double distance = (target - origin).norm() * cell.lat0;
+            if (!(distance < cutoff[type] + cutoff[t]))
+            {
+                const auto reaches = [&](int k) {
+                    const double leg = (list.adjacent_tau[k] - target).norm() * cell.lat0;
+                    return leg < cutoff[t] + beta[list.ntype[k]];
+                };
+                if (!std::any_of(centers.begin(), centers.end(), reaches)) { continue; }
+            }
+            const auto& shift = list.box[j];
+            images.push_back({{shift.x, shift.y, shift.z, t, list.natom[j]}});
+            columns += cols[cell.itia2iat(t, list.natom[j])];
+        }
+        result.na_each[i] = static_cast<int>(images.size());
+        pv.nlocdim[i] = rows[i] * columns;
+    }
+    int count = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        result.info_offset[i] = count;
+        count += result.na_each[i];
+        pv.nlocstart[i] = pv.nnr;
+        pv.nnr += pv.nlocdim[i];
+    }
+    result.info.resize(count);
+    for (int i = 0; i < n; ++i)
+    {
+        std::copy(ordered[i].begin(), ordered[i].end(), result.info.begin()+result.info_offset[i]);
+    }
+    // The serial count leaves the driver's default view on the last atom.
+    grid.Find_atom(cell, cell.iat2it[n-1], cell.iat2ia[n-1]);
+}
+} // namespace
+
 //--------------------------------------------
 // This will record the orbitals according to
 // HPSEPS's 2D block division.
@@ -93,11 +187,40 @@ void Record_adj::for_2d(const UnitCell& ucell,
         pv.nnr = 0;
     }
 
-    this->count_adjacent(ucell, grid_d, pv, gamma_only, npol, orb_cutoff);
-
-    this->allocate_info();
-
-    this->fill_info(ucell, grid_d, orb_cutoff);
+    const auto original = [&]() {
+        this->count_adjacent(ucell, grid_d, pv, gamma_only, npol, orb_cutoff);
+        this->allocate_info();
+        this->fill_info(ucell, grid_d, orb_cutoff);
+    };
+    const char* request = std::getenv("ABACUS_RT_ADJ");
+    if (!gamma_only && npol == 1 && request && std::strcmp(request, "once") == 0)
+    {
+        using Clock = std::chrono::steady_clock;
+        static thread_local bool checked = false;
+        const bool compare = !checked;
+        const auto start = Clock::now();
+        single_pass(*this, ucell, grid_d, pv, orb_cutoff);
+        const auto done = Clock::now();
+        if (compare)
+        {
+            const auto dim = pv.nlocdim;
+            const auto offsets = pv.nlocstart;
+            const int total = pv.nnr;
+            const Record_adj trial(*this);
+            pv.nlocdim.assign(ucell.nat, 0);
+            pv.nnr = 0;
+            original();
+            checked = trial.na_proc == na_proc && trial.info == info && trial.na_each == na_each
+                && trial.info_offset == info_offset && dim == pv.nlocdim && offsets == pv.nlocstart
+                && total == pv.nnr;
+        }
+        std::ostringstream line;
+        line << "RT_ADJ once_s=" << std::chrono::duration<double>(done-start).count()
+             << " checked=" << compare << " equal=" << checked << " images=" << info.size()
+             << " local=" << pv.nnr << '\n';
+        std::cerr << line.str();
+    }
+    else { original(); }
 
     ModuleBase::timer::end("Record_adj", "for_2d");
 }
