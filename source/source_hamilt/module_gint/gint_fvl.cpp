@@ -3,6 +3,7 @@
 #include "gint_common.h"
 #include "phi_operator.h"
 #include "pauli_grid.h"
+#include "panel_support.h"
 #include "source_base/module_external/blas_connector.h"
 #ifdef ABACUS_GINT_XSMM
 #include <libxsmm.h>
@@ -57,7 +58,7 @@ int pitch(int width)
 // for both 13 -> 16 and 27 -> 32 without another image lookup table.
 std::size_t padded(std::size_t offset)
 {
-    return offset + offset / 4;
+    return PanelLayout::offset(offset);
 }
 
 struct Products
@@ -126,13 +127,13 @@ struct Worker
         const int atoms = grid.get_atoms_num();
         const int rows = tile.rows;
         const std::size_t area = tile.orbitals.size();
-        const std::size_t needed = 4 * area + rows * (points ? 64 : 32);
+        const std::size_t needed = 4 * area + rows * (points ? 64 : 32) + 15;
         if (work.size() < needed) { work.resize(needed); }
         double* phi = work.data();
         double* dx = phi + area;
         double* dy = dx + area;
         double* dz = dy + area;
-        double* y = dz + area;
+        double* y = PanelLayout::start(dz + area);
         double weight[max_rows];
         for (int m = 0; m < rows; ++m) { weight[m] = vl[tile.index[m]] * dr3; }
 
@@ -317,7 +318,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
     std::vector<double> partial;
     try
     {
-        if (by_window) { packed.resize(window::padded(size_)); }
+        if (by_window) { packed.resize(window::padded(size_) + 15); }
         opposite.resize(size_);
         partial.resize(std::size_t(nt) * stride);
     }
@@ -339,7 +340,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
                 const int width = pair.get_col_size();
                 const int ld = window::pitch(width);
                 const double* src = pair.get_pointer(ir);
-                double* dst = packed.data() + window::padded(index);
+                double* dst = PanelLayout::start(packed.data()) + window::padded(index);
                 for (int row = 0; row < pair.get_row_size(); ++row)
                 {
                     if (points_)
@@ -383,7 +384,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
                 const auto& grid = *info.get_biggrids()[i];
                 if (by_window)
                 {
-                    worker.contract(tiles_[i], grid, ops, points_, packed.data(), opposite, vl, dr3, result);
+                    worker.contract(tiles_[i], grid, ops, points_, PanelLayout::start(packed.data()), opposite, vl, dr3, result);
                 }
                 else
                 {

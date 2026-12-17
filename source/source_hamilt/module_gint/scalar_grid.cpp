@@ -440,7 +440,7 @@ int pitch(int columns)
 // native block space for all its padded rows, without a per-pair map.
 std::size_t padded(std::size_t position)
 {
-    return position + position / 4;
+    return PanelLayout::offset(position);
 }
 
 bool supported(GintInfo& info, const ScalarBank& bank)
@@ -657,7 +657,7 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
 // remain double. Each worker converts one tile into private scratch.
 struct ResidualPanel
 {
-    float buffer[limit * widest];
+    alignas(64) float buffer[limit * widest];
 
     static void convert(const PanelTile& t, bool points, float* x)
     {
@@ -1393,15 +1393,16 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     const auto stride = shape ? std::size_t(panel13::ld * shape->points)
                              : variable_ ? std::size_t(mixed::widest * tiles_.front().rows) : max_tile(tiles_);
     const int workers = teamsize();
-    std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers]);
+    std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers + 15]);
     if (!scratch) return false;
     std::unique_ptr<double[]> packed;
     if (jit_ || variable_)
     {
         const auto count = variable_ ? mixed::padded(size_) : (size_/panel13::w)*panel13::ld;
-        packed.reset(new (std::nothrow) double[count]);
+        packed.reset(new (std::nothrow) double[count + 15]);
         if (!packed) return false;
     }
+    double* const aligned_dm = packed ? PanelLayout::start(packed.get()) : nullptr;
     ModuleBase::timer::start("PauliGrid","scalar_density");
     auto* response = variable_ ? PanelResponse::active() : nullptr;
     if (response && response->geometry != this) { response = nullptr; }
@@ -1419,8 +1420,8 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
         const bool full = response->mesh.refreshing();
         const auto width = max_tile(full ? tiles_ : response->compact);
         std::unique_ptr<float[]> phi(new float[workers*width]);
-        std::unique_ptr<float[]> matrix(new float[mixed::padded(size_)]);
-        mixed::pack(dm, matrix.get(), workers, false, response->work.data());
+        std::unique_ptr<float[]> matrix(new float[mixed::padded(size_) + 15]);
+        mixed::pack(dm, PanelLayout::start(matrix.get()), workers, false, response->work.data());
         if (full) { std::copy_n(dm.get_wrapper(), size_, response->density.input.begin()); }
 #pragma omp parallel num_threads(workers)
         {
@@ -1432,7 +1433,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
                 const auto& t = response->trial_tile(tiles_[i], i);
                 if (t.orbitals.empty()) { continue; }
                 worker.convert(t, full && points_, columns);
-                worker.deposit(t, columns, matrix.get(), rho, ops);
+                worker.deposit(t, columns, PanelLayout::start(matrix.get()), rho, ops);
             }
         }
         ++response->density_calls;
@@ -1441,7 +1442,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     }
     if (variable_)
     {
-        mixed::pack(dm, packed.get(), workers, !sampled && points_ != nullptr, delta ? response->work.data() : nullptr);
+        mixed::pack(dm, aligned_dm, workers, !sampled && points_ != nullptr, delta ? response->work.data() : nullptr);
     }
     else if (jit_)
     {
@@ -1452,7 +1453,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
 #pragma omp parallel for schedule(static) num_threads(workers)
         for (int i = 0; i < nrows; ++i)
         {
-            double* dst = packed.get() + i*ld;
+            double* dst = aligned_dm + i*ld;
             for (int j = 0; j < w; ++j) dst[j] = 2.0*src[i*w+j];
             std::fill_n(dst+w,ld-w,0.0);
         }
@@ -1460,7 +1461,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
         // self block at R=0. Repeated images with R!=0 keep their factor two.
         for (const auto& d : diagonals_)
         {
-            double* dst = packed.get() + (d.offset/w)*ld;
+            double* dst = aligned_dm + (d.offset/w)*ld;
             for (int i = 0; i < w; ++i)
             {
                 for (int j = 0; j <= i; ++j)
@@ -1487,15 +1488,15 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
         // Dispatch is serial. Workers own both their scratch and their counters.
         RhoCluster local = table;
         RhoCluster* cluster = local.ready ? &local : nullptr;
-        double* work = scratch.get() + stride * worker_id();
+        double* work = PanelLayout::start(scratch.get()) + stride * worker_id();
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
-            if (jit_) shape->density(tiles_[i], packed.get(), work, rho, cluster);
-            else if (sampled) mixed::density(response->compact[i], packed.get(), work, rho, nullptr, nullptr);
-            else if (points_) mixed::point_density(tiles_[i], packed.get(), work, rho, *points_,
+            if (jit_) shape->density(tiles_[i], aligned_dm, work, rho, cluster);
+            else if (sampled) mixed::density(response->compact[i], aligned_dm, work, rho, nullptr, nullptr);
+            else if (points_) mixed::point_density(tiles_[i], aligned_dm, work, rho, *points_,
                                                   delta ? response->mask(i) : nullptr);
-            else if (variable_) mixed::density(tiles_[i], packed.get(), work, rho, cluster,
+            else if (variable_) mixed::density(tiles_[i], aligned_dm, work, rho, cluster,
                                              delta ? response->mask(i) : nullptr);
             else rho_tile(tiles_[i], dm.get_wrapper(), work, rho);
         }
@@ -1557,9 +1558,9 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
     const auto stride = shape ? std::size_t(panel13::ld * shape->points)
                              : variable_ ? std::size_t(mixed::widest * tiles_.front().rows) : max_tile(tiles_);
     const int workers = teamsize();
-    std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers]);
+    std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers + 15]);
     const auto span = jit_ ? (size_/panel13::w)*panel13::ld : variable_ ? mixed::padded(size_) : size_;
-    std::unique_ptr<double[]> partial(new (std::nothrow) double[span * workers]);
+    std::unique_ptr<double[]> partial(new (std::nothrow) double[span * workers + 15]);
     if (!scratch || !partial) return false;
     auto* response = variable_ ? PanelResponse::active() : nullptr;
     if (response && response->sampled && !response->mapped) { response = nullptr; }
@@ -1589,7 +1590,9 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
     const auto width = narrow ? max_tile(full ? tiles_ : response->compact) : 0;
     const auto* ops = narrow ? &mixed::kernels<true, float>() : nullptr;
     std::unique_ptr<float[]> phi(narrow ? new float[width*workers] : nullptr);
-    std::unique_ptr<float[]> contributions(narrow ? new float[span*workers] : nullptr);
+    std::unique_ptr<float[]> contributions(narrow ? new float[span*workers + 15] : nullptr);
+    double* const totals = PanelLayout::start(partial.get());
+    float* const increments = narrow ? PanelLayout::start(contributions.get()) : nullptr;
 #pragma omp parallel num_threads(workers)
     {
         mixed::ResidualPanel worker;
@@ -1598,14 +1601,14 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
 #ifdef _OPENMP
         active = omp_get_num_threads();
 #endif
-        double* out = partial.get() + me * span;
-        float* change = narrow ? contributions.get()+me*span : nullptr;
+        double* out = totals + me * span;
+        float* change = narrow ? increments + me*span : nullptr;
         if (narrow) { std::fill_n(change, span, 0.f); }
         else { std::fill_n(out, span, 0.0); }
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
-            double* work = scratch.get() + me * stride;
+            double* work = PanelLayout::start(scratch.get()) + me * stride;
             if (narrow)
             {
                 const auto& t = response->trial_tile(tiles_[i], i);
@@ -1635,7 +1638,7 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                                      : variable_ ? mixed::padded(b.offset) + r * mixed::pitch(b.cols) + c : k;
                     for (int t = 0; t < active; ++t)
                     {
-                        sum += narrow ? contributions[t*span+index] : partial[t*span+index];
+                        sum += narrow ? increments[t*span+index] : totals[t*span+index];
                     }
                     if (full)
                     {

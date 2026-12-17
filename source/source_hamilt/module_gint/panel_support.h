@@ -1,7 +1,31 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+
 namespace ModuleGint
 {
+// Spatial AO tiles with 13 or 27 columns use pitches of 16 or 32.
+// The padded length is a multiple of 16 and never exceeds five quarters
+// of the native length. Rounding BOTH ends down therefore preserves room
+// for the tile, and gives float and double panels a common aligned map.
+struct PanelLayout
+{
+    static std::size_t offset(std::size_t i)
+    {
+        return (i + i / 4) & ~std::size_t(15);
+    }
+
+    // The owner allocates at least 15 extra elements before selecting the
+    // first 64-byte boundary. The returned pointer never owns the storage.
+    template<class Real>
+    static Real* start(Real* base)
+    {
+        const auto bytes = reinterpret_cast<std::uintptr_t>(base) % 64;
+        return base + ((64 - bytes) % 64) / sizeof(Real);
+    }
+};
+
 // The mixed panel dispatcher admits at most 125 points. An intersection
 // describes support only, never the numerical value of the orbital.
 class PanelSupport

@@ -12,6 +12,35 @@
 
 namespace
 {
+TEST(PanelSupportTest, PackedBlocksRemainDisjointAndAligned)
+{
+    using ModuleGint::PanelLayout;
+    double doubles[32];
+    float singles[32];
+    for (int start = 0; start < 16; ++start)
+    {
+        auto* d = PanelLayout::start(doubles + start);
+        auto* s = PanelLayout::start(singles + start);
+        EXPECT_EQ(0u, reinterpret_cast<std::uintptr_t>(d) % 64);
+        EXPECT_EQ(0u, reinterpret_cast<std::uintptr_t>(s) % 64);
+        EXPECT_LE(d - (doubles + start), 7);
+        EXPECT_LE(s - (singles + start), 15);
+    }
+    for (std::size_t i = 0; i < 64; ++i)
+    {
+        const auto first = PanelLayout::offset(i);
+        EXPECT_EQ(0u, first % 16);
+        for (int r : {13, 27})
+        {
+            for (int c : {13, 27})
+            {
+                const int ld = c == 13 ? 16 : 32;
+                EXPECT_LE(first + r*ld, PanelLayout::offset(i + r*c));
+            }
+        }
+    }
+}
+
 TEST(PanelSupportTest, MatchesGeometricRange)
 {
     for (const int rows : {1, 36, 63, 64, 65, 125})

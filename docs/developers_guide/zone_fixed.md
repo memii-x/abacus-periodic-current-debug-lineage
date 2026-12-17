@@ -849,3 +849,15 @@ operators. A miss on any rank takes the original gather. The current
 and force return the borrowed buffers. Only the previous side of the
 next interval can consume them. Native history and restart storage
 remain authoritative. The driver releases both on exit.
+
+### Align scalar panel products
+
+For 13/27 orbital columns, keep the original 16/32 padded pitches and align
+the start of every packed AO image to 16 elements. A tile of native length n
+uses a multiple of 16 no greater than 5n/4. Flooring the expanded prefix to a
+multiple of 16 is therefore safe for both the start and the end of each tile.
+Select a 64-byte aligned base inside each owned allocation. Keep the unpadded
+input orbital tables, image order, quadrature, and direct and reverse force
+blocks. The mapping applies to the scalar potential reductions and to density
+and local force products, including float trial increments. Test the full
+offset period and all four shapes before measuring the complete RT steps.
