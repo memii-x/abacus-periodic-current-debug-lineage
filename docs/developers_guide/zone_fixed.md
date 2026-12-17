@@ -876,3 +876,9 @@ direction at fixed length.
 ### Optional scalar eigenvalue output stream
 
 With `ABACUS_RT_EIG=stream`, CPU full-grid scalar hybrid-gauge LCAO TD-MD with one pool and band group can keep eig_occ.txt open between steps. This uses the scalar MD checkpoint path and excludes symmetry and fixed sewing. Only the original writer holds the file buffer. The first fresh step truncates, restarts append, and each step flushes after all k points. The output file must stay in place during the invocation. No asynchronous worker, change to record order or change to the numerical format. Unset the variable to restore per-call opens.
+
+### Timing the first full check on the residual path
+
+For scalar mobile TD with `ABACUS_RT_SCF=contracting` and `ABACUS_RT_RESPONSE=residual`, `ABACUS_RT_CHECK` may stop the increment sequence early. The controls 2, 3 and 4 select the first mandatory full evaluation after iteration one. The adaptive option `auto` uses contraction for the same iteration of the immediately preceding accepted step, falling back to within-step contraction. The experimental `cost` option increases willingness to check early when the corresponding trial was expensive relative to the full map. Timings can change the trajectory in this option. No past density or solver state is restored by this mechanism. It starts cold on restart.
+
+All ranks must agree. An earlier full check permanently ends sampled and mixed-precision trials in that step. Existing convergence and fallback rules, including the full-map rebase, still apply. A prediction never passes the acceptance test. Unset the option for the original schedule. RT_CHECK reports the requested cutoff, not a guarantee of reaching it; an earlier fallback or convergence takes precedence.

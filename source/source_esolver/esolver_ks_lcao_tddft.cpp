@@ -1133,6 +1133,27 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             panel_response.ratio = panel_response.sampled ? 0.0 : (!unavailable[0] ? 1.e-3 : 2.e-2);
         }
     }
+    // For the scalar residual path only. Disagreement keeps the existing
+    // schedule on every rank. Fixed 2/3/4 variants are experimental controls.
+    int full_at = 5;
+    bool adaptive = false;
+    bool price = false;
+    module_rt::ScfCheckHistory checks;
+    checks.step = this->totstep;
+    const auto* prior_checks = previous_response ? &previous_response->checks : nullptr;
+    if (panel_response.residual_products)
+    {
+        const char* value = std::getenv("ABACUS_RT_CHECK");
+        const std::string policy = value ? value : "";
+        int veto[] = {policy != "2", policy != "3", policy != "4", policy != "auto", policy != "cost"};
+        Parallel_Reduce::reduce_all(veto, 5);
+        for (int i = 0; i < 3; ++i)
+        {
+            if (!veto[i]) { full_at = 2 + i; }
+        }
+        price = !veto[4];
+        adaptive = price || !veto[3];
+    }
     using Update = module_charge::DirectDensity;
     Update direct_step = contracting ? Update(correction, Update::Progress::Contracting)
                                     : cumulative ? Update(correction, Update::Progress::SinceStart)
@@ -1173,7 +1194,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // 4) Use Hamiltonian to obtain charge density
         // Bracket only the Hamiltonian and charge builds. No grid state
         // leaks into a force, output callback, restart or a new geometry.
-        const bool preview = response_ready && iter <= 4 && iter < this->maxniter
+        const bool preview = response_ready && iter < full_at && iter < this->maxniter
             && !direct_step.fallback();
         const bool proposal = preview && ModuleGint::PanelResponse::use_increment(iter, this->maxniter, mesh_sequence);
         const bool rebase = mesh_sequence && !proposal && !direct_step.permits_acceptance();
@@ -1181,15 +1202,23 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         else { direct_step.set_proposal(proposal); }
         panel_response.begin(proposal);
         panel_response.mesh.refresh(panel_response.narrow() && iter == 3);
+        const double check_start = price ? ac::now() : 0.0;
         {
             ModuleGint::PanelResponse::Scope view(preview ? &panel_response : nullptr);
             this->hamilt2rho(ucell, totstep, iter, this->diag_ethr);
         }
+        if (adaptive)
+        {
+            const double seconds = price ? ac::now() - check_start : 0.0;
+            checks.record(iter, this->drho, proposal, seconds);
+        }
         if (preview)
         {
-            int missing = !panel_response.complete() || !(this->drho > this->scf_thr);
-            Parallel_Reduce::reduce_all(missing);
-            response_ready = !missing;
+            const bool early = adaptive && checks.check_next(iter, this->scf_thr, prior_checks, price);
+            int status[] = {!panel_response.complete() || !(this->drho > this->scf_thr), !early};
+            Parallel_Reduce::reduce_all(status, 2);
+            response_ready = !status[0] && status[1] != 0;
+            if (adaptive && !status[0] && !status[1]) { full_at = iter + 1; }
             scf_log << "RT_PANEL_RESPONSE q=" << this->totstep << " iter=" << iter
                     << " bcc=" << (panel_response.mesh.interlaced() && !panel_response.mesh.refreshing())
                     << " narrow=" << panel_response.narrow() << " refresh=" << panel_response.mesh.refreshing()
@@ -1348,6 +1377,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const char* strategy = contracting ? "contracting" : cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
             : density_channels ? "channels" : fit_start ? "spectral_start"
             : spectral ? "spectral" : fit ? "secant" : "direct";
+        if (adaptive || full_at < 5)
+        {
+            scf_log << "RT_CHECK q=" << this->totstep << " adaptive=" << adaptive << " cost=" << price
+                    << " first_full=" << full_at << " history=" << (prior_checks && prior_checks->step + 1 == checks.step)
+                    << " full_s=" << checks.full_seconds << " t2=" << checks.trial_seconds[1]
+                    << " t3=" << checks.trial_seconds[2] << " t4=" << checks.trial_seconds[3] << '\n';
+        }
         scf_log << "RT_SCF q=" << this->totstep << " mode=" << strategy
                 << " updates=" << direct_step.updates()
                 << " fallback=" << direct_step.fallback() << " iterations=" << this->niter << std::endl;
@@ -1392,6 +1428,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if(route.active)route.report(this->pv.comm());
     // A Broyden rescue does not invalidate the measured F(x) pairs before
     // the switch. No proposed density or post-switch pair is exported.
+    if (adaptive && conv_esolver)
+    {
+        this->accepted_response_.reset(new module_rt::DensitySecants());
+        this->accepted_response_->checks = checks;
+    }
     if (recycle && conv_esolver && secants->rank() > 0)
     {
         this->accepted_response_.reset(new module_rt::DensitySecants());

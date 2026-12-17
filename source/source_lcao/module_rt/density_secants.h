@@ -13,6 +13,54 @@
 
 namespace module_rt
 {
+// One accepted step of scheduling statistics, independent of the SCF fit.
+// Index i stores the residual and cost of iteration i+1. This is never
+// consulted by the convergence check or by a checkpoint reader.
+struct ScfCheckHistory
+{
+    int step = -1;
+    double residual[4] = {};
+    double trial_seconds[4] = {};
+    double full_seconds = 0.0;
+
+    void record(int iter, double d, bool proposal, double seconds)
+    {
+        if (iter > 0 && iter <= 4)
+        {
+            residual[iter-1] = d;
+            if (proposal) { trial_seconds[iter-1] = seconds; }
+        }
+        if (!proposal && iter > 1) { full_seconds = seconds; }
+    }
+
+    // Decide after iteration i, before building H for i+1. A missed
+    // estimate costs an earlier full iteration, never a relaxed check.
+    bool check_next(int i, double threshold, const ScfCheckHistory* prior, bool price) const
+    {
+        if (i < 1 || i >= 4 || !(threshold > 0.0)) { return false; }
+        const double d = residual[i-1];
+        if (!(d > threshold)) { return false; }
+        const bool adjacent = prior && prior->step >= 0 && prior->step + 1 == step;
+        double factor = 1.0;
+        if (adjacent && prior->residual[i-1] > 0 && prior->residual[i] > 0)
+        {
+            factor = prior->residual[i] / prior->residual[i-1];
+        }
+        else if (i > 1 && residual[i-2] > 0)
+        {
+            factor = d / residual[i-2];
+        }
+        double margin = 1.0;
+        if (price && adjacent && prior->full_seconds > 0.0)
+        {
+            // At most one extra factor of two when the trial itself
+            // costs as much as the full map. No timing enters the fit.
+            margin += std::min(1.0, prior->trial_seconds[i] / prior->full_seconds);
+        }
+        return factor > 0.0 && factor < 1.0 && d * factor < threshold * margin;
+    }
+};
+
 // A short inverse-response fit on the distributed, real, one-spin density.
 // Each column is measured WITHIN one electronic step. Only fitted directions,
 // never a residual difference spanning two fields, may survive a step.
@@ -49,6 +97,7 @@ class DensitySecants
         uncovered_ = 1.0;
     }
 
+    ScfCheckHistory checks;
     void reuse_field() { reuse_ = true; }
     int field_recoveries() const { return recovered_; }
     int rank() const { return static_cast<int>(columns_.size()); }

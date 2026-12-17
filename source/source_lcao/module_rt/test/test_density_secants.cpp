@@ -14,6 +14,32 @@
 
 namespace
 {
+TEST(ScfCheckHistoryTest, PreviousStepOrCurrentContractionOnly)
+{
+    module_rt::ScfCheckHistory a;
+    a.step = 8;
+    a.record(1, 1e-5, false, 1.0);
+    a.record(2, 1e-6, true, 0.1);
+    a.record(3, 2e-8, true, 0.25);
+    a.record(4, 6e-10, false, 0.30);
+    module_rt::ScfCheckHistory b;
+    b.step = 9;
+    b.record(1, 3e-6, false, 0.5);
+    b.record(2, 6e-7, true, 0.1);
+    EXPECT_FALSE(b.check_next(1, 1e-8, nullptr, false));
+    EXPECT_FALSE(b.check_next(2, 1e-8, nullptr, false));
+    EXPECT_FALSE(b.check_next(2, 1e-8, &a, false));
+    EXPECT_TRUE(b.check_next(2, 1e-8, &a, true));
+    EXPECT_FALSE(b.check_next(2, 1e-9, &a, true));
+    EXPECT_TRUE(b.check_next(1, 1e-6, &a, false));
+    b.step = 10;
+    EXPECT_FALSE(b.check_next(2, 1e-8, &a, true));
+    b.record(3, 7e-9, true, 0.2);
+    EXPECT_TRUE(b.check_next(3, 1e-9, nullptr, false));
+    EXPECT_FALSE(b.check_next(3, 7e-9, &a, true));
+    EXPECT_FALSE(b.check_next(4, 1e-9, &a, true));
+}
+
 TEST(RtEigStreamTest, TruncateAppendFlushAndRestart)
 {
     using ModuleIO::RtEigStream;
