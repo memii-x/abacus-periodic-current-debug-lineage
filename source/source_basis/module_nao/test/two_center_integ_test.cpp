@@ -149,6 +149,30 @@ TEST_F(TwoCenterIntegratorTest, RepeatedDisplacement)
             EXPECT_EQ(0, std::memcmp(expected, observed, 4 * sizeof(double)));
         }
     }
+    // Replacing a table on the same object at an identical query must
+    // invalidate all thread-local radial runs. The Cartesian directions
+    // in points[1] and points[2] have identical radius.
+    const auto expected_t = eval(T_intor, 1, points[1], true);
+    const auto before = eval(S_intor, 1, points[1], true);
+    S_intor.tabulate(orb, orb, 'T', nr, rmax);
+    const auto after = eval(S_intor, 1, points[1], true);
+    EXPECT_GT(std::abs(before[0] - expected_t[0]), 1.e-10);
+    for (int j = 0; j < 4; ++j) { EXPECT_NEAR(expected_t[j], after[j], 1.e-12); }
+    for (const auto& r : {points[1], points[2], other})
+    {
+        for (int z : {0, 1})
+        {
+            for (int m : {0, 1, -1})
+            {
+                Result ref = {};
+                Result got = {};
+                double hess[9] = {};
+                S_intor.calculate(0, 1, 0, m, 1, 1, z, -m, r, ref.data(), ref.data()+1, hess);
+                S_intor.calculate(0, 1, 0, m, 1, 1, z, -m, r, got.data(), got.data()+1);
+                for (int j = 0; j < 4; ++j) { EXPECT_NEAR(ref[j], got[j], 1.e-12); }
+            }
+        }
+    }
 }
 
 TEST_F(TwoCenterIntegratorTest, FiniteDifference)

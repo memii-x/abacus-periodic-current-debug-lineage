@@ -861,3 +861,15 @@ input orbital tables, image order, quadrature, and direct and reverse force
 blocks. The mapping applies to the scalar potential reductions and to density
 and local force products, including float trial increments. Test the full
 offset period and all four shapes before measuring the complete RT steps.
+### Share radial spline evaluations across magnetic channels
+
+ABACUS_RT_2C=shells extends the sparse Gaunt path. For a fixed integrator
+table, species pair, bra shell, and exact radius, the same radial sample
+appears for multiple magnetic quantum numbers. Cache up to four ket zetas
+for s through f and coupling degrees 0 through 6 in each thread. A new
+tabulation invalidates the runs even at a reused address. Derivative and
+value-only requests have distinct keys. Keep directional harmonics, gradients
+and the summation order. Higher ket zetas use direct splines. Higher angular
+momenta and Hessians retain their original path. Test S and kinetic integrals
+against the Hessian path, including same-address retabulation and a change of
+direction at fixed length.

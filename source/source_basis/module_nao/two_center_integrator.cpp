@@ -3,6 +3,8 @@
 #include "source_base/vector3.h"
 #include "source_base/ylm.h"
 
+#include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -40,16 +42,68 @@ struct SolidHarmonics
     }
 };
 
+// Retabulation, including construction at a recycled address, must
+// invalidate every thread's spline samples. A change to an unrelated
+// table can cause an extra miss, never a change to the operator.
+std::atomic<unsigned long long> radial_epoch{0};
+
+bool shell_mode()
+{
+    const char* mode = std::getenv("ABACUS_RT_2C");
+    return mode && std::strcmp(mode, "shells") == 0;
+}
+
+// For one bra shell at one radius, the radial table depends on the
+// ket shell and coupling degree, but on neither magnetic quantum number.
+// Keep a single short run per thread. Cartesian harmonics and the unit
+// vector still use the actual displacement, including its direction.
+struct RadialRun
+{
+    struct Sample
+    {
+        unsigned long long stamp = 0;
+        double value = 0.0;
+        double derivative = 0.0;
+    };
+    std::uintptr_t owner = 0;
+    unsigned long long epoch = 0;
+    unsigned long long stamp = 0;
+    double radius = -1.0;
+    int bra = -1;
+    int ket = -1;
+    int order = -1;
+    int shell = -1;
+    bool gradients = false;
+    Sample samples[4][4][7];
+
+    void prepare(const TwoCenterTable& table, int t1, int l1, int z1, int t2, double r, bool grad)
+    {
+        const auto current = radial_epoch.load(std::memory_order_relaxed);
+        const auto address = reinterpret_cast<std::uintptr_t>(&table);
+        if (epoch == current && owner == address && bra == t1 && ket == t2
+            && order == l1 && shell == z1 && radius == r && gradients == grad) return;
+        epoch = current;
+        owner = address;
+        bra = t1;
+        ket = t2;
+        order = l1;
+        shell = z1;
+        radius = r;
+        gradients = grad;
+        ++stamp;
+    }
+};
+
 bool reuse_harmonics()
 {
     const char* mode = std::getenv("ABACUS_RT_2C");
-    return mode && (std::strcmp(mode, "ylm") == 0 || std::strcmp(mode, "sparse") == 0);
+    return shell_mode() || (mode && (std::strcmp(mode, "ylm") == 0 || std::strcmp(mode, "sparse") == 0));
 }
 
 bool sparse_angular()
 {
     const char* mode = std::getenv("ABACUS_RT_2C");
-    return mode && std::strcmp(mode, "sparse") == 0;
+    return shell_mode() || (mode && std::strcmp(mode, "sparse") == 0);
 }
 
 // For s through f the coupling list is short. Cache the exact nonzero
@@ -115,6 +169,7 @@ void TwoCenterIntegrator::tabulate(const RadialCollection& bra,
     op_ = op;
     table_.build(bra, ket, op, nr, cutoff);
     RealGauntTable::instance().build(std::max(bra.lmax(), ket.lmax()));
+    radial_epoch.fetch_add(1, std::memory_order_relaxed);
     is_tabulated_ = true;
 }
 
@@ -181,13 +236,32 @@ void TwoCenterIntegrator::calculate(const int itype1,
     static const bool sparse = sparse_angular();
     if (sparse && !hess_out && l1 <= 3 && l2 <= 3)
     {
+        static const bool reuse_radial = shell_mode();
+        static thread_local RadialRun run;
+        const bool eligible = reuse_radial && izeta2 >= 0 && izeta2 < 4;
+        if (eligible) run.prepare(table_, itype1, l1, izeta1, itype2, R, derivatives);
         int previous = -1;
         for (const auto& term : angular_terms(l1, m1, l2, m2))
         {
             if (term.degree != previous)
             {
                 previous = term.degree;
-                table_.lookup(itype1, l1, izeta1, itype2, l2, izeta2, previous, R, S_by_Rl, d_S_by_Rl, nullptr);
+                if (eligible)
+                {
+                    auto& sample = run.samples[l2][izeta2][previous];
+                    if (sample.stamp != run.stamp)
+                    {
+                        table_.lookup(itype1, l1, izeta1, itype2, l2, izeta2, previous, R,
+                                      &sample.value, derivatives ? &sample.derivative : nullptr, nullptr);
+                        sample.stamp = run.stamp;
+                    }
+                    *S_by_Rl = sample.value;
+                    if (derivatives) *d_S_by_Rl = sample.derivative;
+                }
+                else
+                {
+                    table_.lookup(itype1, l1, izeta1, itype2, l2, izeta2, previous, R, S_by_Rl, d_S_by_Rl, nullptr);
+                }
             }
             const int index = ylm_index(term.degree, term.order);
             if (out) { *out += term.signed_value * (*S_by_Rl) * Rl_Y[index]; }
