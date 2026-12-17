@@ -52,6 +52,7 @@ class PauliGrid
     PauliGrid(bool jit, bool variable) : jit_(jit), variable_(variable) {}
     const bool jit_;
     const bool variable_ = false;
+    bool extended_ = false;
     const PointProducts* points_ = nullptr;
     std::size_t size_ = 0;
     std::size_t density_pairs_ = 0;

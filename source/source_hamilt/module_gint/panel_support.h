@@ -11,9 +11,27 @@ namespace ModuleGint
 // for the tile, and gives float and double panels a common aligned map.
 struct PanelLayout
 {
-    static std::size_t offset(std::size_t i)
+    // Wider coverage needs room for the smallest 7 x 7 pair, where
+    // the old map could allocate just 48 elements. The 4/3 map gives
+    // at least 64. Keep the established 13/27 layout on its own.
+    static std::size_t offset(std::size_t i) { return offset(i, false); }
+
+    static std::size_t offset(std::size_t i, bool extended)
     {
-        return (i + i / 4) & ~std::size_t(15);
+        return (i + (extended ? i / 3 : i / 4)) & ~std::size_t(15);
+    }
+
+    // For every admitted pair r,c in [7,40], r*pitch(c) fits between
+    // offset(i,true) and offset(i+r*c,true), for any native start i.
+    static int pitch(int c)
+    {
+        if (c == 13) return 16;
+        if (c == 27) return 32;
+        if (c <= 8) return 8;
+        if (c >= 12 && c <= 16) return 16;
+        if (c >= 19 && c <= 24) return 24;
+        if (c > 32) return 40;
+        return c >= 25 ? 32 : c;
     }
 
     // The owner allocates at least 15 extra elements before selecting the

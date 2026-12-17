@@ -51,14 +51,7 @@ bool selected(const char* mode)
 
 int pitch(int width)
 {
-    return width == 13 ? 16 : 32;
-}
-
-// The original offsets are in elements. A 5/4 expansion leaves space
-// for both 13 -> 16 and 27 -> 32 without another image lookup table.
-std::size_t padded(std::size_t offset)
-{
-    return PanelLayout::offset(offset);
+    return PanelLayout::pitch(width);
 }
 
 struct Products
@@ -93,7 +86,8 @@ struct Products
     void add(int w, int ld, int n, const double* dm, const double* phi, double* y) const
     {
 #ifdef ABACUS_GINT_XSMM
-        const auto multiply = kernel[w == 27][ld == 32][n];
+        const auto multiply = (w == 13 || w == 27) && (ld == 16 || ld == 32)
+            ? kernel[w == 27][ld == 32][n] : nullptr;
         if (multiply)
         {
             libxsmm_gemm_param args{};
@@ -119,7 +113,7 @@ struct Worker
     std::vector<double> work;
 
     void contract(const PanelTile& tile, const BigGrid& grid, const Products& ops, const PointProducts* points,
-                  const double* dm,
+                  const double* dm, bool extended,
                   const std::vector<std::size_t>& opposite, const double* vl, double dr3, double* result)
     {
         if (tile.orbitals.empty()) { return; }
@@ -127,7 +121,7 @@ struct Worker
         const int atoms = grid.get_atoms_num();
         const int rows = tile.rows;
         const std::size_t area = tile.orbitals.size();
-        const std::size_t needed = 4 * area + rows * (points ? 64 : 32) + 15;
+        const std::size_t needed = 4 * area + rows * (points ? 64 : 40) + 15;
         if (work.size() < needed) { work.resize(needed); }
         double* phi = work.data();
         double* dx = phi + area;
@@ -185,7 +179,7 @@ struct Worker
                 if (!pair) { continue; }
                 const auto& a = tile.atoms[i];
                 const auto index = pair->left == i ? pair->offset : opposite[pair->offset];
-                const double* d = dm + padded(index);
+                const double* d = dm + PanelLayout::offset(index, extended);
                 if (points)
                 {
                     accumulate_points(*points, a.width, b.width, *pair, phi + std::size_t(a.start) * rows, d, y);
@@ -318,7 +312,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
     std::vector<double> partial;
     try
     {
-        if (by_window) { packed.resize(window::padded(size_) + 15); }
+        if (by_window) { packed.resize(PanelLayout::offset(size_, extended_) + 15); }
         opposite.resize(size_);
         partial.resize(std::size_t(nt) * stride);
     }
@@ -340,7 +334,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
                 const int width = pair.get_col_size();
                 const int ld = window::pitch(width);
                 const double* src = pair.get_pointer(ir);
-                double* dst = PanelLayout::start(packed.data()) + window::padded(index);
+                double* dst = PanelLayout::start(packed.data()) + PanelLayout::offset(index, extended_);
                 for (int row = 0; row < pair.get_row_size(); ++row)
                 {
                     if (points_)
@@ -384,7 +378,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
                 const auto& grid = *info.get_biggrids()[i];
                 if (by_window)
                 {
-                    worker.contract(tiles_[i], grid, ops, points_, PanelLayout::start(packed.data()), opposite, vl, dr3, result);
+                    worker.contract(tiles_[i], grid, ops, points_, PanelLayout::start(packed.data()), extended_, opposite, vl, dr3, result);
                 }
                 else
                 {

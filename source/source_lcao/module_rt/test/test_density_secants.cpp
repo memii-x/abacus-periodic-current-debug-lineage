@@ -133,6 +133,27 @@ TEST(PanelSupportTest, PackedBlocksRemainDisjointAndAligned)
     }
 }
 
+TEST(PanelSupportTest, ExtendedBlocksCoverAllResidues)
+{
+    using ModuleGint::PanelLayout;
+    // The offset map repeats after 48 native elements (64 packed).
+    for (std::size_t i = 0; i < 48; ++i)
+    {
+        const auto first = PanelLayout::offset(i, true);
+        EXPECT_EQ(0u, first % 16);
+        for (int c = 7; c <= 40; ++c)
+        {
+            const int ld = PanelLayout::pitch(c);
+            EXPECT_GE(ld, c);
+            EXPECT_LE(ld, 40);
+            for (int r = 7; r <= 40; ++r)
+            {
+                EXPECT_LE(first + r*ld, PanelLayout::offset(i + r*c, true));
+            }
+        }
+    }
+}
+
 TEST(PanelSupportTest, MatchesGeometricRange)
 {
     for (const int rows : {1, 36, 63, 64, 65, 125})

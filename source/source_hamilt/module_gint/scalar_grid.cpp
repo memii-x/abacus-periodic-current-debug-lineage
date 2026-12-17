@@ -424,16 +424,16 @@ const Shape* select(int rows)
 namespace mixed
 {
 constexpr int limit = 125;
-constexpr int widest = 32;
+constexpr int widest = 40;
 
 bool eligible(int n)
 {
-    return n == 13 || n == 27;
+    return n >= 7 && n <= widest;
 }
 
 int pitch(int columns)
 {
-    return columns == 13 ? 16 : 32;
+    return PanelLayout::pitch(columns);
 }
 
 // Both 16/13 and 32/27 are below 5/4. This monotone map gives every
@@ -443,7 +443,7 @@ std::size_t padded(std::size_t position)
     return PanelLayout::offset(position);
 }
 
-bool supported(GintInfo& info, const ScalarBank& bank)
+bool supported(GintInfo& info, const ScalarBank& bank, bool& extended)
 {
     const char* request = std::getenv("ABACUS_RT_GRID");
     if (!request || std::strcmp(request, "scalar_mixed") != 0) return false;
@@ -451,6 +451,10 @@ bool supported(GintInfo& info, const ScalarBank& bank)
     {
         const auto& pair = bank.get_atom_pair(static_cast<int>(k));
         if (!eligible(pair.get_row_size()) || !eligible(pair.get_col_size())) return false;
+        for (int w : {pair.get_row_size(), pair.get_col_size()})
+        {
+            if (w != 13 && w != 27) { extended = true; }
+        }
     }
     const auto& grids = info.get_biggrids();
     if (grids.empty()) return false;
@@ -459,7 +463,12 @@ bool supported(GintInfo& info, const ScalarBank& bank)
     for (const auto& g : grids)
     {
         if (g->get_mgrids_num() != points) return false;
-        for (const auto* a : g->get_atoms()) if (!eligible(a->get_nw())) return false;
+        for (const auto* a : g->get_atoms())
+        {
+            const int w = a->get_nw();
+            if (!eligible(w)) return false;
+            if (w != 13 && w != 27) { extended = true; }
+        }
     }
     return true;
 }
@@ -476,9 +485,33 @@ struct Products
 
     int count() const { return a.ready + b.ready + c.ready + d.ready; }
 
+    template<bool Potential, int W, int LD>
+    static void extra(int n, const Real* left, const Real* right, Real* out)
+    {
+        static const panel13::Kernels<limit,W,LD,Real> table(Potential);
+        table.template add<Potential>(n, left, right, out);
+    }
+
     template<bool potential>
     void add(int w, int ld, int n, const Real* left, const Real* right, Real* out) const
     {
+        if ((w != 13 && w != 27) || (ld != 16 && ld != 32))
+        {
+            // A 7-orbital species is common in mixed oxides. Instantiate
+            // only the extra shapes actually requested by the material.
+            if (w == 22 && ld == 24) return extra<potential,22,24>(n, left, right, out);
+            if (w == 22 && ld == 40) return extra<potential,22,40>(n, left, right, out);
+            if (w == 34 && ld == 24) return extra<potential,34,24>(n, left, right, out);
+            if (w == 34 && ld == 40) return extra<potential,34,40>(n, left, right, out);
+            if (w == 7 && ld == 8) return extra<potential,7,8>(n, left, right, out);
+            if (w == 7 && ld == 16) return extra<potential,7,16>(n, left, right, out);
+            if (w == 7 && ld == 32) return extra<potential,7,32>(n, left, right, out);
+            if (w == 13 && ld == 8) return extra<potential,13,8>(n, left, right, out);
+            if (w == 27 && ld == 8) return extra<potential,27,8>(n, left, right, out);
+            BlasConnector::gemm_cm('N', potential ? 'T' : 'N', ld, potential ? w : n,
+                                   potential ? n : w, Real(1), left, ld, right, w, Real(1), out, ld);
+            return;
+        }
         if (ld == 16)
         {
             if (w == 13) a.template add<potential>(n, left, right, out);
@@ -500,7 +533,7 @@ const Products<Real>& kernels()
 }
 
 template<class Real>
-void pack(const ScalarBank& dm, Real* dst, int workers, bool points, const double* difference)
+void pack(const ScalarBank& dm, Real* dst, int workers, bool points, const double* difference, bool extended)
 {
     const int count = static_cast<int>(dm.size_atom_pairs());
     const double* src = dm.get_wrapper();
@@ -514,7 +547,7 @@ void pack(const ScalarBank& dm, Real* dst, int workers, bool points, const doubl
         for (int image = 0; image < static_cast<int>(pair.get_R_size()); ++image)
         {
             const double* in = pair.get_pointer(image);
-            Real* out = dst + padded(in - src);
+            Real* out = dst + PanelLayout::offset(in - src, extended);
             if (difference) { in = difference + (in - src); }
             const auto r = pair.get_R_index(image);
             const bool self = pair.get_atom_i() == pair.get_atom_j() && !r.x && !r.y && !r.z;
@@ -580,7 +613,7 @@ void point_density(const PanelTile& t, const double* dm, double* y, double* rho,
 }
 
 void density(const PanelTile& t, const double* dm, double* y, double* rho, RhoCluster* cluster,
-             const PanelResponse::Mask* mask)
+             const PanelResponse::Mask* mask, bool extended)
 {
     if (t.orbitals.empty()) return;
     const auto& table = kernels<false>();
@@ -598,7 +631,7 @@ void density(const PanelTile& t, const double* dm, double* y, double* rho, RhoCl
             if (mask && mask->omit(pair.left, pair.right)) { continue; }
             const auto& left = t.atoms[pair.left];
             const double* phi = t.orbitals.data() + left.start * t.rows + pair.first * left.width;
-            const double* block = dm + padded(pair.offset);
+            const double* block = dm + PanelLayout::offset(pair.offset, extended);
             double* result = y + pair.first * ld;
             table.add<false>(left.width, ld, pair.rows, block, phi, result);
         }
@@ -614,7 +647,7 @@ void density(const PanelTile& t, const double* dm, double* y, double* rho, RhoCl
 }
 
 void potential(const PanelTile& t, const double* v, double dr3, double* weighted, double* out,
-               const PointProducts* points, const PanelResponse::Mask* mask)
+               const PointProducts* points, const PanelResponse::Mask* mask, bool extended)
 {
     if (t.orbitals.empty()) return;
     double scale[limit];
@@ -646,7 +679,7 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
             const auto& left = t.atoms[pair.left];
             const double* phi = t.orbitals.data() + left.start * t.rows;
             const double* panel = weighted + pair.first * ld;
-            double* block = out + padded(pair.offset);
+            double* block = out + PanelLayout::offset(pair.offset, extended);
             if (points) { points->integrate(left.width, ld, pair.rows, panel, phi + pair.first, block); }
             else { kernels<true>().add<true>(left.width, ld, pair.rows, panel, phi + pair.first * left.width, block); }
         }
@@ -679,7 +712,7 @@ struct ResidualPanel
     }
 
     void deposit(const PanelTile& t, const float* x, const float* dm, double* rho,
-                 const Products<float>& ops)
+                 const Products<float>& ops, bool extended)
     {
         double sum[limit] = {};
         std::size_t next = 0;
@@ -692,7 +725,7 @@ struct ResidualPanel
             {
                 const auto& pair = t.density[next++];
                 const auto& a = t.atoms[pair.left];
-                ops.add<false>(a.width, ld, pair.rows, dm + padded(pair.offset),
+                ops.add<false>(a.width, ld, pair.rows, dm + PanelLayout::offset(pair.offset, extended),
                                x + a.start*t.rows + pair.first*a.width, buffer + pair.first*ld);
             }
             const float* phi = x + b.start*t.rows;
@@ -707,7 +740,7 @@ struct ResidualPanel
     }
 
     void project(const PanelTile& t, const float* x, const double* dv, double dr3, float* out,
-                 const Products<float>& ops)
+                 const Products<float>& ops, bool extended)
     {
         float scale[limit];
         for (int m = 0; m < t.rows; ++m) { scale[m] = dv[t.index[m]] * dr3; }
@@ -729,7 +762,7 @@ struct ResidualPanel
                 const auto& pair = t.potential[next++];
                 const auto& a = t.atoms[pair.left];
                 ops.add<true>(a.width, ld, pair.rows, buffer+pair.first*ld,
-                              x + a.start*t.rows + pair.first*a.width, out+padded(pair.offset));
+                              x + a.start*t.rows + pair.first*a.width, out+PanelLayout::offset(pair.offset, extended));
             }
         }
     }
@@ -1306,12 +1339,14 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         shape = panel13::select(rows);
     }
     const bool panel = shape != nullptr;
-    const bool variable = mixed::supported(info, bank);
+    bool extended = false;
+    const bool variable = mixed::supported(info, bank, extended);
     std::shared_ptr<PauliGrid> plan;
     try
     {
         plan.reset(new PauliGrid(panel, variable));
-        if (variable) { plan->points_ = point_table(info.get_biggrids().front()->get_mgrids_num()); }
+        plan->extended_ = variable && extended;
+        if (variable && !extended) { plan->points_ = point_table(info.get_biggrids().front()->get_mgrids_num()); }
         plan->size_ = bank.get_nnr();
         for (std::size_t p = 0; p < bank.size_atom_pairs(); ++p)
         {
@@ -1377,7 +1412,7 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
     const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();
     std::ostringstream line;
     line << "RT_GRID_PLAN mode=" << (panel ? "scalar13" : variable ? "scalar_mixed" : "scalar")
-         << " points=" << (plan->points_ != nullptr) << " blocks=" << plan->tiles_.size() << " orbitals=" << values
+         << " extended=" << plan->extended_ << " points=" << (plan->points_ != nullptr) << " blocks=" << plan->tiles_.size() << " orbitals=" << values
          << " rho_jit_shapes=" << rho_jit << " vl_jit_shapes=" << vl_jit
          << " nnr=" << plan->size_ << " payload_bytes=" << bytes << " rho_pairs=" << plan->density_pairs_
          << " vl_pairs=" << plan->potential_pairs_ << " build_s=" << elapsed
@@ -1398,7 +1433,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     std::unique_ptr<double[]> packed;
     if (jit_ || variable_)
     {
-        const auto count = variable_ ? mixed::padded(size_) : (size_/panel13::w)*panel13::ld;
+        const auto count = variable_ ? PanelLayout::offset(size_, extended_) : (size_/panel13::w)*panel13::ld;
         packed.reset(new (std::nothrow) double[count + 15]);
         if (!packed) return false;
     }
@@ -1420,8 +1455,8 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
         const bool full = response->mesh.refreshing();
         const auto width = max_tile(full ? tiles_ : response->compact);
         std::unique_ptr<float[]> phi(new float[workers*width]);
-        std::unique_ptr<float[]> matrix(new float[mixed::padded(size_) + 15]);
-        mixed::pack(dm, PanelLayout::start(matrix.get()), workers, false, response->work.data());
+        std::unique_ptr<float[]> matrix(new float[PanelLayout::offset(size_, extended_) + 15]);
+        mixed::pack(dm, PanelLayout::start(matrix.get()), workers, false, response->work.data(), extended_);
         if (full) { std::copy_n(dm.get_wrapper(), size_, response->density.input.begin()); }
 #pragma omp parallel num_threads(workers)
         {
@@ -1433,7 +1468,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
                 const auto& t = response->trial_tile(tiles_[i], i);
                 if (t.orbitals.empty()) { continue; }
                 worker.convert(t, full && points_, columns);
-                worker.deposit(t, columns, PanelLayout::start(matrix.get()), rho, ops);
+                worker.deposit(t, columns, PanelLayout::start(matrix.get()), rho, ops, extended_);
             }
         }
         ++response->density_calls;
@@ -1442,7 +1477,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     }
     if (variable_)
     {
-        mixed::pack(dm, aligned_dm, workers, !sampled && points_ != nullptr, delta ? response->work.data() : nullptr);
+        mixed::pack(dm, aligned_dm, workers, !sampled && points_ != nullptr, delta ? response->work.data() : nullptr, extended_);
     }
     else if (jit_)
     {
@@ -1474,7 +1509,7 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
         }
     }
     const char* option = std::getenv("ABACUS_RT_RHO");
-    const bool requested = !delta && !points_ && (jit_ || variable_) && option && std::strcmp(option, "cluster") == 0;
+    const bool requested = !delta && !extended_ && !points_ && (jit_ || variable_) && option && std::strcmp(option, "cluster") == 0;
     RhoCluster table;
     if (requested)
     {
@@ -1493,11 +1528,11 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
             if (jit_) shape->density(tiles_[i], aligned_dm, work, rho, cluster);
-            else if (sampled) mixed::density(response->compact[i], aligned_dm, work, rho, nullptr, nullptr);
+            else if (sampled) mixed::density(response->compact[i], aligned_dm, work, rho, nullptr, nullptr, extended_);
             else if (points_) mixed::point_density(tiles_[i], aligned_dm, work, rho, *points_,
                                                   delta ? response->mask(i) : nullptr);
             else if (variable_) mixed::density(tiles_[i], aligned_dm, work, rho, cluster,
-                                             delta ? response->mask(i) : nullptr);
+                                             delta ? response->mask(i) : nullptr, extended_);
             else rho_tile(tiles_[i], dm.get_wrapper(), work, rho);
         }
         reductions += local.reductions;
@@ -1531,7 +1566,7 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
     } finish;
 #ifdef ABACUS_GINT_XSMM
     const char* option = std::getenv("ABACUS_RT_VL");
-    if (!points_ && (jit_ || variable_) && option && std::strcmp(option, "panel") == 0)
+    if (!extended_ && !points_ && (jit_ || variable_) && option && std::strcmp(option, "panel") == 0)
     {
         vl_panel::Stats stats;
         bool done = false;
@@ -1559,7 +1594,7 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                              : variable_ ? std::size_t(mixed::widest * tiles_.front().rows) : max_tile(tiles_);
     const int workers = teamsize();
     std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers + 15]);
-    const auto span = jit_ ? (size_/panel13::w)*panel13::ld : variable_ ? mixed::padded(size_) : size_;
+    const auto span = jit_ ? (size_/panel13::w)*panel13::ld : variable_ ? PanelLayout::offset(size_, extended_) : size_;
     std::unique_ptr<double[]> partial(new (std::nothrow) double[span * workers + 15]);
     if (!scratch || !partial) return false;
     auto* response = variable_ ? PanelResponse::active() : nullptr;
@@ -1615,12 +1650,12 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                 if (t.orbitals.empty()) { continue; }
                 float* columns = phi.get() + me*width;
                 worker.convert(t, full && points_, columns);
-                worker.project(t, columns, vl, dr3, change, *ops);
+                worker.project(t, columns, vl, dr3, change, *ops, extended_);
             }
             else if (jit_) shape->potential(tiles_[i], vl, dr3, work, out);
-            else if (sampled) mixed::potential(response->compact[i], vl, dr3, work, out, nullptr, nullptr);
+            else if (sampled) mixed::potential(response->compact[i], vl, dr3, work, out, nullptr, nullptr, extended_);
             else if (variable_) mixed::potential(tiles_[i], vl, dr3, work, out, points_,
-                                                delta ? response->mask(i) : nullptr);
+                                                delta ? response->mask(i) : nullptr, extended_);
             else vl_tile(tiles_[i], vl, dr3, work, out);
         }
         // Only contributors from this live team have been initialized.
@@ -1635,7 +1670,7 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                     const auto k = b.offset + r * b.cols + c;
                     double sum = 0.0;
                     const auto index = jit_ ? ((b.offset/panel13::w)+r)*panel13::ld+c
-                                     : variable_ ? mixed::padded(b.offset) + r * mixed::pitch(b.cols) + c : k;
+                                     : variable_ ? PanelLayout::offset(b.offset, extended_) + r * mixed::pitch(b.cols) + c : k;
                     for (int t = 0; t < active; ++t)
                     {
                         sum += narrow ? increments[t*span+index] : totals[t*span+index];
