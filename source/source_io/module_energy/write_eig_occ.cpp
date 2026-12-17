@@ -1,4 +1,6 @@
 #include "write_eig_occ.h"
+#include "source_io/module_energy/rt_eig_stream.h"
+#include "source_base/parallel_reduce.h"
 
 #include "source_base/module_parallel/para_bridge.h"
 #include "source_base/module_parallel/para_band_output.h"
@@ -228,26 +230,23 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
 
     GlobalV::ofs_running << " Write eigenvalues and occupations to file: " << filename << '\n';
 
+    auto* session = RtEigStream::current();
     if (GlobalV::MY_RANK == 0)
     {
-        std::ofstream ofs_eig0;
+        std::ofstream local;
         const auto& inp = PARAM.inp;
         const bool append = istep > 0
                             || (inp.calculation == "md" && inp.mdp.md_restart);
 
-        if (append)
+        if (!session)
         {
-            ofs_eig0.open(filename.c_str(), std::ios::app);
+            local.open(filename.c_str(), append ? std::ios::app : std::ios::trunc);
         }
-        else
-        {
-            ofs_eig0.open(filename.c_str());
-        }
+        auto& ofs_eig0 = session ? session->begin(filename, append) : local;
        
         ofs_eig0 << istep+1 << "     # ionic step" << '\n';
         ofs_eig0 << " Electronic state energy (eV) and occupations" << '\n';
         ofs_eig0 << " Spin number " << nspin << '\n';
-        ofs_eig0.close();
     }
 
     const int nk_fac = (nspin == 2) ? 2 : 1;
@@ -267,7 +266,12 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
 
             if (GlobalV::MY_POOL == ip && ip_flag)
             {
-                std::ofstream ofs_eig(filename.c_str(), std::ios::app);
+                std::ofstream local;
+                if (!session)
+                {
+                    local.open(filename.c_str(), std::ios::app);
+                }
+                auto& ofs_eig = session ? session->stream() : local;
                 ofs_eig << std::setprecision(8);
                 ofs_eig << std::setiosflags(std::ios::showpoint);
 
@@ -295,7 +299,7 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
                     ofs_eig << '\n';
                 }
 
-                ofs_eig.close();
+                if (session) { ofs_eig.flush(); }
             }
         }
 #ifdef __MPI
@@ -303,6 +307,12 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
 #endif
     }
 
+    if (session)
+    {
+        int failed = session->stream().fail();
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { ModuleBase::WARNING_QUIT("ModuleIO::write_eig_file", "Cannot write eig_occ.txt"); }
+    }
     ModuleBase::timer::end("ModuleIO", "write_eig_file");
     return;
 }

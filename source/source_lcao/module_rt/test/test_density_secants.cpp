@@ -8,10 +8,48 @@
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_base/parallel_comm.h"
+#include "source_io/module_energy/rt_eig_stream.h"
+#include <cstdio>
 #include <gtest/gtest.h>
 
 namespace
 {
+TEST(RtEigStreamTest, TruncateAppendFlushAndRestart)
+{
+    using ModuleIO::RtEigStream;
+    int rank = 0;
+#ifdef __MPI
+    int size = 0;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, size, rank);
+#endif
+    const auto file = testing::TempDir() + "td10-eig-" + std::to_string(rank) + ".txt";
+    std::string line;
+    {
+        RtEigStream run(true);
+        run.begin(file, false) << "stale";
+        run.begin(file, false) << "first";
+        {
+            RtEigStream off(false);
+            EXPECT_EQ(nullptr, RtEigStream::current());
+        }
+        EXPECT_EQ(&run, RtEigStream::current());
+        run.begin(file, true) << " second" << std::flush;
+        std::ifstream check(file);
+        std::getline(check, line);
+        EXPECT_EQ("first second", line);
+    }
+    EXPECT_EQ(nullptr, RtEigStream::current());
+    {
+        RtEigStream restart(true);
+        restart.begin(file, true) << " third";
+    }
+    std::ifstream check(file);
+    std::getline(check, line);
+    EXPECT_EQ("first second third", line);
+    check.close();
+    std::remove(file.c_str());
+}
+
 TEST(PanelSupportTest, PackedBlocksRemainDisjointAndAligned)
 {
     using ModuleGint::PanelLayout;

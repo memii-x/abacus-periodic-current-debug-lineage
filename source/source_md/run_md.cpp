@@ -1,4 +1,5 @@
 #include "run_md.h"
+#include "source_io/module_energy/rt_eig_stream.h"
 #include "source_lcao/module_rt/endpoint_banks.h"
 #include "source_basis/module_pw/stick_scope.h"
 #include <cstdlib>
@@ -140,6 +141,12 @@ void md_line(MDCell& mdcell,
         if (!std::strcmp(exchange,"local")) { shared = 2; }
     }
     if (scalar_td) { Parallel_Reduce::reduce_min(shared); }
+    const char* eig = std::getenv("ABACUS_RT_EIG");
+    int persist = scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
+        && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
+        && eig && std::strcmp(eig, "stream") == 0;
+    if (scalar_td) { Parallel_Reduce::reduce_min(persist); }
+    ModuleIO::RtEigStream eigen_output(persist != 0);
     ModulePW::StickScope sticks(shared != 0);
     sticks.local = shared == 2;
 #ifdef __MPI

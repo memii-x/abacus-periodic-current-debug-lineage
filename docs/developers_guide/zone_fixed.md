@@ -873,3 +873,6 @@ and the summation order. Higher ket zetas use direct splines. Higher angular
 momenta and Hessians retain their original path. Test S and kinetic integrals
 against the Hessian path, including same-address retabulation and a change of
 direction at fixed length.
+### Optional scalar eigenvalue output stream
+
+With `ABACUS_RT_EIG=stream`, CPU full-grid scalar hybrid-gauge LCAO TD-MD with one pool and band group can keep eig_occ.txt open between steps. This uses the scalar MD checkpoint path and excludes symmetry and fixed sewing. Only the original writer holds the file buffer. The first fresh step truncates, restarts append, and each step flushes after all k points. The output file must stay in place during the invocation. No asynchronous worker, change to record order or change to the numerical format. Unset the variable to restore per-call opens.
