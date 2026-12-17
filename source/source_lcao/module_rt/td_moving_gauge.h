@@ -8,6 +8,7 @@
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 
 #include <complex>
+#include <stdexcept>
 #include <vector>
 
 namespace module_rt
@@ -47,6 +48,33 @@ class TD_MovingGauge
     template <typename TK>
     void get_P_k(const UnitCell* ucell, const ModuleBase::Vector3<double>& kvec_d, TK* P_k, int matrix_size, int hk_ld)
         const;
+
+    // imaginary part of P(R) in Ry, before the common stage fold
+    template <class T>
+    void connection(const UnitCell& cell, hamilt::HContainer<T>& out) const
+    {
+        for (int a = 0; a < out.size_atom_pairs(); ++a)
+        {
+            const auto& pair = out.get_atom_pair(a);
+            const int i = pair.get_atom_i();
+            const int j = pair.get_atom_j();
+            const auto& v = cell.atoms[cell.iat2it[j]].vel[cell.iat2ia[j]];
+            for (int m = 0; m < pair.get_R_size(); ++m)
+            {
+                const auto image = pair.get_R_index(m);
+                int index[3] = {image.x, image.y, image.z};
+                const auto* x = DR_x_[j]->data(i, j, index);
+                const auto* y = DR_y_[j]->data(i, j, index);
+                const auto* z = DR_z_[j]->data(i, j, index);
+                if (!x || !y || !z) { throw std::logic_error("Missing derivative block for moving basis"); }
+                T* values = pair.get_pointer(m);
+                for (int b = 0; b < pair.get_size(); ++b)
+                {
+                    values[b] = -2.0 * (v.x*x[b] + v.y*y[b] + v.z*z[b]);
+                }
+            }
+        }
+    }
 
   private:
     int nat_ = 0;

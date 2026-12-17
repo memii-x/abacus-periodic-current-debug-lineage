@@ -256,7 +256,29 @@ ZoneMath::Table ZoneMath::phases(const ZoneMap& graph, const ZoneVector& field, 
     return table;
 }
 
+void ZoneMath::set_connection(ZoneBlocks values)
+{
+    if (fields_.frame || !interval_.empty() || values.size() != static_cast<std::size_t>(graphs_.s.size()))
+    {
+        throw std::invalid_argument("Invalid moving-basis interval");
+    }
+    connection_ = std::move(values);
+}
+
 void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot,const int* ids)
+{
+    fold_blocks(graph, phase, values, slot, ids, false);
+    // CN uses (H_left + H_right)/2. Add 2P in the private left scratch
+    // using the arriving S graph at the common stage phase. Never modify
+    // the physical Hamiltonian used by energy, forces or the next step.
+    if (slot == 4 && !connection_.empty())
+    {
+        fold_blocks(graphs_.s, stage_s_, connection_, slot, ids, true);
+    }
+}
+
+void ZoneMath::fold_blocks(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values,
+                           int slot, const int* ids, bool add)
 {
     if (values.size() != static_cast<std::size_t>(graph.size()))
     {
@@ -265,7 +287,7 @@ void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& 
     for (int k = 0; k < count_; ++k)
     {
         Scalar* a = points_[k].input.data() + square_ * slot;
-        std::fill_n(a, square_, Scalar(0));
+        if (!add) { std::fill_n(a, square_, Scalar(0)); }
     }
     const int size = static_cast<int>(graph.pairs().size());
 #ifdef _OPENMP
@@ -295,7 +317,9 @@ void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& 
             {
                 for (int i = 0; i < p.rows; ++i)
                 {
-                    dst[j * shape_.n + i] = src[i * p.cols + j];
+                    Scalar& value = dst[j * shape_.n + i];
+                    if (add) { value += 2.0 * src[i * p.cols + j]; }
+                    else { value = src[i * p.cols + j]; }
                 }
             }
         }
@@ -541,7 +565,7 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
         throw std::invalid_argument("Invalid or repeated zone interval");
     }
     std::vector<DenseInterval> prepared(nk);
-    if (graphs_.s.kind() == ZoneBasis::Spinor && !fixed_right && startup::bind(shape_,graphs_,s,old_s,old_h,stage_s_.pairs,arrival_s_.pairs,left_s_.pairs,left_h_.pairs,plane_.get(),threads_,prepared)){
+    if (connection_.empty() && graphs_.s.kind() == ZoneBasis::Spinor && !fixed_right && startup::bind(shape_,graphs_,s,old_s,old_h,stage_s_.pairs,arrival_s_.pairs,left_s_.pairs,left_h_.pairs,plane_.get(),threads_,prepared)){
         interval_.swap(prepared);
         left_.swap(previous);
         return;

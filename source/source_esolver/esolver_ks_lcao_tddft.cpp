@@ -57,6 +57,7 @@
 #include "source_lcao/module_rt/resident_k.h"
 #include "source_lcao/module_rt/zone_step.h"
 #include "source_lcao/module_rt/density_predictor.h"
+#include "source_lcao/module_rt/ionic_substeps.h"
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_lcao/module_rt/scalar_trial.h"
 #include "source_lcao/module_rt/position_scope.h"
@@ -237,19 +238,26 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     }
 
     const char* moving_gauge_probe = std::getenv("ABACUS_RT_MOVING_GAUGE_PROBE");
+    const int moving_option = !moving_gauge_probe ? 0 : (std::string(moving_gauge_probe) == "0" ? 1
+        : (std::string(moving_gauge_probe) == "1" ? 2 : 3));
+    int lowest = moving_option;
+    int highest = moving_option;
+    Parallel_Reduce::reduce_min(lowest);
+    Parallel_Reduce::reduce_max(highest);
+    if (lowest != highest) { throw std::invalid_argument("Inconsistent moving basis modes across processes"); }
     this->use_td_moving_gauge = moving_gauge_probe != nullptr;
     if (this->use_td_moving_gauge)
     {
         const std::string scale(moving_gauge_probe);
         if ((scale != "0" && scale != "1") || use_tensor || use_lapack || inp.td_stype != 2
             || inp.propagator != 3 || inp.td_fixed_sewing_frame || inp.td_kpoint_symmetry
-            || inp.estep_per_md != 1 || inp.calculation != "md" || inp.fixed_atoms
+            || inp.estep_per_md < 1 || inp.calculation != "md" || inp.fixed_atoms
             || inp.mdp.md_type != "nve"
             || (inp.mdp.md_restart && (inp.init_wfc != "file"
                 || inp.init_wfc_file_format != "binary" || inp.init_vecpot_file
-                || inp.nspin != 1 || inp.dft_functional != "pbe")))
+                || ((inp.nspin != 1 || inp.dft_functional != "pbe") && !ModuleRT::native_mobile_restart(inp)))))
         {
-            throw std::invalid_argument("Moving gauge probe requires scale 0/1 and CPU full-k sHG NVE CN with one electronic step per ionic step");
+            throw std::invalid_argument("Moving gauge probe requires scale 0/1 and CPU full-k sHG NVE CN with a positive electronic stride and compatible restart");
         }
     }
 
@@ -853,6 +861,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
     if (this->inp_->td_stype != 1 && TD_info::out_current == 1)
     {
         // initialize the velocity operator
+        delete velocity_mat;
+        velocity_mat = nullptr;
         velocity_mat = new Velocity_op<TR>(&ucell, &(this->gd), &this->pv, this->orb_, this->two_center_bundle_.overlap_orb.get());
         // calculate velocity operator
         velocity_mat->calculate_grad_term();
@@ -954,7 +964,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         return module_rt::capture_native_endpoint_dftu(ucell, this->kv, this->kv, *this->td_field_manager_,
             *this->dftu_, this->inp_->onsite_radius, energy).occupation;
     };
-    if (estep != 0)
+    // A moving substep already prepared CE, EXX and the SCF input at its own geometry.
+    const bool prepared_drift = use_td_moving_gauge && istep > 0 && this->inp_->estep_per_md > 1;
+    if (estep != 0 && !prepared_drift)
     {
         this->CE.update_all_dis(ucell);
         auto& charge_warning = GlobalV::ofs_warning;
@@ -1003,6 +1015,22 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                         ? this->inp_->scf_thr
                         : this->inp_->td_scf_thr;
     auto& scf_log = GlobalV::ofs_running;
+    if (prepared_drift && std::getenv("ABACUS_RT_DRIFT_TRACE"))
+    {
+        for (int a = 0; a < ucell.nat; ++a)
+        {
+            const auto& atom = ucell.atoms[ucell.iat2it[a]];
+            const int ia = ucell.iat2ia[a];
+            auto& out = scf_log;
+            out << "RT_DRIFT q=" << this->totstep << " j=" << estep + 1 << " atom=" << a;
+            for (int d = 0; d < 3; ++d)
+            {
+                out << " f" << d << "=" << std::setprecision(16) << atom.taud[ia][d]
+                    << " u" << d << "=" << atom.dis[ia][d] << " image" << d << "=" << atom.boundary_shift[ia][d];
+            }
+            out << '\n';
+        }
+    }
     scf_log << "RT SCF threshold = " << std::scientific << std::setprecision(16)
                          << this->scf_thr << (initial_ground_state ? " (initial)" : " (propagation)")
                          << std::endl;
@@ -1862,7 +1890,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     ModuleBase::TITLE("ESolver_KS_LCAO_TDDFT", "runner");
     ModuleBase::timer::start(this->classname, "runner");
 
-    this->prepare_rt_runner(ucell, istep);
+    const bool split = use_td_moving_gauge && istep > 0 && this->inp_->estep_per_md > 1;
+    if (!split) { this->prepare_rt_runner(ucell, istep); }
+    if (use_td_moving_gauge && istep == 0 && this->inp_->mdp.md_restart
+        && TD_info::estep_shift % this->inp_->estep_per_md != 0)
+    {
+        throw std::invalid_argument("Moving basis replay requires a complete ionic endpoint");
+    }
     int estep_max = (istep == 0 && !this->inp_->mdp.md_restart) ? 1 : this->inp_->estep_per_md;
     // mohan change md_nstep from 0 to 1, 2026-01-04
     if (ModuleRT::mobile_imaginary_rt(*this->inp_))
@@ -1871,7 +1905,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         // second interval at the checkpoint geometry.
         estep_max = istep == 0 ? 1 : this->inp_->estep_per_md;
     }
-    else if (this->inp_->mdp.md_nstep == 1)
+    else if (this->inp_->mdp.md_nstep == 1 && !use_td_moving_gauge)
     {
         estep_max = this->inp_->estep_per_md + 1;
     }
@@ -1891,7 +1925,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     sampling::Policy interval{};
     std::unique_ptr<module_rt::DensityPredictor> history;
 #ifdef __MPI
-    if (istep > 0 && estep_max >= 4 && ModuleRT::mobile_imaginary_rt(*this->inp_))
+    if (!split && istep > 0 && estep_max >= 4 && ModuleRT::mobile_imaginary_rt(*this->inp_))
     {
         const bool compatible = this->inp_->nspin == 4 && ModuleRT::uses_onsite_u_endpoint(*this->inp_);
         history = module_rt::DensityPredictor::request(compatible);
@@ -1964,8 +1998,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     }
     // The trial history is local. Only recycle modes publish a one-step preconditioner.
     module_rt::DensitySecants response;
+    const int drift_count = split ? estep_max : 1;
+    module_rt::IonicSubsteps drift(ucell, drift_count);
     for (int estep = 0; estep < estep_max; estep++)
     {
+        if (split)
+        {
+            drift.arrive(estep + 1);
+            this->prepare_rt_runner(ucell, istep);
+            if (estep > 0 && this->totstep + 1 <= input.td_tend + 1) { TD_info::evolve_once = true; }
+
+        }
         const bool joining = !restart_done && input.mdp.md_restart;
         const bool intermediate = defer && !joining && estep + 1 < estep_max;
         this->advance_rt_trial_step(ucell, istep, estep, estep_max, history.get(), interval, intermediate, &response);
@@ -2027,7 +2070,8 @@ void ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>::propose_zone(
     {
         fields.frame = std::make_shared<const module_rt::FixedSewingStep>(*frame);
     }
-    const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt};
+    const auto* motion = this->use_td_moving_gauge ? this->td_mg_ : nullptr;
+    const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt, &cell, motion};
     const module_rt::CollinearBanks banks{h, *ham->getSR(), this->real_space_hs_history_,
                                            this->accepted_source_version_};
     this->zone_->propose_collinear(setup, iteration, banks, *this->dmat.dm, *this->psi_laststep,
@@ -2110,7 +2154,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
             && this->kv.get_nks() == this->pelec->wg.nr
             && module_rt::ZoneStep::collinear_layout(this->inp_->nspin, this->kv.isk, this->pelec->wg);
         const bool compatible = (spinor || scalar) && !this->exx_info_.info_global.cal_exx
-            && !use_tensor && !use_lapack && !use_td_moving_gauge && !this->inp_->td_orthonormalize_diagnostics
+            && !use_tensor && !use_lapack && !this->inp_->td_orthonormalize_diagnostics
             && !this->inp_->deepks_out_labels && this->kv.get_nks() == this->kv.get_nkstot()
             && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver)
             && this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep;
@@ -2157,7 +2201,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                 *hamilt_lcao->getHR(), *hamilt_lcao->getSR(), ucell, this->pv,
                 this->kv.kvec_d, state_a, column_major, &timing));
         }
-        if (use_tensor || use_td_moving_gauge)
+        // Feedback folds the physical endpoint on its k owners. Only
+        // the native solver (including check mode) consumes the stored copy.
+        bool store = use_tensor || use_td_moving_gauge;
+#ifdef __MPI
+        if (this->zone_ && this->zone_->feedback()) { store = false; }
+#endif
+        if (store)
         {
             auto* stored = new module_rt::StoredEndpointMatrices(*this->p_hamilt,
                 *endpoint_provider, this->kv.get_nks(), &timing);
@@ -3102,7 +3152,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             const std::string mode(request);
             const bool eligible = conv_esolver && this->inp_->td_stype == 2
                 && this->inp_->device == "cpu"
-                && !use_tensor && !use_td_moving_gauge && !this->exx_info_.info_global.cal_exx
+                // The connection acts only during propagation. Read the
+                // accepted physical endpoint at A_state for the current.
+                && !use_tensor && !this->exx_info_.info_global.cal_exx
+                && (!use_td_moving_gauge || mode == "zone" || mode == "zone_check")
                 && this->psi && this->dmat.dm && this->td_p && this->td_p->get_istep() == istep
                 && this->kv.get_nks() == this->kv.get_nkstot()
                 && this->real_space_hs_history_.ready()
@@ -3345,7 +3398,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::propose_zone(
         const auto* old_s = module_rt::complex_bank(left_s.get());
         const module_rt::ZonePhases fields{cell.a1, cell.a2, cell.a3, cell.lat0,
                                           td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha()};
-        const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt};
+        const auto* motion = this->use_td_moving_gauge ? this->td_mg_ : nullptr;
+        const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt, &cell, motion};
         this->zone_->begin(setup, banks, *this->psi_laststep, *old_h, *old_s);
     }
     this->zone_->propose(iteration, banks, this->psi[0], this->pelec->ekb);

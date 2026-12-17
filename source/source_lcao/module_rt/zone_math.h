@@ -78,6 +78,8 @@ class ZoneMath
     void bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s,
                        ZoneBlocks previous, bool fixed_right);
     void propose_interval(const ZoneBlocks& h, ZoneTrial& out);
+    // The connection belongs to this electronic interval only.
+    void set_connection(ZoneBlocks values);
     std::size_t interval_elements() const;
     int scalar_metrics() const;
     void probe(const ZoneBlocks&,const ZoneBlocks&,std::vector<double>&);
@@ -94,6 +96,7 @@ class ZoneMath
         ZoneBlocks output;
     };
     Table phases(const ZoneMap& graph, const ZoneVector& field, bool old) const;
+    void fold_blocks(const ZoneMap&, const Table&, const ZoneBlocks&, int, const int*, bool);
     void fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot, const int* ids);
     void sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous,
                ZoneTrial& out, bool form_density);
@@ -114,6 +117,7 @@ class ZoneMath
     std::vector<Buffer> scratch_;
     std::vector<DenseInterval> interval_;
     ZoneBlocks left_;
+    ZoneBlocks connection_;
     Table stage_h_;
     Table stage_s_;
     Table arrival_h_;

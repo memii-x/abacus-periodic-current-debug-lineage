@@ -99,7 +99,7 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
             double* dy = DR_y_[iat2]->data(iat1, iat2, R_arr);
             double* dz = DR_z_[iat2]->data(iat1, iat2, R_arr);
 
-            for (int iw1l = 0; iw1l < row_indexes.size(); iw1l += npol)
+            for (int iw1l = 0; iw1l < row_indexes.size(); ++iw1l)
             {
                 const int iw1 = row_indexes[iw1l] / npol;
                 int L1 = atom1.iw2l[iw1];
@@ -107,8 +107,17 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
                 int m1 = atom1.iw2m[iw1];
                 int M1 = (m1 % 2 == 0) ? -m1 / 2 : (m1 + 1) / 2;
 
-                for (int iw2l = 0; iw2l < col_indexes.size(); iw2l += npol)
+                for (int iw2l = 0; iw2l < col_indexes.size(); ++iw2l)
                 {
+                    // A distributed block can end between the two spin rows.
+                    const auto linear_idx = iw1l * col_indexes.size() + iw2l;
+                    if (row_indexes[iw1l] % npol != col_indexes[iw2l] % npol)
+                    {
+                        dx[linear_idx] = 0.0;
+                        dy[linear_idx] = 0.0;
+                        dz[linear_idx] = 0.0;
+                        continue;
+                    }
                     const int iw2 = col_indexes[iw2l] / npol;
                     int L2 = atom2.iw2l[iw2];
                     int N2 = atom2.iw2n[iw2];
@@ -120,28 +129,9 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
                     intor->calculate(T1, L1, N1, M1, T2, L2, N2, M2, dtau * ucell->lat0, &olm[0], &olm[1]);
 
                     // Handle the spin dimension (the overlap is diagonal in spin space)
-                    for (int is1 = 0; is1 < npol; ++is1)
-                    {
-                        for (int is2 = 0; is2 < npol; ++is2)
-                        {
-                            int r_offset = iw1l + is1;
-                            int c_offset = iw2l + is2;
-                            int linear_idx = r_offset * col_indexes.size() + c_offset;
-
-                            if (is1 == is2)
-                            {
-                                dx[linear_idx] = olm[1];
-                                dy[linear_idx] = olm[2];
-                                dz[linear_idx] = olm[3];
-                            }
-                            else
-                            {
-                                dx[linear_idx] = 0.0;
-                                dy[linear_idx] = 0.0;
-                                dz[linear_idx] = 0.0;
-                            }
-                        }
-                    }
+                    dx[linear_idx] = olm[1];
+                    dy[linear_idx] = olm[2];
+                    dz[linear_idx] = olm[3];
                 }
             }
         }
@@ -180,7 +170,7 @@ void TD_MovingGauge::update_DR(const hamilt::HContainer<T_sR>* sR_template,
             double* dy = DR_y_[iat2]->data(iat1, iat2, R_arr);
             double* dz = DR_z_[iat2]->data(iat1, iat2, R_arr);
 
-            for (int iw1l = 0; iw1l < row_indexes.size(); iw1l += npol)
+            for (int iw1l = 0; iw1l < row_indexes.size(); ++iw1l)
             {
                 const int iw1 = row_indexes[iw1l] / npol;
                 int L1 = atom1.iw2l[iw1];
@@ -188,8 +178,17 @@ void TD_MovingGauge::update_DR(const hamilt::HContainer<T_sR>* sR_template,
                 int m1 = atom1.iw2m[iw1];
                 int M1 = (m1 % 2 == 0) ? -m1 / 2 : (m1 + 1) / 2;
 
-                for (int iw2l = 0; iw2l < col_indexes.size(); iw2l += npol)
+                for (int iw2l = 0; iw2l < col_indexes.size(); ++iw2l)
                 {
+                    // A distributed block can end between the two spin rows.
+                    const auto linear_idx = iw1l * col_indexes.size() + iw2l;
+                    if (row_indexes[iw1l] % npol != col_indexes[iw2l] % npol)
+                    {
+                        dx[linear_idx] = 0.0;
+                        dy[linear_idx] = 0.0;
+                        dz[linear_idx] = 0.0;
+                        continue;
+                    }
                     const int iw2 = col_indexes[iw2l] / npol;
                     int L2 = atom2.iw2l[iw2];
                     int N2 = atom2.iw2n[iw2];
@@ -199,28 +198,9 @@ void TD_MovingGauge::update_DR(const hamilt::HContainer<T_sR>* sR_template,
                     double olm[4] = {0.0, 0.0, 0.0, 0.0};
                     intor->calculate(T1, L1, N1, M1, T2, L2, N2, M2, dtau * ucell->lat0, &olm[0], &olm[1]);
 
-                    for (int is1 = 0; is1 < npol; ++is1)
-                    {
-                        for (int is2 = 0; is2 < npol; ++is2)
-                        {
-                            int r_offset = iw1l + is1;
-                            int c_offset = iw2l + is2;
-                            int linear_idx = r_offset * col_indexes.size() + c_offset;
-
-                            if (is1 == is2)
-                            {
-                                dx[linear_idx] = olm[1];
-                                dy[linear_idx] = olm[2];
-                                dz[linear_idx] = olm[3];
-                            }
-                            else
-                            {
-                                dx[linear_idx] = 0.0;
-                                dy[linear_idx] = 0.0;
-                                dz[linear_idx] = 0.0;
-                            }
-                        }
-                    }
+                    dx[linear_idx] = olm[1];
+                    dy[linear_idx] = olm[2];
+                    dz[linear_idx] = olm[3];
                 }
             }
         }

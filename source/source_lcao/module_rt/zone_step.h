@@ -7,6 +7,7 @@
 #include <iosfwd>
 #include <memory>
 
+class UnitCell;
 namespace ModuleBase { class matrix; }
 namespace module_dm { template<class TK, class TR> class DensityMatrix; }
 
@@ -29,6 +30,7 @@ struct CollinearBanks
     unsigned long long source;
 };
 
+class TD_MovingGauge;
 struct ZoneSetup
 {
     const Parallel_Orbitals& layout;
@@ -36,6 +38,8 @@ struct ZoneSetup
     const ModuleBase::matrix& weights;
     ZonePhases fields;
     double dt_fs;
+    const UnitCell* cell;
+    const TD_MovingGauge* motion;
 };
 
 // The host retains the field clock, convergence decision and end-of-step

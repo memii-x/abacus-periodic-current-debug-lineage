@@ -5,6 +5,7 @@
 #include "zone_sampling.h"
 #include "fstream"
 #include "zone_step.h"
+#include "td_moving_gauge.h"
 
 #ifdef __MPI
 #include "real_space_hs_history.h"
@@ -133,6 +134,30 @@ struct ZoneStep::State
         d.reset(new ZoneLayout<double>(banks.density, layout));
         s->gather(banks.s, sr);
         if(a.fast&&a.save_next)a.local_s=s->values(banks.s);
+    }
+
+    template<class T>
+    void connect(const ZoneSetup& setup, const ZoneLayout<T>& map, const hamilt::HContainer<T>& s_bank)
+    {
+        if (!setup.motion) { return; }
+        hamilt::HContainer<T> local(s_bank);
+        bool valid = true;
+        try { setup.motion->connection(*setup.cell, local); }
+        catch (const std::exception&) { valid = false; }
+        collective(valid, "Moving connection does not match the overlap graph");
+        ZoneBlocks values;
+        map.gather(local, values);
+        const char* option = std::getenv("ABACUS_RT_MOVING_GAUGE_PROBE");
+        const double scale = option && option[0] == '1' ? 1.0 : 0.0;
+        double peak = 0;
+        for (auto& value : values)
+        {
+            if (!std::isfinite(std::abs(value))) { throw std::runtime_error("Nonfinite moving connection"); }
+            peak = std::max(peak, std::abs(value));
+            value *= ZoneScalar(0.0, scale);
+        }
+        std::cout << "RT_ZONE_MOTION spin=" << spin << " scale=" << scale << " realspace_max_ry=" << peak << std::endl;
+        if (scale != 0.0) { math->set_connection(std::move(values)); }
     }
 
     void build_math(const ZoneSetup& setup, Reuse reuse)
@@ -279,6 +304,7 @@ void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave&
         ready = false;
     }
     collective(ready, "Failed to prepare a zone owner");
+    t.connect(setup, *t.s, banks.s);
 
     std::ostringstream detail;
     detail<<std::scientific<<std::setprecision(12)<<"RT_BEGIN q="<<step_<<" carried="<<carry
@@ -380,6 +406,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
                 ready = false;
             }
             collective(ready, "Failed to prepare a collinear owner");
+            t.connect(setup, *t.real_s, s);
             if (spins == 1 && std::getenv("ABACUS_RT_POS_PAIRS"))
             {
                 const auto done = Clock::now();

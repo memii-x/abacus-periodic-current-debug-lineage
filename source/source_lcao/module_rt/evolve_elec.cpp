@@ -459,9 +459,9 @@ void Evolve_elec<Device>::solve_psi(const int& istep,
     if (report_moving_gauge)
     {
         Parallel_Reduce::reduce_max(moving_gauge_max_ry);
-        if (!std::isfinite(moving_gauge_max_ry) || moving_gauge_max_ry <= 0.0)
+        if (!std::isfinite(moving_gauge_max_ry))
         {
-            throw std::runtime_error("Moving gauge probe expected a finite nonzero candidate");
+            throw std::runtime_error("Moving gauge probe requires a finite candidate (zero is valid at rest)");
         }
         ofs_running << "RT_MOVING_GAUGE_PROBE step=" << istep << " scale=" << moving_gauge_scale
                     << " p_max_ry=" << moving_gauge_max_ry

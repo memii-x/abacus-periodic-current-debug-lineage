@@ -6,6 +6,7 @@
 #include "source_hamilt/module_gint/panel_support.h"
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_estate/module_charge/chg_routine.h"
+#include "source_lcao/module_rt/ionic_substeps.h"
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_base/parallel_comm.h"
 #include "source_io/module_energy/rt_eig_stream.h"
@@ -14,6 +15,33 @@
 
 namespace
 {
+TEST(IonicSubstepTest, LocalWrapAndExactEndpoints)
+{
+    for (const double drift : {0.0, 0.05, -0.05, 1.24, -1.24})
+    {
+        const double start = drift > 0.0 ? 0.98 : 0.02;
+        const int total = -static_cast<int>(std::floor(start + drift));
+        const double end = start + drift + total;
+        for (int m : {1, 2, 5, 8})
+        {
+            double previous = start;
+            int old = 0;
+            for (int j = 1; j <= m; ++j)
+            {
+                int image = 0;
+                const double f = module_rt::substep_coordinate(end, drift, total, j, m, image);
+                EXPECT_GE(f, 0.);
+                EXPECT_LT(f, 1.);
+                EXPECT_NEAR(f - previous - (image-old), drift/m, 1e-15);
+                previous = f;
+                old = image;
+            }
+            EXPECT_EQ(total, old);
+            EXPECT_EQ(end, previous);
+        }
+    }
+}
+
 TEST(ScfCheckHistoryTest, PreviousStepOrCurrentContractionOnly)
 {
     module_rt::ScfCheckHistory a;
