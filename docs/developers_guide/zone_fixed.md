@@ -836,3 +836,16 @@ keep strict inequalities. After concatenation the per-atom dimensions,
 offsets and periodic records are checked against the old implementation
 on first use. The old result is used on that call. Every call rebuilds
 adjacency at the current geometry. No old neighbor graph is assumed.
+
+### Reuse of the accepted scalar operators
+
+With `ABACUS_RT_ENDPOINT_BANKS=exact`, one CPU hybrid-gauge MD
+driver with one scalar spin, pool and band group may keep the latest
+accepted H and S in the k owners' order. Positions, gradients, phases
+and occupations are independent of this storage. Before lending either
+matrix, each consumer compares its local AO indices, images, dimensions
+and values exactly, including the imaginary part for complex current
+operators. A miss on any rank takes the original gather. The current
+and force return the borrowed buffers. Only the previous side of the
+next interval can consume them. Native history and restart storage
+remain authoritative. The driver releases both on exit.

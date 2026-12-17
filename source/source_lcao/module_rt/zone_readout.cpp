@@ -1,3 +1,4 @@
+#include "endpoint_banks.h"
 #include "accepted.h"
 #include "fstream"
 #include "zone_readout.h"
@@ -201,16 +202,23 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
     frame.lattice = {{endpoint.cell.a1, endpoint.cell.a2, endpoint.cell.a3}};
     const ZoneWave wave(layout, weights.nr, weights.nc, frame.bands);
     auto columns = wave.gather(endpoint.wave);
-    import_scalar(endpoint.s, layout, frame.banks[1]);
+    const bool reuse_s = EndpointBanks::take(EndpointBanks::Kind::S, EndpointBanks::Use::Current,
+                                             endpoint.s, layout, frame.banks[1]);
+    if (!reuse_s) { import_scalar(endpoint.s, layout, frame.banks[1]); }
     for (int d = 0; d < 3; ++d)
     {
         import_scalar(*endpoint.axes[d], layout, frame.banks[2 + d]);
     }
     // Every rank imports both operators even when its k slice has only one spin.
     std::vector<CurrentBank> h(endpoint.h.size());
-    for (std::size_t s = 0; s < h.size(); ++s)
+    const bool reuse_h = h.size() == 1 && EndpointBanks::take(EndpointBanks::Kind::H,
+        EndpointBanks::Use::Current, *endpoint.h.front(), layout, h.front());
+    if (!reuse_h)
     {
-        import_scalar(*endpoint.h[s], layout, h[s]);
+        for (std::size_t s = 0; s < h.size(); ++s)
+        {
+            import_scalar(*endpoint.h[s], layout, h[s]);
+        }
     }
     const auto assembled = Clock::now();
     CurrentTimes timing;
@@ -266,6 +274,11 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
     }
     Parallel_Reduce::reduce_all(failed);
     if (failed) { throw std::runtime_error("Collinear zone current calculation failed"); }
+    if (reuse_s) { EndpointBanks::restore(EndpointBanks::Kind::S, frame.banks[1]); }
+    if (reuse_h)
+    {
+        EndpointBanks::restore(EndpointBanks::Kind::H, wave.count() ? frame.banks[0] : h.front());
+    }
     const auto ready = Clock::now();
     publish(layout, wave, mine, result);
     const auto end = Clock::now();

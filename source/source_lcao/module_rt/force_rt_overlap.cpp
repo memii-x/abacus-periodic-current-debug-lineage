@@ -1,3 +1,4 @@
+#include "endpoint_banks.h"
 #include "force_rt_overlap.h"
 #include "endpoint_overlap.h"
 #include "force_rt_overlap_kernel.h"
@@ -115,7 +116,9 @@ void scalar_force(ScalarHamiltonian& host, const ZoneWave::Wave& psi,
     const int* starts = cell.get_iat2iwt();
     std::vector<int> boundaries(starts, starts + cell.nat);
     boundaries.push_back(frame.n);
-    gather_scalar_bank(*host.getSR(), layout, frame.banks[1]);
+    const bool reuse_s = EndpointBanks::take(EndpointBanks::Kind::S, EndpointBanks::Use::Force,
+                                             *host.getSR(), layout, frame.banks[1]);
+    if (!reuse_s) { gather_scalar_bank(*host.getSR(), layout, frame.banks[1]); }
     for (int d = 0; d < 3; ++d)
     {
         gather_scalar_bank(*gradients[d], layout, frame.banks[2 + d]);
@@ -130,7 +133,9 @@ void scalar_force(ScalarHamiltonian& host, const ZoneWave::Wave& psi,
         const int offset = spin * nk;
         const ZoneWave wave(layout, nk, weights.nc, frame.bands, offset, total);
         frame.coefficients = wave.gather(psi);
-        gather_scalar_bank(*h[spin], layout, frame.banks[0]);
+        const bool reuse_h = spins == 1 && EndpointBanks::take(EndpointBanks::Kind::H,
+            EndpointBanks::Use::Force, *h[spin], layout, frame.banks[0]);
+        if (!reuse_h) { gather_scalar_bank(*h[spin], layout, frame.banks[0]); }
         const int first = offset + wave.first();
         int failed = 0;
         try
@@ -163,7 +168,9 @@ void scalar_force(ScalarHamiltonian& host, const ZoneWave::Wave& psi,
         {
             throw std::runtime_error("Scalar occupied overlap force failed");
         }
+        if (reuse_h) { EndpointBanks::restore(EndpointBanks::Kind::H, frame.banks[0]); }
     }
+    if (reuse_s) { EndpointBanks::restore(EndpointBanks::Kind::S, frame.banks[1]); }
 }
 
 void occupied_force(const ZoneReadout& input, const ZoneVector& electric,

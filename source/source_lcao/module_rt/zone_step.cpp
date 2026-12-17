@@ -1,3 +1,4 @@
+#include "endpoint_banks.h"
 #include "source_lcao/module_rt/scalar_trial.h"
 #include "accepted.h"
 #include "route.h"
@@ -338,7 +339,13 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
             t.real_old_h.reset(new Map(*old_h, t.layout, ZoneBasis::Scalar));
             t.d.reset(new Map(*target.get_dmr_ptr(spin + 1), t.layout, ZoneBasis::Scalar));
             const auto maps_ready = Clock::now();
-            t.real_old_h->gather(*old_h, t.history_h);
+            CurrentBank prior_h;
+            if (EndpointBanks::take(EndpointBanks::Kind::H, EndpointBanks::Use::History,
+                                    *old_h, t.layout, prior_h))
+            {
+                t.history_h = std::move(prior_h.values);
+            }
+            else { t.real_old_h->gather(*old_h, t.history_h); }
             // The two spins see the same overlap at a given endpoint. The
             // previous endpoint can have a different geometry and graph.
             if (spin == 0)
@@ -346,7 +353,13 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
                 t.real_s = std::make_shared<Map>(s, t.layout, ZoneBasis::Scalar);
                 t.real_old_s = std::make_shared<Map>(*old_s, t.layout, ZoneBasis::Scalar);
                 t.real_s->gather(s, t.sr);
-                t.real_old_s->gather(*old_s, t.history_s);
+                CurrentBank prior_s;
+                if (EndpointBanks::take(EndpointBanks::Kind::S, EndpointBanks::Use::History,
+                                        *old_s, t.layout, prior_s))
+                {
+                    t.history_s = std::move(prior_s.values);
+                }
+                else { t.real_old_s->gather(*old_s, t.history_s); }
             }
             else
             {
@@ -756,6 +769,12 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
     if (accepted && provides_density())
     {
         t.wave->return_columns(t.trial.coefficients, wave, false);
+        if (t.real_h && channels_.size() == 1 && EndpointBanks::active())
+        {
+            auto& banks = *EndpointBanks::active();
+            banks.save(EndpointBanks::Kind::H, *t.real_h, t.hr, step_);
+            banks.save(EndpointBanks::Kind::S, *t.real_s, t.sr, step_);
+        }
 
         auto& a=ac::shared();
         if (!t.real_h && a.active)

@@ -1,4 +1,5 @@
 #include "run_md.h"
+#include "source_lcao/module_rt/endpoint_banks.h"
 #include "source_basis/module_pw/stick_scope.h"
 #include <cstdlib>
 #include <cstdio>
@@ -141,6 +142,14 @@ void md_line(MDCell& mdcell,
     if (scalar_td) { Parallel_Reduce::reduce_min(shared); }
     ModulePW::StickScope sticks(shared != 0);
     sticks.local = shared == 2;
+#ifdef __MPI
+    const char* share_banks = std::getenv("ABACUS_RT_ENDPOINT_BANKS");
+    int reuse = scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
+        && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
+        && share_banks && std::strcmp(share_banks, "exact") == 0;
+    if (scalar_td) { Parallel_Reduce::reduce_min(reuse); }
+    module_rt::EndpointBanks endpoint_banks(reuse != 0);
+#endif
     const bool direct_replay = scalar_td && mdp.md_restart && mdcell.backing_unitcell().Coordinate == "Direct";
     if (ModuleRT::mobile_imaginary_rt(input) || direct_replay)
     {

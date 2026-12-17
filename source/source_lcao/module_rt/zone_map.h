@@ -41,6 +41,7 @@ class ZoneMap
     void unpack(const std::vector<ZoneScalar>& values, std::vector<ZoneScalar>& out) const;
     void unpack_real(const std::vector<double>& values, std::vector<ZoneScalar>& out) const;
     void extract(const std::vector<double>& global, std::vector<double>& local) const;
+    void extract_real(const std::vector<ZoneScalar>& global, std::vector<double>& local) const;
 
   private:
     ZoneBasis kind_ = ZoneBasis::Spinor;
@@ -59,6 +60,7 @@ template<class T> class ZoneLayout
     ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout);
     ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout, ZoneBasis kind);
     const ZoneMap& graph() const { return map_; }
+    const std::vector<int>& keys() const { return local_keys_; }
     void validate(const hamilt::HContainer<T>& local) const;
     void gather(const hamilt::HContainer<T>& local, std::vector<ZoneScalar>& out) const;
     void distribute(std::vector<double>& contributions, std::vector<double>& local) const;

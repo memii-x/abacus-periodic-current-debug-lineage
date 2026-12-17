@@ -1,4 +1,7 @@
+#include "endpoint_banks.h"
 #include "zone_map.h"
+#include <iostream>
+#include <sstream>
 
 #include "source_base/parallel_reduce.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
@@ -260,6 +263,18 @@ void ZoneMap::unpack_real(const std::vector<double>& values, std::vector<ZoneSca
     }
 }
 
+void ZoneMap::extract_real(const std::vector<ZoneScalar>& global, std::vector<double>& local) const
+{
+    if (global.size() != permutation_.size()) { throw std::invalid_argument("Endpoint length"); }
+    local.resize(length_);
+    for (int i = 0; i < length_; ++i)
+    {
+        const auto value = global[permutation_[begin_+i]];
+        if (value.imag() != 0.0) { throw std::invalid_argument("Expected real scalar endpoint"); }
+        local[i] = value.real();
+    }
+}
+
 void ZoneMap::extract(const std::vector<double>& global, std::vector<double>& local) const
 {
     if (global.size() != permutation_.size())
@@ -459,4 +474,61 @@ void ZoneLayout<T>::distribute(std::vector<double>& contributions, std::vector<d
 template class ZoneLayout<ZoneScalar>;
 template class ZoneLayout<double>;
 #endif
+
+#ifdef __MPI
+void EndpointBanks::save(Kind kind, const ZoneLayout<double>& mapping,
+                         std::vector<ZoneScalar>& values, int step)
+{
+    auto& entry = get(kind);
+    entry.keys = mapping.keys();
+    entry.bank.pairs = mapping.graph().pairs();
+    mapping.graph().extract_real(values, entry.local);
+    entry.bank.values = std::move(values);
+    entry.step = step;
+}
+
+template<class T>
+bool EndpointBanks::take(Kind kind, Use use, const hamilt::HContainer<T>& local,
+                         const Parallel_Orbitals& layout, CurrentBank& target)
+{
+    auto* owner = active();
+    if (!owner) { return false; }
+    auto& entry = owner->get(kind);
+    // The driver has one pool and one band group for its whole lifetime.
+    // Check all AO permutations and image translations, then all values.
+    const auto keys = describe(local, layout);
+    int hit = !entry.bank.values.empty() && entry.keys == keys && entry.local.size() == local.get_nnr();
+    std::size_t offset = 0;
+    for (int i = 0; hit && i < local.size_atom_pairs(); ++i)
+    {
+        const auto& pair = local.get_atom_pair(i);
+        const int size = pair.get_size();
+        if (!size) { continue; }
+        for (int r = 0; hit && r < pair.get_R_size(); ++r)
+        {
+            const auto* p = pair.get_pointer(r);
+            hit = std::equal(p, p+size, entry.local.begin()+offset);
+            offset += size;
+        }
+    }
+    Parallel_Reduce::reduce_comm_in_place(&hit, 1, MPI_MIN, layout.comm());
+    if (layout.get_coord_row() == 0 && layout.get_coord_col() == 0)
+    {
+        const char* name = use == Use::Current ? "current" : use == Use::Force ? "force" : "history";
+        std::ostringstream log;
+        log << "RT_BANK_REUSE step=" << entry.step << " use=" << name
+            << " kind=" << (kind == Kind::H ? "H" : "S") << " hit=" << hit
+            << " elements=" << entry.bank.values.size() << '\n';
+        std::cout << log.str();
+    }
+    if (hit) { target = std::move(entry.bank); }
+    return hit != 0;
+}
+
+template bool EndpointBanks::take<double>(Kind, Use, const hamilt::HContainer<double>&,
+                                           const Parallel_Orbitals&, CurrentBank&);
+template bool EndpointBanks::take<ZoneScalar>(Kind, Use, const hamilt::HContainer<ZoneScalar>&,
+                                               const Parallel_Orbitals&, CurrentBank&);
+#endif
+
 } // namespace module_rt

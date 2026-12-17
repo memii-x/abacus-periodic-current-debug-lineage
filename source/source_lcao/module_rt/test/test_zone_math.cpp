@@ -111,6 +111,24 @@ TEST(ZoneMap, RankOrderAndEmptySource)
     EXPECT_THROW(map.unpack({3,4,1}, full), std::invalid_argument);
 }
 
+TEST(ZoneMap, RealEndpointReturnsLocalOrderAndRejectsComplex)
+{
+    const std::vector<int> records = {
+        2,1, 0,0,1,2,1, 1,0,1, -1,0,0,
+        0,0,
+        2,1, 0,0,1,2,1, 0,0,1, -1,0,0};
+    ZoneMap map(2, records, 0, module_rt::ZoneBasis::Scalar);
+    ZoneBlocks values{1,2,3,4};
+    std::vector<double> local;
+    map.extract_real(values, local);
+    EXPECT_EQ(local, (std::vector<double>{3,4}));
+    ZoneMap(2, records, 1, module_rt::ZoneBasis::Scalar).extract_real(values, local);
+    EXPECT_TRUE(local.empty());
+    values[3] = ZoneScalar(4.0, 1.e-30);
+    EXPECT_THROW(map.extract_real(values, local), std::invalid_argument);
+    EXPECT_THROW(map.extract_real({1,2}, local), std::invalid_argument);
+}
+
 TEST(ZoneMap, CurrentAndForceScratchAreIndependent)
 {
     using module_rt::zone_columns::ColumnStorage;
