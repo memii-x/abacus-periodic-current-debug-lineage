@@ -4,6 +4,7 @@
 #include <sstream>
 #include <iostream>
 #include "source_lcao/module_ri/exx_density_state.h"
+#include "source_lcao/module_rt/zone_policy.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_estate/elecstate_tools.h"
@@ -187,13 +188,20 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     const auto& slab = *this->inp_;
     if (slab.esolver_type == "tddft" && slab.calculation == "md" && slab.device == "cpu"
         && slab.precision == "double" && slab.gint_precision == "double"
-        && slab.nspin == 1 && slab.kpar == 1 && slab.bndpar == 1 && slab.dft_functional == "pbe"
+        && (slab.nspin == 1 || slab.nspin == 2) && slab.kpar == 1 && slab.bndpar == 1 && slab.dft_functional == "pbe"
         && !slab.mixing_tau && !slab.shg_imag_time && !slab.td_fixed_sewing_frame && !slab.td_kpoint_symmetry
         && slab.out_pchg.empty() && slab.out_wfc_norm.empty() && slab.out_wfc_re_im.empty() && !slab.out_ldos[0]
         && !slab.out_mat_dh[0] && !slab.out_mat_dh_vl[0] && !slab.out_mat_dh_vh[0] && !slab.out_mat_dh_vxc[0])
     {
-        const auto pool = Parallel::ParaWorld::make_mpi("gint_slabs", this->pw_big->pool_world);
-        gint_info_->pair_slabs(pool, this->gd, istep);
+        if (slab.nspin == 1)
+        {
+            const auto pool = Parallel::ParaWorld::make_mpi("gint_slabs", this->pw_big->pool_world);
+            gint_info_->pair_slabs(pool, this->gd, istep);
+        }
+        if (slab.td_stype == 2 && !slab.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic())
+        {
+            gint_info_->enable_scalar_planning();
+        }
     }
 #endif
     ModuleGint::Gint::set_gint_info(gint_info_.get());

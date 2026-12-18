@@ -39,3 +39,21 @@ and failures after a trial has started remain errors.
 This policy checks capability. It does not estimate whether a specific
 rank count or k mesh will be faster. Use a same-state measurement when
 choosing layouts.
+
+## Spatial integration and output
+
+For ordinary CPU PBE MD in double precision the spatial grid can build a
+plan on the first matching real bank of each geometry. Spin channels 1
+and 2 use the same orbital panels but independent matrices and outputs.
+Choose a uniform 13-orbital kernel when it covers the actual block shape,
+otherwise try the variable-width family. Unsupported shapes and bank
+layouts retain the native contraction. A partial channel fallback resumes
+at the first untouched density. This choice changes neither FFT dimensions
+nor quadrature points. Explicit GRID and SUPPORT settings take precedence.
+
+In ordinary binary-wavefunction or restart runs the two spatial spin modes
+can keep the eigenvalue writer open. Scalar, single-pool per-k output can
+share disjoint files among ranks after reduction, keeping up to 32 handles
+per rank and otherwise using transient writers. Each step is flushed.
+Explicit EIG and IO settings retain their original scope. Orthonormality
+diagnostics bypass these automatic integrations and writers.

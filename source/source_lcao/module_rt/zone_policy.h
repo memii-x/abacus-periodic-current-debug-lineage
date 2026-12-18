@@ -1,6 +1,9 @@
 #ifndef MODULE_RT_ZONE_POLICY_H
 #define MODULE_RT_ZONE_POLICY_H
 
+#include <cstdlib>
+#include <cstring>
+
 namespace module_rt
 {
 namespace zone_policy
@@ -20,7 +23,11 @@ enum Vote { Host, Check, Feedback, Automatic, Invalid, Representatives, Full, Or
             TrialDensity, Conflict, Layout, Occupations, Count };
 
 Decision select(const int (&votes)[Count]);
-bool automatic();
+inline bool automatic()
+{
+    const char* mode = std::getenv("ABACUS_RT_ZONE");
+    return mode && std::strcmp(mode, "auto") == 0;
+}
 Motion motion(bool moving, bool automatic_mode, const char* prediction);
 const char* description(Reason reason);
 } // namespace zone_policy

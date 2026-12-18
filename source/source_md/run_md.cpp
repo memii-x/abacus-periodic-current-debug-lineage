@@ -1,6 +1,7 @@
 #include "run_md.h"
 #include "source_io/module_energy/rt_eig_stream.h"
 #include "source_lcao/module_rt/endpoint_banks.h"
+#include "source_lcao/module_rt/zone_policy.h"
 #include "source_basis/module_pw/stick_scope.h"
 #include <cstdlib>
 #include <cstdio>
@@ -130,9 +131,10 @@ void md_line(MDCell& mdcell,
     }
 
     const auto& input = param_in.inp;
-    const bool scalar_td = mdcell.has_backing_unitcell() && input.esolver_type == "tddft"
-        && input.basis_type == "lcao" && input.td_stype == 2 && input.nspin == 1
+    const bool spatial_td = mdcell.has_backing_unitcell() && input.esolver_type == "tddft"
+        && input.basis_type == "lcao" && input.td_stype == 2 && (input.nspin == 1 || input.nspin == 2)
         && (input.out_wfc_lcao == 2 || mdp.md_restart);
+    const bool scalar_td = spatial_td && input.nspin == 1;
     const char* exchange = std::getenv("ABACUS_RT_FFT_EXCHANGE");
     int shared = 0;
     if (exchange && scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1)
@@ -142,10 +144,14 @@ void md_line(MDCell& mdcell,
     }
     if (scalar_td) { Parallel_Reduce::reduce_min(shared); }
     const char* eig = std::getenv("ABACUS_RT_EIG");
-    int persist = scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
+    const bool ordinary = spatial_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
         && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
-        && eig && std::strcmp(eig, "stream") == 0;
-    if (scalar_td) { Parallel_Reduce::reduce_min(persist); }
+        && !input.shg_imag_time;
+    const bool automatic = ordinary && !input.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic();
+    current_streams.automatic = scalar_td && automatic;
+    int persist = eig ? scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
+        && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame && std::strcmp(eig, "stream") == 0 : automatic;
+    if (spatial_td) { Parallel_Reduce::reduce_min(persist); }
     ModuleIO::RtEigStream eigen_output(persist != 0);
     ModulePW::StickScope sticks(shared != 0);
     sticks.local = shared == 2;

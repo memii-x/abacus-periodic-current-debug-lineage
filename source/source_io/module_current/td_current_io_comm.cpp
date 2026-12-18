@@ -1514,6 +1514,13 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
     Parallel_Reduce::communicator_info(MPI_COMM_WORLD, ranks, rank);
 #endif
     const int nk = kv.get_nks();
+    // Limit the number of persistent descriptors per rank. Larger meshes
+    // still distribute the same per-k records, closing each file on write.
+    const auto* scope = CurrentStreams::active();
+    if (!io && scope && scope->automatic && ranks > 0)
+    {
+        io = nk <= 32LL * ranks ? "streams" : "team";
+    }
     auto* streams = io && std::strcmp(io, "streams") == 0 ? CurrentStreams::active() : nullptr;
     const bool team = streams || (io && std::strcmp(io, "team") == 0);
     // In a single k pool, every rank already has the final reduced current.

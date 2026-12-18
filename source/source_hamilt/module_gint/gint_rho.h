@@ -33,7 +33,7 @@ class Gint_rho : public Gint
     template<typename Real>
     void cal_rho_(
         const std::vector<HContainer<Real>>& dm_gint_vec,
-        const std::vector<double*>& rho_data) const;
+        const std::vector<double*>& rho_data, int first) const;
 
     // input
     const std::vector<HContainer<double>*> dm_vec_;

@@ -18,6 +18,7 @@ class CurrentStreams
     CurrentStreams& operator=(const CurrentStreams&) = delete;
 
     static CurrentStreams* active() { return current(); }
+    bool automatic = false;
 
     void prepare(int count)
     {

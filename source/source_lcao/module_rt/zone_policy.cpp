@@ -8,12 +8,6 @@ namespace module_rt
 {
 namespace zone_policy
 {
-bool automatic()
-{
-    const char* mode = std::getenv("ABACUS_RT_ZONE");
-    return mode && std::strcmp(mode, "auto") == 0;
-}
-
 Motion motion(bool moving, bool automatic_mode, const char* prediction)
 {
     if (!moving) { return Motion::Disabled; }

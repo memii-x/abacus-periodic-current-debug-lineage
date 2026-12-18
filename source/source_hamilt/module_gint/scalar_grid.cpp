@@ -247,10 +247,10 @@ namespace panel13
 constexpr int w = 13;
 constexpr int ld = 16;
 
-bool supported(GintInfo& info, const ScalarBank& bank)
+bool supported(GintInfo& info, const ScalarBank& bank, bool automatic)
 {
     const char* request = std::getenv("ABACUS_RT_GRID");
-    if (!request || std::strcmp(request, "scalar13") != 0 || bank.get_nnr() % (w*w)) return false;
+    if ((!automatic && (!request || std::strcmp(request, "scalar13") != 0)) || bank.get_nnr() % (w*w)) return false;
     for (std::size_t k = 0; k < bank.size_atom_pairs(); ++k)
     {
         const auto& pair = bank.get_atom_pair(static_cast<int>(k));
@@ -443,10 +443,10 @@ std::size_t padded(std::size_t position)
     return PanelLayout::offset(position);
 }
 
-bool supported(GintInfo& info, const ScalarBank& bank, bool& extended)
+bool supported(GintInfo& info, const ScalarBank& bank, bool& extended, bool automatic)
 {
     const char* request = std::getenv("ABACUS_RT_GRID");
-    if (!request || std::strcmp(request, "scalar_mixed") != 0) return false;
+    if (!automatic && (!request || std::strcmp(request, "scalar_mixed") != 0)) return false;
     for (std::size_t k = 0; k < bank.size_atom_pairs(); ++k)
     {
         const auto& pair = bank.get_atom_pair(static_cast<int>(k));
@@ -1317,30 +1317,32 @@ std::size_t max_tile(const std::vector<PanelTile>& tiles)
 // layout and one ijr_info_; both scalar banks are constructed by get_hr<double>().
 const PauliGrid* GintInfo::scalar_grid(const HContainer<double>& bank)
 {
-    if (nspin_ != 1 || gamma_only_ || use_gpu_ || exec_precision_ != GintPrecision::fp64
+    if ((nspin_ != 1 && nspin_ != 2) || gamma_only_ || use_gpu_ || exec_precision_ != GintPrecision::fp64
         || !bank.get_wrapper() || bank.is_gamma_only()) return nullptr;
     const char* mode = std::getenv("ABACUS_RT_GRID");
-    if (!mode || (std::strcmp(mode, "scalar") != 0 && std::strcmp(mode, "scalar13") != 0
-                  && std::strcmp(mode, "scalar_mixed") != 0)) return nullptr;
+    const bool automatic = automatic_scalar_ && !mode;
+    if (!automatic && (nspin_ != 1 || !mode || (std::strcmp(mode, "scalar") != 0
+        && std::strcmp(mode, "scalar13") != 0 && std::strcmp(mode, "scalar_mixed") != 0))) return nullptr;
     // Only unmodified, serial, spatial banks from this geometry are eligible.
     // The wrapper pointer can change, but the ordered layout cannot.
     if (!bank.get_nnr() || bank.get_ijr_info() != ijr_info_) return nullptr;
-    if (!panels_) panels_ = PauliGrid::create_scalar(*this, bank);
+    if (!panels_) panels_ = PauliGrid::create_scalar(*this, bank, automatic);
     return panels_.get();
 }
 
-std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const Bank& bank)
+std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const Bank& bank, bool automatic)
 {
     const auto start = std::chrono::steady_clock::now();
     const panel13::Shape* shape = nullptr;
-    if (panel13::supported(info, bank))
+    if (panel13::supported(info, bank, automatic))
     {
         const int rows = info.get_biggrids().front()->get_mgrids_num();
         shape = panel13::select(rows);
     }
     const bool panel = shape != nullptr;
     bool extended = false;
-    const bool variable = mixed::supported(info, bank, extended);
+    const bool variable = !panel && mixed::supported(info, bank, extended, automatic);
+    if (automatic && !panel && !variable) return {};
     std::shared_ptr<PauliGrid> plan;
     try
     {
@@ -1377,7 +1379,7 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
     }
     catch (const std::bad_alloc&) { return {}; }
     const char* support = std::getenv("ABACUS_RT_SUPPORT");
-    const bool direct = variable && support && std::strcmp(support, "direct") == 0;
+    const bool direct = variable && (support ? std::strcmp(support, "direct") == 0 : automatic);
     int bad = 0;
 #pragma omp parallel reduction(| : bad)
     {

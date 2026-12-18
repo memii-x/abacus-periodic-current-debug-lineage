@@ -54,8 +54,14 @@ void Gint_rho::cal_gint_impl_()
         rho_data[is] = rho_[is];
     }
     dm_2d_to_gint(*gint_info_, dm_vec_, dm_gint_vec);
-    if (nspin_ == 1 && is_dm_symm_ && planned_rho(*gint_info_, dm_gint_vec[0], rho_data[0])) return;
-    cal_rho_(dm_gint_vec, rho_data);
+    int first = 0;
+    if (is_dm_symm_ && (nspin_ == 1 || nspin_ == 2))
+    {
+        // Channels share geometry only. A scratch allocation failure in the
+        // second channel must not add the first channel's density twice.
+        while (first < nspin_ && planned_rho(*gint_info_, dm_gint_vec[first], rho_data[first])) ++first;
+    }
+    if (first < nspin_) cal_rho_(dm_gint_vec, rho_data, first);
 }
 
 template<typename Real>
@@ -72,7 +78,7 @@ std::vector<HContainer<Real>> Gint_rho::init_dm_gint_() const
 template<typename Real>
 void Gint_rho::cal_rho_(
     const std::vector<HContainer<Real>>& dm_gint_vec,
-    const std::vector<double*>& rho_data) const
+    const std::vector<double*>& rho_data, int first) const
 {
 #pragma omp parallel
     {
@@ -95,7 +101,7 @@ void Gint_rho::cal_rho_(
             phi.resize(phi_len);
             phi_dm.resize(phi_len);
             phi_op.set_phi(phi.data());
-            for (int is = 0; is < nspin_; is++)
+            for (int is = first; is < nspin_; is++)
             {
                 phi_op.phi_mul_dm(phi.data(), dm_gint_vec[is], is_dm_symm_, phi_dm.data());
                 phi_op.phi_dot_phi(phi.data(), phi_dm.data(), rho_data[is]);
