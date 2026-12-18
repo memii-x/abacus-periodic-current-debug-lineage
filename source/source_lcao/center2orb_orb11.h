@@ -26,6 +26,7 @@ class Center2_Orb::Orb11
 
     void init_radial_table();
     void init_radial_table(const std::set<size_t>& radials); // unit: Bohr/MOT.dr
+    void prepare_radial_table_tasks(std::vector<Center2_Orb::RadialTableTask>& tasks);
 
     double cal_overlap(const ModuleBase::Vector3<double>& RA,
                        const ModuleBase::Vector3<double>& RB, // unit: Bohr

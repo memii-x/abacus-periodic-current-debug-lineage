@@ -156,6 +156,36 @@ void Center2_Orb::Orb11::init_radial_table()
     return;
 }
 
+void Center2_Orb::Orb11::prepare_radial_table_tasks(std::vector<Center2_Orb::RadialTableTask>& tasks)
+{
+    const int rmesh = Center2_Orb::get_rmesh(this->nA.getRcut(), this->nB.getRcut(), dr_);
+
+    const int LA = this->nA.getL();
+    const int LB = this->nB.getL();
+    for (int LAB = std::abs(LA - LB); LAB <= LA + LB; ++LAB)
+    {
+        if ((LAB - std::abs(LA - LB)) % 2 == 1) // if LA+LB-LAB == odd, then Gaunt_Coefficients = 0
+        {
+            continue;
+        }
+
+        std::vector<double>& table_r = this->Table_r[LAB];
+        std::vector<double>& table_dr = this->Table_dr[LAB];
+        table_r.resize(rmesh, 0.0);
+        table_dr.resize(rmesh, 0.0);
+
+        Center2_Orb::RadialTableTask task;
+        task.job = 1;
+        task.l = LAB;
+        task.n1 = &(this->nA);
+        task.n2 = &(this->nB);
+        task.rmesh = rmesh;
+        task.rs = &table_r;
+        task.drs = &table_dr;
+        tasks.push_back(task);
+    }
+}
+
 void Center2_Orb::Orb11::init_radial_table(const std::set<size_t>& radials)
 {
     const int LA = this->nA.getL();

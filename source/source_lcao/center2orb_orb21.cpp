@@ -61,6 +61,25 @@ void Center2_Orb::Orb21::init_radial_table()
     }
 }
 
+void Center2_Orb::Orb21::prepare_radial_table_tasks(const std::map<int, Numerical_Orbital_Lm>& precomputed_nA,
+                                                    std::vector<Center2_Orb::RadialTableTask>& tasks)
+{
+    const int LA1 = this->nA1.getL();
+    const int LA2 = this->nA2.getL();
+    for (int LA = std::abs(LA1 - LA2); LA <= LA1 + LA2; ++LA)
+    {
+        if ((LA - std::abs(LA1 - LA2)) % 2 == 1) // if LA+LB-LAB == odd, then Gaunt_Coefficients = 0
+        {
+            continue;
+        }
+
+        const Numerical_Orbital_Lm& nA_prod = precomputed_nA.at(LA);
+        std::map<int, Center2_Orb::Orb11>::iterator it
+            = this->orb11s.insert(std::make_pair(LA, Center2_Orb::Orb11(nA_prod, nB, psb_, this->MGT))).first;
+        it->second.prepare_radial_table_tasks(tasks);
+    }
+}
+
 void Center2_Orb::Orb21::init_radial_table(const std::set<size_t>& radials)
 {
     const Numerical_Orbital_Lm& nA_short = (this->nA1.getNr() <= this->nA2.getNr()) ? this->nA1 : this->nA2;

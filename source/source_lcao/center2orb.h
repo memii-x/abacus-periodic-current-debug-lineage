@@ -10,6 +10,7 @@
 #include "source_basis/module_ao/orb_atomic_lm.h"
 
 #include <set>
+#include <vector>
 
 class Center2_Orb
 {
@@ -17,6 +18,17 @@ class Center2_Orb
     class Orb11;
     class Orb21;
     class Orb22;
+
+    struct RadialTableTask
+    {
+        int job;
+        int l;
+        const Numerical_Orbital_Lm* n1;
+        const Numerical_Orbital_Lm* n2;
+        int rmesh;
+        std::vector<double>* rs;
+        std::vector<double>* drs;
+    };
 
     //=========================================================================
     // The following functions used to be in module_ao/ORB_table_phi.h, but
@@ -50,6 +62,9 @@ class Center2_Orb
                                std::vector<double> &rs,
                                std::vector<double> &drs,
                                const ModuleBase::Sph_Bessel_Recursive::D2* psb);
+
+    static void cal_ST_Phi12_R_batch(const std::vector<RadialTableTask>& tasks,
+                                     const ModuleBase::Sph_Bessel_Recursive::D2* psb);
 };
 
 #endif // CENTER2_ORB_H

@@ -1,5 +1,13 @@
 # Collective choice of k-point propagation
 
+For position tables, automatic mode forms each left orbital times the
+radial coordinate once per angular channel. It groups independent radial
+integrals by Bessel order and reciprocal grid. Each integral uses the
+original Simpson routine. Set `ABACUS_RT_RADIAL=off` for individual tables,
+`batch` to select grouping directly or `check` to compare every tabulated
+value and derivative against an individual integral. The comparison
+uses the same left products. Separate baseline runs cover their reuse.
+
 Ordinary full-zone SCF spinors with SOC can use the CPU owner sweep in
 double precision PBE without U, with fixed occupations and CN plus
 occupied orthonormalization at every step. The original field is used.
