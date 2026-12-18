@@ -1,5 +1,15 @@
 # Collective choice of k-point propagation
 
+Ordinary full-zone SCF spinors with SOC can use the CPU owner sweep in
+double precision PBE without U, with fixed occupations and CN plus
+occupied orthonormalization at every step. The original field is used.
+All ranks check occupation prefixes before automatic feedback. The host
+retains accepted DMK construction and observable readout. Moving trials
+can fit the full four-channel density after a drift. Ordinary binary
+restart uses the atom-ordered spinor structure with final velocities,
+charge, field clock and all requested wavefunction columns. A zero-weight
+column can still acquire a periodic image phase during a drift.
+
 Set `ABACUS_RT_ZONE=auto` consistently on all ranks to opt in. An unset
 option keeps the existing host default. Manual `off`, `check` and `feedback`
 remain available. Automatic selection leaves the physical inputs, initial

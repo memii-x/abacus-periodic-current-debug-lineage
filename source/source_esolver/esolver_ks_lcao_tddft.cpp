@@ -258,7 +258,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             || inp.mdp.md_type != "nve"
             || (inp.mdp.md_restart && (inp.init_wfc != "file"
                 || inp.init_wfc_file_format != "binary" || inp.init_vecpot_file
-                || (!spatial_restart && !ModuleRT::native_mobile_restart(inp)))))
+                || (!spatial_restart && !ModuleRT::ordinary_soc_layout(inp)
+                    && !ModuleRT::native_mobile_restart(inp)))))
         {
             throw std::invalid_argument("Moving gauge probe requires scale 0/1 and CPU full-k sHG NVE CN with a positive electronic stride and compatible restart");
         }
@@ -1077,11 +1078,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool field_fit = false;
     bool mesh_sequence = false;
     std::vector<int> response_layout;
-    // Only the ordinary onsite endpoint can regenerate U from the full
-    // accepted DMR. The existing sampled spinor path retains precedence.
+    // The sampled spinor path retains precedence. An ordinary SCF seed
+    // requires neither an onsite projection nor a static bias.
     const bool spinor_drift = prepared_drift && !interval.micro && input.nspin == 4
-        && ModuleRT::mobile_imaginary_rt(input) && ModuleRT::uses_onsite_u_endpoint(input)
-        && ModuleRT::imaginary_rt_layout(input) && !input.td_orthonormalize_diagnostics;
+        && ((ModuleRT::mobile_imaginary_rt(input) && ModuleRT::uses_onsite_u_endpoint(input)
+             && ModuleRT::imaginary_rt_layout(input) && !input.td_orthonormalize_diagnostics)
+            || (ModuleRT::ordinary_soc_layout(input) && !input.mixing_dmr));
     const bool spatial_fit_layout = !input.shg_imag_time && !input.dft_plus_u && !input.mixing_dmr
         && (input.nspin == 1 || (input.nspin == 2 && prepared_drift));
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
@@ -2198,8 +2200,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         ModuleRT::SewingTiming::PropagationScope history_scope(&timing, phase);
         this->resident_k_.reset();
 #ifdef __MPI
+        const bool ordinary_soc = std::is_same<Device, base_device::DEVICE_CPU>::value
+            && apply_orthonormalization && this->kv.get_nks() == this->pelec->wg.nr
+            && ModuleRT::ordinary_soc_layout(*this->inp_);
         const bool spinor = std::is_same<TR, std::complex<double>>::value
-            && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_);
+            && (ordinary_soc || (ModuleRT::mobile_imaginary_rt(*this->inp_)
+                                 && ModuleRT::imaginary_rt_layout(*this->inp_)));
         using Frame = module_rt::ZoneStep::Frame;
         Frame frame = Frame::None;
         if (this->inp_->td_fixed_sewing_frame && this->inp_->nspin == 1 && !this->inp_->dft_plus_u

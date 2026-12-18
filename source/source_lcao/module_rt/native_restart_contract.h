@@ -84,6 +84,21 @@ inline bool native_fixed_frame_restart(const Input_para& input)
         && input.init_wfc == "file" && input.init_wfc_file_format == "binary";
 }
 
+// Ordinary SCF spinors have no imaginary-time bias or onsite endpoint.
+// Their file replay uses the charge and ionic checkpoint, like scalar TD.
+inline bool ordinary_soc_layout(const Input_para& in)
+{
+    return !in.shg_imag_time && in.nspin == 4 && in.lspinorb && !in.dft_plus_u
+        && in.device == "cpu" && in.precision == "double" && in.gint_precision == "double"
+        && in.basis_type == "lcao" && in.esolver_type == "tddft" && in.calculation == "md"
+        && in.mdp.md_type == "nve" && in.dft_functional == "pbe" && in.td_stype == 2
+        && in.propagator == 3 && in.td_orthonormalize && in.td_orthonormalize_every == 1
+        && !in.td_kpoint_symmetry && !in.td_fixed_sewing_frame && !in.gamma_only
+        && in.symmetry == "-1" && in.kpar == 1 && in.bndpar == 1 && !in.ocp
+        && in.smearing_method == "fixed" && !in.deepks_scf && !in.sc_mag_switch
+        && !in.cal_stress && !in.imp_sol && !in.td_orthonormalize_diagnostics && !in.td_sewing_diagnostics;
+}
+
 inline bool mobile_imaginary_rt(const Input_para& input)
 {
     return input.shg_imag_time && input.esolver_type == "tddft" && !input.td_fixed_sewing_frame;

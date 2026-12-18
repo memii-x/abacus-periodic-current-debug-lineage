@@ -43,6 +43,28 @@ static Input_para full_zone_spinor_input()
     return input;
 }
 
+TEST(ReadInpTDDFT, OrdinarySpinorIsIndependentOfBias)
+{
+    auto input = full_zone_spinor_input();
+    input.smearing_method = "fixed";
+    input.td_ttype = {5};
+    input.td_heavi_t0.clear();
+    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(input));
+    input.shg_imag_time = false;
+    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(input));
+    input.dft_plus_u = 0;
+    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(input));
+    input.init_chg = "file";
+    input.mdp.md_restart = true;
+    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(input));
+    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
+    input.td_orthonormalize = false;
+    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(input));
+    input.td_orthonormalize = true;
+    input.ocp = true;
+    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(input));
+}
+
 TEST(ReadInpTDDFT, MobileSeedUsesAbsoluteClockAndAlignedCheckpoints)
 {
     auto input = full_zone_spinor_input();

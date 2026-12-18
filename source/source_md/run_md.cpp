@@ -168,7 +168,10 @@ void md_line(MDCell& mdcell,
     if (scalar_td) { Parallel_Reduce::reduce_min(reuse); }
     module_rt::EndpointBanks endpoint_banks(reuse != 0);
 #endif
-    const bool direct_replay = spatial_td && mdp.md_restart && mdcell.backing_unitcell().Coordinate == "Direct";
+    const bool soc_checkpoint = mdcell.has_backing_unitcell() && ModuleRT::ordinary_soc_layout(input)
+        && (input.out_wfc_lcao == 2 || mdp.md_restart);
+    const bool direct_replay = (spatial_td || soc_checkpoint) && mdp.md_restart
+        && mdcell.backing_unitcell().Coordinate == "Direct";
     if (ModuleRT::mobile_imaginary_rt(input) || direct_replay)
     {
         // Domain ownership can snap coordinates near a face to zero. Keep
@@ -258,7 +261,7 @@ void md_line(MDCell& mdcell,
                 mdrun->write_mobile_restart(param_in.globalv.global_out_dir, file.str(),
                                              input.estep_per_md, input.td_ion_release_step);
             }
-            else if (spatial_td)
+            else if (spatial_td || soc_checkpoint)
             {
                 // Binary WFC rows use (species, atom, orbital), independent of MPI domains.
                 // The sync above includes the final velocity after the second Verlet kick.
@@ -267,7 +270,11 @@ void md_line(MDCell& mdcell,
                 {
                     try
                     {
-                        if (scalar_td)
+                        if (soc_checkpoint)
+                        {
+                            unitcell::write_spinor_structure(file.str(), mdcell.backing_unitcell(), true);
+                        }
+                        else if (scalar_td)
                         {
                             unitcell::write_scalar_td_restart(file.str(), mdcell.backing_unitcell());
                         }
