@@ -332,7 +332,8 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
             }
 
             const bool occupied = isforce && cfg.rt_tddft && cfg.device == "cpu" && !cfg.overlap_observer
-                && try_occupied_overlap(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, *psi, pelec->wg);
+                && try_occupied_overlap(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, *psi, pelec->wg,
+                                        cfg.allow_zone_readout);
             if (!occupied)
             {
                 cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, cfg.overlap_observer);
@@ -395,7 +396,8 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
                     nullptr, &kv, nullptr, nullptr, orb, &ucell, orb.cutoffs(), &gd, nullptr);
                 tmp_hybrid.cal_force_stress(isforce, &tmp_dmr, parts.fpothybrid);
                 const bool occupied = cfg.rt_tddft && cfg.device == "cpu" && !cfg.overlap_observer
-                    && try_occupied_overlap(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, *psi, pelec->wg);
+                    && try_occupied_overlap(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, *psi, pelec->wg,
+                                            cfg.allow_zone_readout);
                 if (!occupied)
                 {
                     cal_foverlap_rt(parts.foverlap, dmat, p_hamilt, kv, pv, ucell, cfg.overlap_observer);

@@ -24,7 +24,7 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
 template <typename T>
 bool try_occupied_overlap(ModuleBase::matrix&, const module_dm::Setup_DM<T>&, hamilt::Hamilt<T>*,
                           const K_Vectors&, Parallel_Orbitals&, UnitCell&, const psi::Psi<T, base_device::DEVICE_CPU>&,
-                          const ModuleBase::matrix&)
+                          const ModuleBase::matrix&, bool)
 {
     return false;
 }
@@ -33,7 +33,8 @@ bool try_occupied_overlap(ModuleBase::matrix&, const module_dm::Setup_DM<T>&, ha
 template <>
 bool try_occupied_overlap(ModuleBase::matrix&, const module_dm::Setup_DM<std::complex<double>>&,
                           hamilt::Hamilt<std::complex<double>>*, const K_Vectors&, Parallel_Orbitals&,
-                          UnitCell&, const psi::Psi<std::complex<double>, base_device::DEVICE_CPU>&, const ModuleBase::matrix&);
+                          UnitCell&, const psi::Psi<std::complex<double>, base_device::DEVICE_CPU>&,
+                          const ModuleBase::matrix&, bool);
 #endif
 
 #endif

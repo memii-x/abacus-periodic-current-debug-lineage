@@ -16,6 +16,13 @@ Use `ABACUS_RT_PREDICT=off` with `auto` to retain the exact handoff without
 sampled updates. `TD_HANDOFF=off` disables the handoff independently.
 Inspect `TD_PROBE`, `RT_ACCEPT` and `RT_ACCEPT_DMK` for actual use.
 
+Current and overlap force can gather occupied columns directly from an
+eligible endpoint, including a restart frame with no preceding transfer.
+These consumers still check their own field time, layouts and output
+requirements. `ABACUS_RT_CURRENT` and `ABACUS_RT_FORCE` remain independent
+overrides. The automatic mode requests shell reuse in the two-center
+integrator unless `ABACUS_RT_2C` was specified explicitly.
+
 Each rank examines the current layout before a trial is started. The
 existing eligibility checks cover the solver, spin representation, k-point
 coverage and field clock. The automatic path also checks occupied

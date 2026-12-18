@@ -8,6 +8,7 @@
 #include <memory>
 
 class UnitCell;
+struct Input_para;
 namespace ModuleBase { class matrix; }
 namespace module_dm { template<class TK, class TR> class DensityMatrix; }
 
@@ -50,7 +51,8 @@ class ZoneStep
     using Density = module_dm::DensityMatrix<ZoneScalar, double>;
     using Wave = ZoneWave::Wave;
     enum class Frame { None, Full, Representatives };
-    static bool permits_handoff(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
+    static bool automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
+                                  const Parallel_Orbitals& layout, const std::vector<int>& isk);
     static std::unique_ptr<ZoneStep> request(int step, bool compatible, bool allow_native,
                                              bool needs_trial_dmk, Frame frame, int spins,
                                              const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
@@ -76,6 +78,7 @@ class ZoneStep
     enum class Reuse { None, Fold, Right, Series, Plane, Both };
     ZoneStep(int step, bool check, Reuse reuse, bool representatives);
     struct State;
+    static bool permits_handoff(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
     static int prefix(const ModuleBase::matrix& weights, int first, int nk);
     static Reuse interval_mode(bool automatic);
     void report(const State& channel, int iteration, double dd, std::ostream& log) const;

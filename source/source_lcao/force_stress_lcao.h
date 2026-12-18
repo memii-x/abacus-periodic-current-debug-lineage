@@ -52,6 +52,7 @@ struct FSCalcConfig
     LCAOForceObserver force_observer;
     module_rt::OverlapForceObserver overlap_observer;
     bool rt_tddft;
+    bool allow_zone_readout;
 };
 
 // Force/stress component matrices assembled by getForceStress. Grouping them

@@ -1,6 +1,7 @@
 #include "zone_step.h"
 #ifdef __MPI
 #include "band_energy.h"
+#include "native_restart_contract.h"
 #include "zone_policy.h"
 #include "source_base/matrix.h"
 #include "source_base/parallel_reduce.h"
@@ -91,6 +92,39 @@ bool ZoneStep::permits_handoff(const ModuleBase::matrix& weights, const Parallel
     if (conflicting_request() || !supported_extent(layout)) { return false; }
     const int occupied = prefix(weights, 0, weights.nr);
     return ZoneWave::supports(layout, weights.nr, weights.nc, occupied);
+}
+
+// A readout can gather its own columns when the current endpoint was
+// loaded from a checkpoint or when propagation did not transfer them.
+bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
+                                 const Parallel_Orbitals& layout, const std::vector<int>& isk)
+{
+    if (input.esolver_type != "tddft" || !zone_policy::automatic() || input.device != "cpu"
+        || input.td_stype != 2 || input.propagator != 3 || input.td_fixed_sewing_frame
+        || input.td_kpoint_symmetry || input.gamma_only || input.cal_stress
+        || input.td_orthonormalize_diagnostics || input.td_sewing_diagnostics
+        || input.ocp || input.deepks_scf || input.deepks_out_labels || input.smearing_method != "fixed"
+        || input.kpar != 1 || input.bndpar != 1 || input.dft_functional != "pbe")
+    {
+        return false;
+    }
+    if (input.nspin == 4)
+    {
+        return ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)
+            && permits_handoff(weights, layout);
+    }
+    if (input.dft_plus_u || !collinear_layout(input.nspin, isk, weights)
+        || conflicting_request() || !supported_extent(layout))
+    {
+        return false;
+    }
+    const int nk = weights.nr / input.nspin;
+    for (int spin = 0; spin < input.nspin; ++spin)
+    {
+        const int occupied = prefix(weights, spin * nk, nk);
+        if (!ZoneWave::supports(layout, nk, weights.nc, occupied)) { return false; }
+    }
+    return true;
 }
 
 std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allow_native,

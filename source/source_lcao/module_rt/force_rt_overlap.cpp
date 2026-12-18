@@ -46,8 +46,6 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
 
 #ifdef __MPI
 #include "zone_overlap.h"
-#include "accepted.h"
-#include "zone_policy.h"
 #include "zone_readout.h"
 #include "source_base/parallel_reduce.h"
 #include "source_lcao/hamilt_lcao.h"
@@ -255,17 +253,14 @@ template <>
 bool try_occupied_overlap(ModuleBase::matrix& force, const module_dm::Setup_DM<ZoneScalar>& dmat,
                           hamilt::Hamilt<ZoneScalar>* endpoint, const K_Vectors& points,
                           Parallel_Orbitals& layout, UnitCell& cell,
-                          const psi::Psi<ZoneScalar>& psi, const ModuleBase::matrix& weights)
+                          const psi::Psi<ZoneScalar>& psi, const ModuleBase::matrix& weights, bool automatic)
 {
     const char* path = std::getenv("ABACUS_RT_FORCE");
     const char* diagnostic = std::getenv("ABACUS_RT_FORCE_TRACE");
     const bool trace = diagnostic && std::string(diagnostic) == "1";
     const char* solver = std::getenv("ABACUS_RT_ZONE");
     auto* td = TD_info::td_vel_op;
-    const auto& accepted = ac::shared();
-    const bool automatic = zone_policy::automatic() && td && accepted.accepted
-        && accepted.consumed && accepted.q == td->get_istep();
-    const bool zone = path ? std::string(path) == "zone" : automatic;
+    const bool zone = path ? std::string(path) == "zone" : automatic && cell.get_npol() == 2;
     auto* host = dynamic_cast<Hamiltonian*>(endpoint);
     const int nk = points.get_nks();
     const bool active = host && (automatic || (solver && std::string(solver) == "feedback"))
@@ -275,7 +270,7 @@ bool try_occupied_overlap(ModuleBase::matrix& force, const module_dm::Setup_DM<Z
         && weights.nr == nk && weights.nc > 0 && weights.nc <= layout.get_global_row_size()
         && psi.get_nk() == nk && points.kvec_d.size() >= static_cast<std::size_t>(nk)
         && points.isk.size() >= static_cast<std::size_t>(nk);
-    const bool columns = scalar && path && std::string(path) == "occupied";
+    const bool columns = scalar && (path ? std::string(path) == "occupied" : automatic);
     const bool diagnose = (scalar || active) && trace;
     int choices[] = {active && zone, diagnose, !active || !zone, !diagnose, columns, !columns};
     Parallel_Reduce::reduce_comm_in_place(choices, 6, MPI_MAX, layout.comm());

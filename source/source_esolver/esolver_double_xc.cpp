@@ -429,7 +429,7 @@ void ESolver_DoubleXC<TK, TR>::cal_force(BaseCell& basecell, ModuleBase::matrix&
                         this->inp_->sc_mag_switch, this->inp_->device,
                         PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
                         PARAM.globalv.gamma_only_pw, no_force_observer, no_overlap_observer,
-                        this->inp_->esolver_type == "tddft"};
+                        this->inp_->esolver_type == "tddft", false};
 
     fsl.getForceStress(ucell,
                        this->get_vdw_result(),

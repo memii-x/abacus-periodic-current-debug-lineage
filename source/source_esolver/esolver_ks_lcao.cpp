@@ -19,6 +19,7 @@
 #include "source_hamilt/module_gint/gint.h"
 #ifdef __MPI
 #include "source_base/module_parallel/para_world.h"
+#include "source_lcao/module_rt/zone_step.h"
 #endif
 #include "source_estate/elecstate_lcao.h"
 #include "source_lcao/hamilt_lcao.h"
@@ -348,11 +349,19 @@ void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBas
 
     deepks.dpks_out_type = "tot";  // for deepks method
 
+    bool allow_zone_readout = false;
+#ifdef __MPI
+    if (this->inp_->esolver_type == "tddft" && !overlap_observer)
+    {
+        allow_zone_readout = module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg,
+                                                                    this->pv, points.isk);
+    }
+#endif
     const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h,
                         this->inp_->sc_mag_switch, this->inp_->device,
                         PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
                         PARAM.globalv.gamma_only_pw, force_observer, overlap_observer,
-                        this->inp_->esolver_type == "tddft"};
+                        this->inp_->esolver_type == "tddft", allow_zone_readout};
 
     fsl.getForceStress(ucell, this->get_vdw_result(), this->inp_->cal_force, this->inp_->cal_stress,
                        this->inp_->test_force, this->inp_->test_stress,

@@ -50,7 +50,9 @@ std::atomic<unsigned long long> radial_epoch{0};
 bool shell_mode()
 {
     const char* mode = std::getenv("ABACUS_RT_2C");
-    return mode && std::strcmp(mode, "shells") == 0;
+    if (mode) { return std::strcmp(mode, "shells") == 0; }
+    const char* zone = std::getenv("ABACUS_RT_ZONE");
+    return zone && std::strcmp(zone, "auto") == 0;
 }
 
 // For one bra shell at one radius, the radial table depends on the

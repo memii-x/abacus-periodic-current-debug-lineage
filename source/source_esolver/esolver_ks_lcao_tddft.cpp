@@ -1963,12 +1963,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         if (automatic && facts.zone)
         {
             const auto& input = *this->inp_;
-            facts.zone = !input.td_orthonormalize_diagnostics && !input.deepks_out_labels
-                && !input.deepks_scf && !input.ocp && input.smearing_method == "fixed"
-                && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(input.ks_solver)
+            facts.zone = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(input.ks_solver)
                 && this->td_p && TD_info::td_vel_op == this->td_p
                 && this->pelec->wg.nr == this->kv.get_nks()
-                && module_rt::ZoneStep::permits_handoff(this->pelec->wg, this->pv);
+                && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk);
         }
         facts.readout = TD_info::out_current == 2 && option("ABACUS_RT_CURRENT", "zone") == "zone";
         facts.interval = reuse == "planes_series" || reuse == "series" || reuse == "planes"
@@ -3183,12 +3181,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
     {
         ModuleIO::CurrentDmkProbe audit;
         const char* request = std::getenv("ABACUS_RT_CURRENT");
-        // Automatic readout is tied to the accepted endpoint of this step.
-        if (!request && ac::shared().active && ac::shared().accepted && ac::shared().q == istep
-            && module_rt::zone_policy::automatic())
+#ifdef __MPI
+        if (!request && TD_info::out_current == 2
+            && module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg, this->pv, this->kv.isk))
         {
             request = "zone";
         }
+#endif
         if (request && *request && std::string(request) != "off" && TD_info::out_current == 2)
         {
             audit.mode = ModuleIO::CurrentDmkProbe::Mode::Unsupported;
