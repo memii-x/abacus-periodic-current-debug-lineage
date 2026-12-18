@@ -69,9 +69,9 @@ inline bool share_position(const char* request, bool moving, bool prepared, bool
                    : automatic_mode && (!moving || prepared);
 }
 Motion motion(bool moving, bool automatic_mode, const char* prediction);
-inline bool drift_fit(bool prepared, const char* scf, const char* prediction)
+inline bool drift_fit(bool prepared, const char* scf, const char* prediction, bool gaussian_seed)
 {
-    return prepared && selected(scf, "drift", true) && motion(true, true, prediction) == Motion::Predict;
+    return prepared && selected(scf, "drift", !gaussian_seed) && motion(true, true, prediction) == Motion::Predict;
 }
 const char* description(Reason reason);
 } // namespace zone_policy

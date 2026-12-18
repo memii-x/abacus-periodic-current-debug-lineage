@@ -157,6 +157,9 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
                             ModuleBase::matrix* raw_force);
     ExxDensityFrame current_density_frame_;
     module_rt::FixedOccupiedSet fixed_occupied_set_;
+    // Raw normalized output of the first file-seeded density evaluation.
+    // Empty outside the initial scalar mixing loop.
+    std::vector<double> initial_file_density_;
     std::ofstream occupied_orth_diagnostics_;
     std::ofstream sewing_operator_diagnostics_;
     std::ofstream accepted_snapshot_diagnostics_;

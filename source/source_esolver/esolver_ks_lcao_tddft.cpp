@@ -1049,6 +1049,20 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     const bool propagate = input.init_wfc == "file" ? this->totstep > TD_info::estep_shift : this->totstep >= 1;
     const bool ordinary = !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry;
 #ifdef __MPI
+    if (!propagate && this->totstep == 0 && input.init_wfc == "file")
+    {
+        // This loop mixes the input density but never evolves or
+        // diagonalizes the file orbitals. The TD phase and geometry stay
+        // fixed. Do not reuse the unphased density built by init_dm.
+        const bool reuse = module_rt::zone_policy::spatial_defaults(input)
+            && !input.mdp.md_restart && !input.ocp && !input.mixing_dmr && !input.mixing_tau
+            && !input.sc_mag_switch && !this->exx_info_.info_global.cal_exx && input.symmetry == "-1"
+            && this->response_phase_ == ResponseWorkerPhase::Unprepared && this->chr.nrxx > 0
+            && module_rt::zone_policy::selected(std::getenv("ABACUS_RT_SEED_DENSITY"), "reuse", true);
+        int missing = !reuse;
+        Parallel_Reduce::reduce_all(missing);
+        if (!missing) { initial_file_density_.resize(this->chr.nrxx); }
+    }
     if (module_rt::zone_policy::automatic() && ModuleRT::ordinary_soc_layout(input)
         && !this->exx_info_.info_global.cal_exx && !std::getenv("ABACUS_RT_GRID"))
     {
@@ -1122,7 +1136,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         local_drift = secants && fresh && !predictor && !ucell.cell_parameter_updated && input.symmetry == "-1"
             && this->chr.nspin == input.nspin && this->chr.nrxx <= std::numeric_limits<int>::max() / input.nspin
             && (module_rt::zone_policy::spatial_layout(input) || (spinor_drift && module_rt::zone_policy::automatic()))
-            && module_rt::zone_policy::drift_fit(prepared_drift, mode, prediction);
+            && module_rt::zone_policy::drift_fit(prepared_drift, mode, prediction, frozen_drift);
 #endif
         const char* history = std::getenv("ABACUS_RT_DRIFT_HISTORY");
         int missing[11] = {!(eligible && mode && std::string(mode) == "direct"),
@@ -1479,6 +1493,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         scf_log << "RT_SCF q=" << this->totstep << " mode=" << strategy
                 << " updates=" << direct_step.updates()
                 << " fallback=" << direct_step.fallback() << " iterations=" << this->niter << std::endl;
+    }
+    if (!initial_file_density_.empty())
+    {
+        scf_log << "RT_SEED_DENSITY q=" << this->totstep << " iterations=" << this->niter << '\n';
+        std::vector<double>().swap(initial_file_density_);
     }
     this->resident_k_.reset();
 #ifdef __MPI
@@ -3529,6 +3548,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
     // Calculate Eband energy
     elecstate::calEBand(this->pelec->ekb, this->pelec->wg, this->pelec->f_en);
 
+    if (!initial_file_density_.empty() && iteration > 1)
+    {
+        // DMK and DMR still hold the first trial. Restore only rho, which
+        // the mixer overwrites, and preserve dm_from_psi's k cursor.
+        this->psi[0].fix_k(this->psi[0].get_nk() - 1);
+        std::copy(initial_file_density_.begin(), initial_file_density_.end(), this->chr.rho[0]);
+        timing.finish();
+        return;
+    }
+
 #ifdef __MPI
     std::ostream& zone_log = GlobalV::ofs_running;
     if (!this->zone_ || !this->zone_->provides_density())
@@ -3573,6 +3602,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
     // get the real-space charge density, mohan add 2025-10-24
     timing.phase("dm2rho");
     LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
+    if (!initial_file_density_.empty())
+    {
+        std::copy_n(this->chr.rho[0], this->chr.nrxx, initial_file_density_.data());
+    }
     timing.finish();
 }
 

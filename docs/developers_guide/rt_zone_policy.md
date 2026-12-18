@@ -1,13 +1,34 @@
 # Collective choice of k-point propagation
 
 In a scalar file-seeded run, Gaussian occupations can be frozen for RT.
-The initial solve is unchanged. The occupied set must be captured and
+The occupied set must be captured and
 each propagation checks all weights against that snapshot. Retain even
 small positive weights. Such a moving step can use the existing local
 density fit and the k owners can supply the accepted density matrix
 when their prefix check succeeds. PREDICT=off and DMK=off under the
 ABACUS_RT_ prefix independently disable these two operations.
 The convergence threshold and the physical output schedule are unchanged.
+Gaussian seeds require explicit ABACUS_RT_SCF=drift for the fit because
+forces can differ at loose tolerances. The accepted matrix transfer
+remains independent of this choice.
+
+For ordinary scalar PBE file starts in automatic mode, iteration one
+builds the TD-phase density after init_dm. The remaining initial iterations
+have identical file orbitals, occupations, field and geometry. They retain
+DMK and DMR and restore the normalized output grid before charge mixing.
+Every iteration still evaluates the physical residual and updates the
+potential. This storage ends before after_scf and is never checkpointed.
+ABACUS_RT_SEED_DENSITY=off requests repeated construction.
+
+Automatic mode can write several independent complex wavefunction
+files concurrently. One native redistribution per k still delivers the
+columns to the root. The root holds at most eight matrices with a
+32 MiB batch budget. One matrix is always permitted. Only the calling
+thread runs collectives. Every output stream is closed and checked
+before reuse, and ranks agree on any write failure before returning.
+Unordered indices, repeated names, append mode and real wavefunctions
+use the serial path. ABACUS_RT_WFC=off disables batching, and batch
+requests it independently of propagation.
 
 Extended full-grid potential products use private buffers for the
 stored upper-image blocks. The original native offsets still select

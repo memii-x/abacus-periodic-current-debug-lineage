@@ -11,6 +11,15 @@
 #include "source_base/module_out/binstream.h"
 #include "source_base/module_out/filename.h"
 
+#ifdef __MPI
+#include "source_base/parallel_reduce.h"
+#endif
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -25,7 +34,7 @@ class ComplexWfcBuffer
     ComplexWfcBuffer() : data_(512 * 1024) {}
 
     template <class T>
-    void append(Binstream& output, const T& value)
+    void append(std::ostream& output, const T& value)
     {
         if (data_.size() - used_ < sizeof(T))
         {
@@ -35,7 +44,7 @@ class ComplexWfcBuffer
         used_ += sizeof(T);
     }
 
-    void flush(Binstream& output)
+    void flush(std::ostream& output)
     {
         if (used_ != 0)
         {
@@ -144,7 +153,7 @@ void wfc_nao_write2file(const std::string& name,
     return;
 }
 
-void wfc_nao_write2file_complex(const std::string& name,
+static bool write_complex_file(const std::string& name,
                                 const std::complex<double>* ctot,
                                 const int nlocal,
                                 const int& ik,
@@ -154,27 +163,15 @@ void wfc_nao_write2file_complex(const std::string& name,
                                 const bool& writeBinary,
                                 const bool& append_flag)
 {
-    ModuleBase::TITLE("ModuleIO","wfc_nao_write2file_complex");
-    ModuleBase::timer::start("ModuleIO","wfc_nao_write2file_complex");
-
-    int nbands = ekb.nc;
-
+    const int nbands = ekb.nc;
+    auto flags = std::ios::out;
+    if (append_flag) { flags |= std::ios::app; }
+    if (writeBinary) { flags |= std::ios::binary; }
+    std::ofstream ofs(name.c_str(), flags);
+    if (!ofs) { return false; }
     if (writeBinary)
     {
         ComplexWfcBuffer buffer;
-        Binstream ofs;
-        if (append_flag)
-        {
-            ofs.open(name, "a");
-        }
-        else
-        {
-            ofs.open(name, "w");
-        }
-        if (!ofs)
-        {
-            ModuleBase::WARNING_QUIT("ModuleIO::wfc_nao_write2file_complex", "Can't write local orbital wave functions.");
-        }
         const int k_number = ik + 1;
         buffer.append(ofs, k_number);
         buffer.append(ofs, kvec_c.x);
@@ -202,27 +199,9 @@ void wfc_nao_write2file_complex(const std::string& name,
             }
         }
         buffer.flush(ofs);
-        if (std::ferror(ofs.fileptr))
-        {
-            ModuleBase::WARNING_QUIT("ModuleIO::wfc_nao_write2file_complex", "Binary wavefunction write failed.");
-        }
-        ofs.close();
     }
     else
     {
-        std::ofstream ofs;
-        if (append_flag)
-        {
-            ofs.open(name.c_str(), std::ofstream::app);
-        }
-        else
-        {
-            ofs.open(name.c_str());
-        }
-        if (!ofs)
-        {
-            ModuleBase::WARNING_QUIT("ModuleIO::wfc_nao_write2file_complex", "Can't write local orbital wave functions.");
-        }
         ofs << std::setprecision(8);
         ofs << ik + 1 << " (index of k points)" << std::endl;
         ofs << kvec_c.x << " " << kvec_c.y << " " << kvec_c.z << std::endl;
@@ -247,12 +226,30 @@ void wfc_nao_write2file_complex(const std::string& name,
             }
         }
         ofs << std::endl;
-        ofs.close();
     }
-
-    ModuleBase::timer::end("ModuleIO","wfc_nao_write2file_complex");
-    return;
+    ofs.close();
+    return bool(ofs);
 }
+
+void wfc_nao_write2file_complex(const std::string& name,
+                                const std::complex<double>* ctot,
+                                const int nlocal,
+                                const int& ik,
+                                const ModuleBase::Vector3<double>& kvec_c,
+                                const ModuleBase::matrix& ekb,
+                                const ModuleBase::matrix& wg,
+                                const bool& writeBinary,
+                                const bool& append_flag)
+{
+    ModuleBase::TITLE("ModuleIO", "wfc_nao_write2file_complex");
+    ModuleBase::timer::start("ModuleIO", "wfc_nao_write2file_complex");
+    if (!write_complex_file(name, ctot, nlocal, ik, kvec_c, ekb, wg, writeBinary, append_flag))
+    {
+        ModuleBase::WARNING_QUIT("ModuleIO::wfc_nao_write2file_complex", "Cannot write " + name);
+    }
+    ModuleBase::timer::end("ModuleIO", "wfc_nao_write2file_complex");
+}
+
 
 template <typename T>
 void write_wfc_nao(const int out_type,
@@ -323,21 +320,46 @@ void write_wfc_nao_to_dir(const std::string& dir,
     bool writeBinary = (out_type == 2);
     Parallel_2D pv_glb;
     int blk_glb = std::max(nlocal, nbands);
-    std::vector<T> ctot(myid == 0 ? nbands * nlocal : 0);
-    ModuleBase::Memory::record("ModuleIO::write_wfc_nao::glb", sizeof(T) * nlocal * nbands);
-
-    for (int ik = 0; ik < psi.get_nk(); ik++)
+    // Keep one native gather per k. Only the root owns the file metadata
+    // and the buffers. Worker threads never call MPI, timers or WARNING_QUIT.
+    const int nk = psi.get_nk();
+    const std::size_t stride = static_cast<std::size_t>(nbands) * nlocal;
+    int batch = 1;
+#ifdef __MPI
+    pv_glb.set(nlocal, nbands, blk_glb, pv.blacs_ctxt);
+#ifdef _OPENMP
+    const char* zone = std::getenv("ABACUS_RT_ZONE");
+    const char* request = std::getenv("ABACUS_RT_WFC");
+    const bool enabled = request ? std::strcmp(request, "batch") == 0 : zone && std::strcmp(zone, "auto") == 0;
+    if (enabled && !gamma_only && !out_app_flag && nk > 1 && stride > 0
+        && ik2iktot.size() == static_cast<std::size_t>(nk) && std::is_sorted(ik2iktot.begin(), ik2iktot.end())
+        && std::adjacent_find(ik2iktot.begin(), ik2iktot.end()) == ik2iktot.end())
+    {
+        const std::size_t slots = (32u * 1024 * 1024 / sizeof(T)) / stride;
+        const int writers = static_cast<int>(std::min<std::size_t>(8, slots));
+        batch = std::max(1, std::min(std::min(nk, omp_get_max_threads()), writers));
+    }
+    if (!gamma_only && !out_app_flag && nk > 1)
+    {
+        Parallel_Reduce::reduce_comm_in_place(&batch, 1, MPI_MIN, pv.comm());
+    }
+#endif
+#endif
+    std::vector<T> ctot(myid == 0 ? stride * batch : 0);
+    ModuleBase::Memory::record("ModuleIO::write_wfc_nao::glb", sizeof(T) * ctot.size());
+    int failed = 0;
+    for (int ik = 0; ik < nk; ++ik)
     {
         psi.fix_k(ik);
-#ifdef __MPI        
-        pv_glb.set(nlocal, nbands, blk_glb, pv.blacs_ctxt);   
+#ifdef __MPI
+        T* destination = myid == 0 ? ctot.data() + (ik % batch) * stride : nullptr;
         Cpxgemr2d(nlocal,
                   nbands,
                   psi.get_pointer(),
                   1,
                   1,
                   const_cast<int*>(pv.desc_wfc),
-                  ctot.data(),
+                  destination,
                   1,
                   1,
                   pv_glb.desc,
@@ -352,6 +374,35 @@ void write_wfc_nao_to_dir(const std::string& dir,
         }    
 #endif
 
+        if (batch > 1)
+        {
+            if (myid != 0 || ((ik + 1) % batch != 0 && ik + 1 != nk)) { continue; }
+            const int first = ik - ik % batch;
+            const int count = ik - first + 1;
+            std::vector<std::string> names(count);
+            for (int j = 0; j < count; ++j)
+            {
+                names[j] = filename_output(dir, "wf", "nao", first + j, ik2iktot, nspin, nkstot,
+                                           out_type, false, false, istep);
+            }
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(count) reduction(max:failed)
+#endif
+            for (int j = 0; j < count; ++j)
+            {
+                const auto* block = reinterpret_cast<const std::complex<double>*>(ctot.data() + j * stride);
+                try
+                {
+                    if (!write_complex_file(names[j], block, nlocal, first + j, kvec_c[first + j],
+                                            ekb, wg, writeBinary, false))
+                    {
+                        failed = 1;
+                    }
+                }
+                catch (...) { failed = 1; }
+            }
+            continue;
+        }
         if (myid == 0)
         {
             std::string fn = filename_output(dir,"wf","nao",ik,ik2iktot,nspin,nkstot,
@@ -383,6 +434,20 @@ void write_wfc_nao_to_dir(const std::string& dir,
             }
         }
     }
+#ifdef __MPI
+    if (batch > 1)
+    {
+        Parallel_Reduce::reduce_comm_in_place(&failed, 1, MPI_MAX, pv.comm());
+        if (myid == 0)
+        {
+            std::cout << "RT_WFC_BATCH k=" << nk << " writers=" << batch << " binary=" << writeBinary << '\n';
+        }
+        if (failed)
+        {
+            ModuleBase::WARNING_QUIT("ModuleIO::write_wfc_nao_to_dir", "Wavefunction write failed in " + dir);
+        }
+    }
+#endif
     ModuleBase::timer::end("ModuleIO", "write_wfc_nao_to_dir");
 }
 

@@ -14,5 +14,7 @@ for i in 4;do
 			"execute UT with $i cores error."
         exit 1
     fi
-    break    
+    ABACUS_RT_WFC=batch OMP_NUM_THREADS=2 mpirun -np "$i" ./MODULE_IO_write_wfc_nao \
+        --gtest_filter=WriteWfcLcaoTest.ExplicitDirectoryKeepsComplexNativeBinaryAndStepNames
+    break
 done
