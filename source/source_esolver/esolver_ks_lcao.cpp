@@ -363,7 +363,7 @@ void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBas
     if (this->inp_->esolver_type == "tddft" && !overlap_observer)
     {
         allow_zone_readout = module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg,
-                                                                    this->pv, points.isk);
+            this->pv, points.isk, module_rt::ZoneStep::Readout::Force);
     }
 #endif
     const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h,

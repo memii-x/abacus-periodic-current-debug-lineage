@@ -97,13 +97,17 @@ bool ZoneStep::permits_handoff(const ModuleBase::matrix& weights, const Parallel
 // A readout can gather its own columns when the current endpoint was
 // loaded from a checkpoint or when propagation did not transfer them.
 bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
-                                 const Parallel_Orbitals& layout, const std::vector<int>& isk)
+                                 const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer)
 {
+    // The scalar force can use measured weights. The full equal-prefix
+    // and zero-tail check below still runs at every requested endpoint.
+    const bool scalar_force = consumer == Readout::Force && input.nspin == 1;
     if (input.esolver_type != "tddft" || !zone_policy::automatic() || input.device != "cpu"
         || input.td_stype != 2 || input.propagator != 3 || input.td_fixed_sewing_frame
         || input.td_kpoint_symmetry || input.gamma_only || input.cal_stress
         || input.td_orthonormalize_diagnostics || input.td_sewing_diagnostics
-        || input.ocp || input.deepks_scf || input.deepks_out_labels || input.smearing_method != "fixed"
+        || input.ocp || input.deepks_scf || input.deepks_out_labels
+        || (!scalar_force && input.smearing_method != "fixed")
         || input.kpar != 1 || input.bndpar != 1 || input.dft_functional != "pbe")
     {
         return false;

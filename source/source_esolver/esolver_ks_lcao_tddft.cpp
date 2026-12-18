@@ -1065,6 +1065,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool recycle = false;
     bool cumulative = false;
     bool contracting = false;
+    bool drift_fit = false;
     ModuleGint::PanelResponse panel_response;
     bool response_ready = false;
     bool blocked_fit = false;
@@ -1089,7 +1090,16 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const bool fresh = ordinary && !input.fixed_atoms && this->chr.nrxx > 0;
         const bool mobile = eligible && secants && fresh && input.estep_per_md == 1
             && input.mdp.md_type == "nve" && !ucell.cell_parameter_updated;
-        int missing[9] = {!(eligible && mode && std::string(mode) == "direct"),
+        // Build secants from full trials after arrival at this geometry.
+        // No panel approximation or cross-geometry response on this path.
+        bool local_drift = false;
+#ifdef __MPI
+        const char* prediction = std::getenv("ABACUS_RT_PREDICT");
+        local_drift = secants && fresh && !predictor && !ucell.cell_parameter_updated && input.symmetry == "-1"
+            && module_rt::zone_policy::spatial_defaults(input)
+            && module_rt::zone_policy::drift_fit(prepared_drift, mode, prediction);
+#endif
+        int missing[10] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
@@ -1097,9 +1107,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                           !(mobile && mode && std::string(mode) == "recycle"),
                           !(mobile && mode && std::string(mode) == "recycle_channels"),
                           !(mobile && mode && std::string(mode) == "cumulative"),
-                          !(mobile && mode && std::string(mode) == "contracting")};
-        Parallel_Reduce::reduce_all(missing, 9);
-        contracting = missing[8] == 0;
+                          !(mobile && mode && std::string(mode) == "contracting"),
+                          !local_drift};
+        Parallel_Reduce::reduce_all(missing, 10);
+        drift_fit = missing[9] == 0;
+        contracting = drift_fit || missing[8] == 0;
         cumulative = missing[7] == 0;
         recycle = missing[5] == 0 || missing[6] == 0;
         density_channels = contracting || cumulative || missing[4] == 0 || missing[6] == 0;
@@ -1119,7 +1131,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             scf_log << "RT_SCF_RECYCLE q=" << this->totstep << " rank=" << secants->recycled_rank() << '\n';
         }
         enabled = fit || missing[0] == 0;
-        if (fit_start && !recycle)
+        if (fit_start && !recycle && !drift_fit)
         {
             const char* request = std::getenv("ABACUS_RT_RESPONSE");
             const bool allow = mobile && !input.scf_os_stop && input.symmetry == "-1"
@@ -1412,7 +1424,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (direct)
     {
         if (fit && (!conv_esolver || (direct_step.fallback() && !recycle))) { *secants = module_rt::DensitySecants{}; }
-        const char* strategy = contracting ? "contracting" : cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
+        const char* strategy = drift_fit ? "drift" : contracting ? "contracting" : cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
             : density_channels ? "channels" : fit_start ? "spectral_start"
             : spectral ? "spectral" : fit ? "secant" : "direct";
         if (adaptive || full_at < 5)
@@ -1968,7 +1980,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
             facts.zone = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(input.ks_solver)
                 && this->td_p && TD_info::td_vel_op == this->td_p
                 && this->pelec->wg.nr == this->kv.get_nks()
-                && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk);
+                && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk,
+                                                          module_rt::ZoneStep::Readout::Electronic);
         }
         facts.readout = TD_info::out_current == 2 && option("ABACUS_RT_CURRENT", "zone") == "zone";
         facts.interval = reuse == "planes_series" || reuse == "series" || reuse == "planes"
@@ -3186,7 +3199,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
         const char* request = std::getenv("ABACUS_RT_CURRENT");
 #ifdef __MPI
         if (!request && TD_info::out_current == 2
-            && module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg, this->pv, this->kv.isk))
+            && module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg, this->pv, this->kv.isk,
+                                                      module_rt::ZoneStep::Readout::Electronic))
         {
             request = "zone";
         }

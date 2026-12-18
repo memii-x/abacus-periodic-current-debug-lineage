@@ -116,3 +116,23 @@ interval label describes the requested method before local selection.
 For uniform scalar orbital panels below eight dense matrix equivalents,
 prefer the variable-width direct packer. This is a performance heuristic.
 Neither choice changes the k points, quadrature, residual or output cadence.
+
+## Local response after an ionic substep
+
+On the scalar fixed-occupation path, a prepared drift in ordinary PBE
+NVE may use the measured response to the first full density update.
+The existing contracting secant method partitions grid points by density
+scale. It clears the fit on arrival and never samples a subset of the
+grid. Every full iteration can converge. A missing fit or loss of
+contraction returns to the configured mixer under the existing progress
+rule. A collective vote precedes the iteration. RT_SCF records mode=drift,
+update count and fallback. Explicit SCF modes take priority. PREDICT=off
+or motion_exact disables this trial policy without changing the basis
+connection. No prediction changes the MD time grid.
+
+The force consumer alone can use the scalar occupied path with a smearing
+label when each k point passes the existing exact positive equal-weight
+prefix and zero-tail check. A nonuniform occupation or incompatible layout
+stays on the reference path. No weights are rounded. The electronic
+readout and drift model retain their fixed-occupation requirement.
+Spatial arithmetic can use its normal scope with text wavefunction output.

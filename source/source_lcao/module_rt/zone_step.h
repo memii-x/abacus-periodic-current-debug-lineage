@@ -51,8 +51,9 @@ class ZoneStep
     using Density = module_dm::DensityMatrix<ZoneScalar, double>;
     using Wave = ZoneWave::Wave;
     enum class Frame { None, Full, Representatives };
+    enum class Readout { Electronic, Force };
     static bool automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
-                                  const Parallel_Orbitals& layout, const std::vector<int>& isk);
+                                  const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer);
     static std::unique_ptr<ZoneStep> request(int step, bool compatible, bool allow_native,
                                              bool needs_trial_dmk, Frame frame, int spins,
                                              const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);

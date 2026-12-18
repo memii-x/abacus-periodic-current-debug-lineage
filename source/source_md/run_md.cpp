@@ -149,7 +149,8 @@ void md_line(MDCell& mdcell,
         && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
         && !input.shg_imag_time;
     const bool automatic = ordinary && !input.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic();
-    const bool spatial_defaults = scalar_td && module_rt::zone_policy::spatial_defaults(input);
+    // Spatial arithmetic is independent of wavefunction output format.
+    const bool spatial_defaults = mdcell.has_backing_unitcell() && module_rt::zone_policy::spatial_defaults(input);
     ModuleBase::SpatialKernelScope spatial_kernels(spatial_defaults);
     current_streams.automatic = scalar_td && automatic;
     int persist = eig ? scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1

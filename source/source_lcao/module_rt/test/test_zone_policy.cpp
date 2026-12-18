@@ -103,6 +103,13 @@ int main()
     assert(!Scope::covers(16 * 32 * 32 - 1, 32, 16));
     assert(Scope::covers(16 * 32 * 32, 32, 16));
     assert(Scope::covers(5000, 25, 8));
+    assert(drift_fit(true, nullptr, nullptr));
+    assert(drift_fit(true, "drift", "motion"));
+    assert(!drift_fit(false, "drift", "motion"));
+    assert(!drift_fit(true, "contracting", nullptr));
+    assert(!drift_fit(true, "off", "motion"));
+    assert(!drift_fit(true, nullptr, "off"));
+    assert(!drift_fit(true, nullptr, "motion_exact"));
     assert(selected(nullptr, "real", true));
     assert(!selected("off", "real", true));
     assert(selected("real", "real", false));
