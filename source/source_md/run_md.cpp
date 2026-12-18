@@ -152,11 +152,15 @@ void md_line(MDCell& mdcell,
     // Spatial arithmetic is independent of wavefunction output format.
     const bool spatial_defaults = mdcell.has_backing_unitcell() && module_rt::zone_policy::spatial_defaults(input);
     ModuleBase::SpatialKernelScope spatial_kernels(spatial_defaults);
-    current_streams.automatic = (scalar_td && automatic)
-        || (ModuleRT::ordinary_soc_layout(input) && module_rt::zone_policy::automatic());
-    int persist = eig ? scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
-        && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame && std::strcmp(eig, "stream") == 0 : automatic;
-    if (spatial_td) { Parallel_Reduce::reduce_min(persist); }
+    // Eigenvalue and current streams have no dependency on the checkpoint
+    // format. Keep the restart and matrix-reuse eligibility independent.
+    const bool single_pool = mdcell.has_backing_unitcell() && input.esolver_type == "tddft"
+        && input.basis_type == "lcao" && input.td_stype == 2 && input.device == "cpu"
+        && input.kpar == 1 && input.bndpar == 1 && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame;
+    const bool stream_auto = single_pool && !input.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic();
+    current_streams.automatic = stream_auto;
+    int persist = single_pool && module_rt::zone_policy::selected(eig, "stream", stream_auto);
+    if (single_pool) { Parallel_Reduce::reduce_min(persist); }
     ModuleIO::RtEigStream eigen_output(persist != 0);
     ModulePW::StickScope sticks(shared != 0);
     sticks.local = shared == 2;

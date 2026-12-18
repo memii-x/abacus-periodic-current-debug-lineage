@@ -295,7 +295,10 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::cal_HR_IJR(const int& 
             if (position[0])
             {
                 const auto index = iw1l * col_indexes.size() + iw2l;
-                for (int d = 0; d < 3; ++d) { position[d][index] += tmp_r[d]; }
+                for (int ipol = 0; ipol < npol; ++ipol)
+                {
+                    for (int d = 0; d < 3; ++d) { position[d][index + ipol * step_trace] += tmp_r[d]; }
+                }
             }
             // convert m (0,1,...2l) to M (-l, -l+1, ..., l-1, l)
             int M2 = (m2 % 2 == 0) ? -m2 / 2 : (m2 + 1) / 2;

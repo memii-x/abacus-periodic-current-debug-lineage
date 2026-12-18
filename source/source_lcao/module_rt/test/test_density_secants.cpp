@@ -10,6 +10,7 @@
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_base/parallel_comm.h"
 #include "source_io/module_energy/rt_eig_stream.h"
+#include "source_io/module_current/current_streams.h"
 #include <cstdio>
 #include <gtest/gtest.h>
 
@@ -66,6 +67,16 @@ TEST(ScfCheckHistoryTest, PreviousStepOrCurrentContractionOnly)
     EXPECT_TRUE(b.check_next(3, 1e-9, nullptr, false));
     EXPECT_FALSE(b.check_next(3, 7e-9, &a, true));
     EXPECT_FALSE(b.check_next(4, 1e-9, &a, true));
+}
+
+TEST(CurrentStreamsTest, BoundTheLargestRankIncludingTheLastPartialBatch)
+{
+    using ModuleIO::CurrentStreams;
+    EXPECT_TRUE(CurrentStreams::persistent(2662, 4, 1024));
+    EXPECT_FALSE(CurrentStreams::persistent(2662, 4, 512));
+    EXPECT_FALSE(CurrentStreams::persistent(4097, 4, 65536));
+    EXPECT_TRUE(CurrentStreams::persistent(128, 4, -1));
+    EXPECT_FALSE(CurrentStreams::persistent(129, 4, -1));
 }
 
 TEST(RtEigStreamTest, TruncateAppendFlushAndRestart)

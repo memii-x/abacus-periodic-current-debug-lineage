@@ -20,6 +20,16 @@ class CurrentStreams
     static CurrentStreams* active() { return current(); }
     bool automatic = false;
 
+    // Keep descriptor headroom for MPI and other writers. This affects
+    // handle lifetime only. All records are still flushed every step.
+    static bool persistent(int points, int ranks, long limit)
+    {
+        if (ranks <= 0 || points <= 0) { return false; }
+        const long budget = limit > 0 ? limit - limit / 4 : 32;
+        const int local = 1 + (points - 1) / ranks;
+        return local <= 1024 && local <= budget;
+    }
+
     void prepare(int count)
     {
         if (files_.size() != static_cast<std::size_t>(count))

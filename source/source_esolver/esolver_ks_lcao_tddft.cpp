@@ -1072,9 +1072,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     }
 #endif
     const char* position_mode = std::getenv("ABACUS_RT_POSITION");
-    const bool share_positions = ordinary && input.nspin == 1 && input.td_stype == 2 && TD_info::out_current == 2
-        && input.device == "cpu" && input.calculation == "md" && std::is_same<TR, double>::value
-        && !input.shg_imag_time
+    const bool scalar_positions = input.nspin == 1 && !input.shg_imag_time && std::is_same<TR, double>::value;
+    const bool spinor_positions = input.nspin == 4 && std::is_same<TR, std::complex<double>>::value
+        && !position_mode && module_rt::zone_policy::automatic()
+        && (ModuleRT::ordinary_soc_layout(input)
+            || (ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)));
+    const bool share_positions = ordinary && (scalar_positions || spinor_positions)
+        && input.td_stype == 2 && TD_info::out_current == 2
+        && input.device == "cpu" && input.calculation == "md"
         && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && module_rt::zone_policy::share_position(position_mode, this->use_td_moving_gauge, prepared_drift,
             module_rt::zone_policy::automatic() && !input.td_orthonormalize_diagnostics

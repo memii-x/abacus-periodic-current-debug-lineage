@@ -1,5 +1,19 @@
 # Collective choice of k-point propagation
 
+Automatic single-pool commutator output partitions independent files
+by rank, maintaining a separate k counter for each spin. The current
+vector is already reduced across the pool. The original summation order
+for the total is unchanged. Current handles can persist for up to 1024
+files per rank within three quarters of the descriptor limit. Other
+cases still close each file after writing. Every frame is flushed.
+The eigenvalue stream does not depend on wavefunction output format.
+
+On full-zone spinor steps, the hybrid-potential operator records the
+unphased position on both spin diagonals. The current can take these
+blocks only for the same overlap object, ordered graph, step and layout.
+An already available frame has priority. No position array crosses a
+change of ionic geometry.
+
 For collinear spin, validate the two k ranges together before using the
 accepted column path. Each spin gathers its own occupied width and uses
 its own offset in the host weights, wavefunction and density matrix.

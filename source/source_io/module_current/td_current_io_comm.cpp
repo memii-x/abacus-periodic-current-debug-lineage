@@ -1,4 +1,7 @@
 #include "source_lcao/module_rt/accepted.h"
+#if defined(__unix__) || defined(__APPLE__)
+#include <unistd.h>
+#endif
 #include "fstream"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
@@ -1138,7 +1141,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
         velocity_k.resize(kv.get_nks());
     }
     auto* share = module_rt::PositionScope::current(td_p);
-    const bool reused = share && !bound && share->take(sR, pv, position_owner);
+    const bool reused = share && !(bound && hand.axes_set) && share->take(sR, pv, position_owner);
     if (share && pv->get_coord_row() == 0 && pv->get_coord_col() == 0)
     {
         std::cout << "RT_POSITION q=" << td_p->get_istep() << " shared=" << reused << '\n';
@@ -1521,14 +1524,18 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
     const auto* scope = CurrentStreams::active();
     if (!io && scope && scope->automatic && ranks > 0)
     {
-        io = nk <= 32LL * ranks ? "streams" : "team";
+        long limit = -1;
+#if defined(_SC_OPEN_MAX)
+        limit = sysconf(_SC_OPEN_MAX);
+#endif
+        io = CurrentStreams::persistent(nk, ranks, limit) ? "streams" : "team";
     }
     auto* streams = io && std::strcmp(io, "streams") == 0 ? CurrentStreams::active() : nullptr;
     const bool team = streams || (io && std::strcmp(io, "team") == 0);
     // In a single k pool, every rank already has the final reduced current.
     // For a shared output directory partition the files, never the sum.
     int flags[] = {invalid, !(team && writer_rank == rank && output_each_k && nk > 1
-                              && spin_channels == 1 && kv.get_nkstot() == nk)};
+                              && kv.get_nkstot() == nk)};
     Parallel_Reduce::reduce_all(flags, 2);
     if (flags[0] != 0) { throw std::invalid_argument("Invalid commutator current output metadata/values"); }
     const bool shared = flags[1] == 0;
