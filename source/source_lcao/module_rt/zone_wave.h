@@ -15,6 +15,7 @@ class ZoneWave
 {
   public:
     using Wave = psi::Psi<ZoneScalar>;
+    static bool supports(const Parallel_Orbitals& layout, int nk, int bands, int occupied);
     ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied);
     // One spin channel within the host's combined k sequence.
     ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied, int offset, int storage_nk);

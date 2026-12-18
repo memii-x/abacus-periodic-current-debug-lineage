@@ -51,7 +51,8 @@ class ZoneStep
     using Wave = ZoneWave::Wave;
     enum class Frame { None, Full, Representatives };
     static std::unique_ptr<ZoneStep> request(int step, bool compatible, bool allow_native,
-                                             bool needs_trial_dmk, Frame frame);
+                                             bool needs_trial_dmk, Frame frame, int spins,
+                                             const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
     ~ZoneStep();
     bool feedback() const { return !check_; }
     // A representative carries a star weight, not the density of its rotated members.

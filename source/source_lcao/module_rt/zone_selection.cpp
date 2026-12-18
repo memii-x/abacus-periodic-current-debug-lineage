@@ -1,11 +1,14 @@
 #include "zone_step.h"
 #ifdef __MPI
 #include "band_energy.h"
+#include "zone_policy.h"
 #include "source_base/matrix.h"
 #include "source_base/parallel_reduce.h"
+#include "source_basis/module_ao/parallel_orbitals.h"
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -71,28 +74,60 @@ bool ZoneStep::collinear_layout(int spins, const std::vector<int>& isk, const Mo
 }
 
 std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allow_native,
-                                            bool needs_trial_dmk, Frame frame)
+                                            bool needs_trial_dmk, Frame frame, int spins,
+                                            const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
 {
+    namespace policy = zone_policy;
     const char* option = std::getenv("ABACUS_RT_ZONE");
     const std::string mode = option ? option : "off";
     const bool off = mode.empty() || mode == "off";
     const bool check = mode == "check";
     const bool feedback = mode == "feedback";
+    const bool automatic = mode == "auto";
 
     // In check mode the host already constructs DMK on every trial.
     const bool native = feedback && allow_native && (!compatible || needs_trial_dmk);
-    const bool allowed = off || native || (compatible && !prints_band_energy_matrix()
-                                  && inactive("ABACUS_RT_K_OWNER") && inactive("ABACUS_RT_FOLD"));
     const bool representatives = frame == Frame::Representatives;
     const bool selected = !off && !native;
-    int flags[] = {off || native, check, feedback && !native, !allowed || !(off || check || feedback),
-                   selected && representatives, selected && !representatives};
-    Parallel_Reduce::reduce_all(flags, 6);
-    if (flags[3] || (flags[4] && flags[5]) || (flags[0] > 0) + (flags[1] > 0) + (flags[2] > 0) != 1)
+    const bool conflict = selected && (prints_band_energy_matrix()
+                          || !inactive("ABACUS_RT_K_OWNER") || !inactive("ABACUS_RT_FOLD"));
+    int votes[policy::Count] = {};
+    votes[policy::Host] = off || native;
+    votes[policy::Check] = check;
+    votes[policy::Feedback] = feedback && !native;
+    votes[policy::Automatic] = automatic;
+    votes[policy::Representatives] = selected && representatives;
+    votes[policy::Full] = selected && frame == Frame::Full;
+    votes[policy::Ordinary] = selected && frame == Frame::None;
+    votes[policy::Invalid] = selected && !automatic && (!compatible || conflict || !(check || feedback));
+    if (automatic)
     {
-        throw std::invalid_argument("ABACUS_RT_ZONE requires one compatible CPU propagation mode");
+        votes[policy::TrialDensity] = needs_trial_dmk;
+        votes[policy::Conflict] = conflict;
+        votes[policy::Layout] = !compatible;
+        if (compatible)
+        {
+            const int n = layout.get_global_row_size();
+            const int channels = spins == 2 ? 2 : 1;
+            const int nk = weights.nr / channels;
+            votes[policy::Layout] = n <= 0 || n > std::numeric_limits<int>::max() / 7 / n
+                                    || weights.nr % channels != 0;
+            for (int spin = 0; spin < channels; ++spin)
+            {
+                const int occupied = prefix(weights, spin * nk, nk);
+                if (!occupied) { votes[policy::Occupations] = 1; }
+                else if (!ZoneWave::supports(layout, nk, weights.nc, occupied)) { votes[policy::Layout] = 1; }
+            }
+        }
     }
-    if (off || native)
+    Parallel_Reduce::reduce_all(votes, policy::Count);
+    const auto decision = policy::select(votes);
+    if (automatic && step == 1)
+    {
+        const char* path = decision.path == policy::Path::Feedback ? "feedback" : "host";
+        std::cout << "RT_ZONE_AUTO path=" << path << " reason=" << policy::description(decision.reason) << '\n';
+    }
+    if (decision.path == policy::Path::Host)
     {
         if (native && step == 1)
         {
@@ -103,7 +138,8 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
     }
     // The interval cache holds physical operators, not fixed-frame operators.
     const Reuse reuse = frame == Frame::None ? interval_mode() : Reuse::None;
-    return std::unique_ptr<ZoneStep>(new ZoneStep(step, check, reuse, representatives));
+    const bool compare = decision.path == policy::Path::Check;
+    return std::unique_ptr<ZoneStep>(new ZoneStep(step, compare, reuse, representatives));
 }
 
 ZoneStep::Reuse ZoneStep::interval_mode()

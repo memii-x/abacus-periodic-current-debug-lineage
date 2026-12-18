@@ -2180,7 +2180,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const bool legacy_u = this->inp_->dft_plus_u == 2 && this->inp_->occ_mat_ctrl != 2;
         const bool needs_trial_dmk = legacy_u || this->inp_->deepks_scf;
         const bool allow_native = std::is_same<TR, double>::value;
-        this->zone_ = module_rt::ZoneStep::request(istep, compatible, allow_native, needs_trial_dmk, frame);
+        this->zone_ = module_rt::ZoneStep::request(istep, compatible, allow_native, needs_trial_dmk,
+                                                   frame, this->inp_->nspin, this->pelec->wg, this->pv);
         if (!this->zone_ || !this->zone_->feedback())
 #endif
         {
