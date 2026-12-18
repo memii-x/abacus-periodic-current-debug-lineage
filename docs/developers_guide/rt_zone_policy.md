@@ -1,5 +1,18 @@
 # Collective choice of k-point propagation
 
+Extended full-grid potential products use private buffers for the
+stored upper-image blocks. The original native offsets still select
+both Hamiltonian destinations. Use `ABACUS_RT_GRID_COMPACT=off` for
+the full buffer. Response trials keep their original offset convention.
+The 7, 13 and 27 column combinations already have specific dispatch.
+
+An opt-in experiment, `ABACUS_RT_DRIFT_HISTORY=secants`, projects only
+the unexplained part of the current residual onto directions measured
+inside the preceding accepted ordinary step. It transports no raw
+iterate or density across the geometry change. Missing history at
+restart simply starts a fresh fit. The original full-density checks
+apply at every iteration.
+
 For extended scalar panels, automatic mode requests LIBXSMM products
 for the actual left width, padded right width and active row count in
 each geometry. Missing kernels retain the original product path.

@@ -56,6 +56,8 @@ class PauliGrid
     bool extended_ = false;
     const PointProducts* points_ = nullptr;
     std::shared_ptr<const MaterialProducts> products_;
+    std::vector<std::size_t> potential_offsets_;
+    std::size_t potential_span_ = 0;
     std::size_t size_ = 0;
     std::size_t density_pairs_ = 0;
     std::size_t potential_pairs_ = 0;

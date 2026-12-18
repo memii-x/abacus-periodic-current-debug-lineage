@@ -473,10 +473,12 @@ namespace mixed
 {
 constexpr int limit = 125;
 constexpr int widest = 40;
+constexpr int minimum_width = 7;
+constexpr int minimum_block = minimum_width * minimum_width;
 
 bool eligible(int n)
 {
-    return n >= 7 && n <= widest;
+    return n >= minimum_width && n <= widest;
 }
 
 int pitch(int columns)
@@ -700,7 +702,7 @@ void density(const PanelTile& t, const double* dm, double* y, double* rho, RhoCl
 
 void potential(const PanelTile& t, const double* v, double dr3, double* weighted, double* out,
                const PointProducts* points, const PanelResponse::Mask* mask, bool extended,
-               const MaterialProducts* products, std::size_t& hits)
+               const MaterialProducts* products, std::size_t& hits, const std::size_t* offsets)
 {
     if (t.orbitals.empty()) return;
     double scale[limit];
@@ -732,7 +734,8 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
             const auto& left = t.atoms[pair.left];
             const double* phi = t.orbitals.data() + left.start * t.rows;
             const double* panel = weighted + pair.first * ld;
-            double* block = out + PanelLayout::offset(pair.offset, extended);
+            double* block = out + (offsets ? offsets[pair.offset / minimum_block]
+                                           : PanelLayout::offset(pair.offset, extended));
             if (points) { points->integrate(left.width, ld, pair.rows, panel, phi + pair.first, block); }
             else if (products && products->apply(true, left.width, ld, pair.rows, panel,
                                                 phi + pair.first * left.width, block))
@@ -1460,9 +1463,38 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         }
     }
     if (bad || !max_tile(plan->tiles_)) return {};
+    // Only upper image blocks need private accumulation. The intact
+    // native offsets still identify both destinations at final scatter.
+    // Every admitted block contains at least minimum_block AO pairs,
+    // so integer division maps distinct starts to distinct slots.
+    const char* compact = std::getenv("ABACUS_RT_GRID_COMPACT");
+    if (plan->extended_ && !plan->blocks_.empty()
+        && (compact ? std::strcmp(compact, "on") == 0 : automatic))
+    {
+        try
+        {
+            std::vector<std::size_t> offsets(plan->size_ / mixed::minimum_block + 1);
+            std::size_t span = 0;
+            for (const auto& block : plan->blocks_)
+            {
+                offsets[block.offset / mixed::minimum_block] = span;
+                span += block.rows * mixed::pitch(block.cols);
+            }
+            span = (span + 7) & ~std::size_t(7);
+            if (span < PanelLayout::offset(plan->size_, true))
+            {
+                plan->potential_offsets_.swap(offsets);
+                plan->potential_span_ = span;
+            }
+        }
+        catch (const std::bad_alloc&) { plan->potential_span_ = 0; }
+    }
 #ifdef ABACUS_GINT_XSMM
     const char* shapes = std::getenv("ABACUS_RT_GRID_SHAPES");
-    if (plan->extended_ && (shapes ? std::strcmp(shapes, "material") == 0 : automatic))
+    const auto covered = [](int width) { return width == 7 || width == 13 || width == 27; };
+    const bool generic = plan->extended_ && std::any_of(plan->blocks_.begin(), plan->blocks_.end(),
+        [&](const Block& block) { return !covered(block.rows) || !covered(block.cols); });
+    if (plan->extended_ && (shapes ? std::strcmp(shapes, "material") == 0 : automatic && generic))
     {
         try
         {
@@ -1688,7 +1720,10 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                              : variable_ ? std::size_t(mixed::widest * tiles_.front().rows) : max_tile(tiles_);
     const int workers = teamsize();
     std::unique_ptr<double[]> scratch(new (std::nothrow) double[stride * workers + 15]);
-    const auto span = jit_ ? (size_/panel13::w)*panel13::ld : variable_ ? PanelLayout::offset(size_, extended_) : size_;
+    // Sampled or differential trials retain their original response layout.
+    const auto* offsets = potential_span_ && !PanelResponse::active() ? potential_offsets_.data() : nullptr;
+    const auto span = offsets ? potential_span_ : jit_ ? (size_/panel13::w)*panel13::ld
+                          : variable_ ? PanelLayout::offset(size_, extended_) : size_;
     std::unique_ptr<double[]> partial(new (std::nothrow) double[span * workers + 15]);
     if (!scratch || !partial) return false;
     auto* response = variable_ ? PanelResponse::active() : nullptr;
@@ -1749,9 +1784,9 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
             }
             else if (jit_) shape->potential(tiles_[i], vl, dr3, work, out);
             else if (sampled) mixed::potential(response->compact[i], vl, dr3, work, out, nullptr, nullptr,
-                                                extended_, nullptr, hits);
+                                                extended_, nullptr, hits, nullptr);
             else if (variable_) mixed::potential(tiles_[i], vl, dr3, work, out, points_,
-                                                delta ? response->mask(i) : nullptr, extended_, products_.get(), hits);
+                                                delta ? response->mask(i) : nullptr, extended_, products_.get(), hits, offsets);
             else vl_tile(tiles_[i], vl, dr3, work, out);
         }
         // Only contributors from this live team have been initialized.
@@ -1765,7 +1800,8 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                 {
                     const auto k = b.offset + r * b.cols + c;
                     double sum = 0.0;
-                    const auto index = jit_ ? ((b.offset/panel13::w)+r)*panel13::ld+c
+                    const auto index = offsets ? offsets[b.offset / mixed::minimum_block] + r * mixed::pitch(b.cols) + c
+                                     : jit_ ? ((b.offset/panel13::w)+r)*panel13::ld+c
                                      : variable_ ? PanelLayout::offset(b.offset, extended_) + r * mixed::pitch(b.cols) + c : k;
                     for (int t = 0; t < active; ++t)
                     {
@@ -1783,9 +1819,10 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
             }
         }
     }
-    if (products_ && std::getenv("ABACUS_RT_GRID_TRACE"))
+    if (extended_ && std::getenv("ABACUS_RT_GRID_TRACE"))
     {
-        std::printf("RT_MATERIAL_JIT potential=%zu pairs=%zu\n", hits, potential_pairs_);
+        std::printf("RT_MATERIAL_JIT potential=%zu pairs=%zu private_bytes=%zu compact=%d\n",
+                    hits, potential_pairs_, span * workers * sizeof(double), int(offsets != nullptr));
     }
     if (response)
     {

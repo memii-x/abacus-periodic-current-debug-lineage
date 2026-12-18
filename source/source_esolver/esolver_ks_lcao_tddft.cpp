@@ -1121,7 +1121,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             && (module_rt::zone_policy::spatial_layout(input) || (spinor_drift && module_rt::zone_policy::automatic()))
             && module_rt::zone_policy::drift_fit(prepared_drift, mode, prediction);
 #endif
-        int missing[10] = {!(eligible && mode && std::string(mode) == "direct"),
+        const char* history = std::getenv("ABACUS_RT_DRIFT_HISTORY");
+        int missing[11] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
@@ -1130,12 +1131,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                           !(mobile && mode && std::string(mode) == "recycle_channels"),
                           !(mobile && mode && std::string(mode) == "cumulative"),
                           !(mobile && mode && std::string(mode) == "contracting"),
-                          !local_drift};
-        Parallel_Reduce::reduce_all(missing, 10);
+                          !local_drift,
+                          !(local_drift && !input.shg_imag_time && !input.dft_plus_u
+                            && history && std::string(history) == "secants")};
+        Parallel_Reduce::reduce_all(missing, 11);
         drift_fit = missing[9] == 0;
         contracting = drift_fit || missing[8] == 0;
         cumulative = missing[7] == 0;
-        recycle = missing[5] == 0 || missing[6] == 0;
+        recycle = missing[5] == 0 || missing[6] == 0 || missing[10] == 0;
         density_channels = contracting || cumulative || missing[4] == 0 || missing[6] == 0;
         fit_start = density_channels || missing[3] == 0;
         spectral = fit_start || missing[2] == 0 || recycle;
@@ -1149,7 +1152,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         {
             const auto& pw = *this->pw_rhod;
             response_layout = {pw.nx, pw.ny, pw.nz, pw.startz_current, pw.nplane, pw.poolrank, pw.poolnproc,
-                               ucell.nat, this->kv.get_nks(), input.nbands, static_cast<int>(density_channels)};
+                               ucell.nat, this->kv.get_nks(), input.nbands, static_cast<int>(density_channels),
+                               input.nspin, static_cast<int>(drift_fit)};
             const auto& previous = this->real_space_hs_history_;
             const bool matched = previous.ready() && previous.electronic_step() == this->totstep - 1
                 && previous.source_version() == this->accepted_source_version_ && previous.layout_owner() == &this->pv;
@@ -1453,7 +1457,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     } // end SCF iterations
     if (direct)
     {
-        if (fit && (!conv_esolver || (direct_step.fallback() && !recycle))) { *secants = module_rt::DensitySecants{}; }
+        if (fit && (!conv_esolver || (direct_step.fallback() && (!recycle || drift_fit))))
+        {
+            *secants = module_rt::DensitySecants{};
+        }
         const char* drift_name = input.nspin == 4 ? "drift_soc" : input.nspin == 2 ? "drift_spin" : "drift";
         const char* strategy = drift_fit ? drift_name
             : contracting ? "contracting" : cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
