@@ -1,4 +1,5 @@
 #include "center2orb.h"
+#include "radial_products.h"
 
 #include "source_base/constants.h"
 #include "source_base/math_integral.h"
@@ -453,8 +454,7 @@ void Center2_Orb::cal_ST_Phi12_R_batch(const std::vector<RadialTableTask>& tasks
         buckets[key].push_back(idx);
     }
 
-    const size_t tile_tasks = 32;
-    const int ir_block_size = 4;
+    const size_t tile_tasks = radial_products::lanes;
 
     for (std::map<RadialBatchKey, std::vector<size_t>>::const_iterator bit = buckets.begin();
          bit != buckets.end();
@@ -505,132 +505,59 @@ void Center2_Orb::cal_ST_Phi12_R_batch(const std::vector<RadialTableTask>& tasks
             assert(jl.size() >= static_cast<size_t>(max_rmesh));
             assert(jlp1.size() >= static_cast<size_t>(max_rmesh));
 
-            std::vector<std::vector<double>> tile_k12(tile_count);
-            std::vector<std::vector<double>> tile_k12k(tile_count);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)
-#endif
+            // Group task columns contiguously at each reciprocal sample.
+            // Empty lanes in a tail group are zero and never published.
+            const auto entries = std::size_t(kmesh) * radial_products::lanes;
+            std::vector<double> product(entries, 0.0);
+            std::vector<double> weighted(entries, 0.0);
+            std::vector<double> k12;
+            std::vector<double> k12k;
             for (size_t t = 0; t < tile_count; ++t)
             {
-                const RadialTableTask& task = tasks[bucket[tile_begin + t]];
-                fill_k_products(task.job, *task.n1, *task.n2, tile_k12[t], tile_k12k[t]);
+                const auto& task = tasks[bucket[tile_begin + t]];
+                fill_k_products(task.job, *task.n1, *task.n2, k12, k12k);
+                for (int ik = 0; ik < kmesh; ++ik)
+                {
+                    const auto entry = std::size_t(ik) * radial_products::lanes + t;
+                    product[entry] = k12[ik];
+                    weighted[entry] = k12k[ik];
+                }
             }
 
-            const int num_blocks = (max_rmesh + ir_block_size - 1) / ir_block_size;
 #ifdef _OPENMP
 #pragma omp parallel
 #endif
             {
-                std::vector<double> integrated_func(kmesh);
-                std::vector<double> djl_block;
-                if (l > 0)
-                {
-                    djl_block.resize(static_cast<size_t>(ir_block_size) * static_cast<size_t>(kmesh));
-                }
-
+                std::vector<double> derivative(l > 0 ? kmesh : 0);
+                double values[radial_products::lanes];
+                double gradients[radial_products::lanes];
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-                for (int blk = 0; blk < num_blocks; ++blk)
+                for (int ir = 0; ir < max_rmesh; ++ir)
                 {
-                    const int ir_begin = blk * ir_block_size;
-                    const int ir_end = std::min(ir_begin + ir_block_size, max_rmesh);
-
-                    for (int ir = ir_begin; ir < ir_end; ++ir)
-                    {
-                        assert(jl[ir].size() >= static_cast<size_t>(kmesh));
-                        assert(jlm1[ir].size() >= static_cast<size_t>(kmesh));
-                        assert(jlp1[ir].size() >= static_cast<size_t>(kmesh));
-                    }
-
-                    for (size_t t = 0; t < tile_count; ++t)
-                    {
-                        const RadialTableTask& task = tasks[bucket[tile_begin + t]];
-                        if (ir_begin >= task.rmesh)
-                        {
-                            continue;
-                        }
-                        const int task_ir_end = std::min(ir_end, task.rmesh);
-                        const double* const k12 = tile_k12[t].data();
-                        std::vector<double>& rs = *task.rs;
-                        for (int ir = ir_begin; ir < task_ir_end; ++ir)
-                        {
-                            const double* const jl_r = jl[ir].data();
-                            for (int ik = 0; ik < kmesh; ++ik)
-                            {
-                                integrated_func[ik] = jl_r[ik] * k12[ik];
-                            }
-                            double temp = 0.0;
-                            ModuleBase::Integral::Simpson_Integral(kmesh, integrated_func.data(), dk, temp);
-                            rs[ir] = temp * ModuleBase::FOUR_PI;
-                        }
-                    }
-
+                    const auto& upper = jlp1[ir];
+                    const auto& lower = jlm1[ir];
                     if (l > 0)
                     {
-                        for (int ir = ir_begin; ir < ir_end; ++ir)
-                        {
-                            const double* const jlm1_r = jlm1[ir].data();
-                            const double* const jlp1_r = jlp1[ir].data();
-                            double* const djl_r
-                                = djl_block.data() + static_cast<size_t>(ir - ir_begin) * static_cast<size_t>(kmesh);
-                            for (int ik = 0; ik < kmesh; ++ik)
-                            {
-                                djl_r[ik] = jlp1_r[ik] - fac * jlm1_r[ik];
-                            }
-                        }
-                    }
-
-                    for (size_t t = 0; t < tile_count; ++t)
-                    {
-                        const RadialTableTask& task = tasks[bucket[tile_begin + t]];
-                        if (ir_begin >= task.rmesh)
-                        {
-                            continue;
-                        }
-                        const int task_ir_end = std::min(ir_end, task.rmesh);
-                        const double* const k12k = tile_k12k[t].data();
-                        std::vector<double>& drs = *task.drs;
-                        for (int ir = ir_begin; ir < task_ir_end; ++ir)
-                        {
-                            const double* const djl_r
-                                = (l == 0)
-                                      ? jlp1[ir].data()
-                                      : (djl_block.data()
-                                         + static_cast<size_t>(ir - ir_begin) * static_cast<size_t>(kmesh));
-                            for (int ik = 0; ik < kmesh; ++ik)
-                            {
-                                integrated_func[ik] = djl_r[ik] * k12k[ik];
-                            }
-                            double temp = 0.0;
-                            ModuleBase::Integral::Simpson_Integral(kmesh, integrated_func.data(), dk, temp);
-                            drs[ir] = drs_prefactor * temp;
-                        }
-                    }
-                }
-            }
-
-            if (l > 0)
-            {
-#ifdef _OPENMP
-#pragma omp parallel
-#endif
-                {
-                    std::vector<double> integrated_func(kmesh);
-#ifdef _OPENMP
-#pragma omp for schedule(static)
-#endif
-                    for (size_t t = 0; t < tile_count; ++t)
-                    {
-                        const RadialTableTask& task = tasks[bucket[tile_begin + t]];
-                        const double* const k12 = tile_k12[t].data();
                         for (int ik = 0; ik < kmesh; ++ik)
                         {
-                            integrated_func[ik] = k12[ik] * kpow_l[ik];
+                            derivative[ik] = upper[ik] - fac * lower[ik];
                         }
-                        double temp = 0.0;
-                        ModuleBase::Integral::Simpson_Integral(kmesh, integrated_func.data(), dk, temp);
-                        (*task.rs)[0] = rs0_prefactor * temp;
+                    }
+                    const double* row = l > 0 && ir == 0 ? kpow_l.data() : jl[ir].data();
+                    const double factor = l > 0 && ir == 0 ? rs0_prefactor : ModuleBase::FOUR_PI;
+                    radial_products::integrate(kmesh, dk, row, product.data(), values);
+                    radial_products::integrate(kmesh, dk, l > 0 ? derivative.data() : upper.data(),
+                                               weighted.data(), gradients);
+                    for (size_t t = 0; t < tile_count; ++t)
+                    {
+                        const auto& task = tasks[bucket[tile_begin + t]];
+                        if (ir < task.rmesh)
+                        {
+                            (*task.rs)[ir] = factor * values[t];
+                            (*task.drs)[ir] = drs_prefactor * gradients[t];
+                        }
                     }
                 }
             }

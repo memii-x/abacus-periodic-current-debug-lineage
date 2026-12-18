@@ -3,7 +3,8 @@
 For position tables, automatic mode forms each left orbital times the
 radial coordinate once per angular channel. It groups independent radial
 integrals by Bessel order and reciprocal grid. Each integral uses the
-original Simpson routine. Set `ABACUS_RT_RADIAL=off` for individual tables,
+original Simpson order, vectorizing across independent integrals only.
+Set `ABACUS_RT_RADIAL=off` for individual tables,
 `batch` to select grouping directly or `check` to compare every tabulated
 value and derivative against an individual integral. The comparison
 uses the same left products. Separate baseline runs cover their reuse.
@@ -15,6 +16,8 @@ All ranks check occupation prefixes before automatic feedback. The host
 retains accepted DMK construction. In automatic mode, the commutator
 current and overlap force may independently collect occupied columns
 from the accepted state, including the initial or restored frame.
+As for scalar TD, the per-k current writer can keep up to 32 streams
+per rank open, flushing each record and closing the streams on MD exit.
 The density and potential share Pauli panels for a single geometry
 where supported. Explicit grid and observable settings take precedence.
 Moving trials

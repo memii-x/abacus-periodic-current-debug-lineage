@@ -4,6 +4,12 @@ abacus_disable_feature_definitions(__ROCM)
 
 if(ENABLE_LCAO)
 AddTest(
+  TARGET MODULE_LCAO_radial_products_test
+  LIBS base
+  SOURCES test_radial_products.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_init_dm_from_file_test
   LIBS parameter base device symmetry
   SOURCES test_init_dm_from_file.cpp tmp_mocks.cpp
