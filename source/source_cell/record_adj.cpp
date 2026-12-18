@@ -6,6 +6,7 @@
 #include <iostream>
 #include <sstream>
 #include "source_base/timer.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 
 Record_adj::Record_adj()
@@ -193,7 +194,7 @@ void Record_adj::for_2d(const UnitCell& ucell,
         this->fill_info(ucell, grid_d, orb_cutoff);
     };
     const char* request = std::getenv("ABACUS_RT_ADJ");
-    if (!gamma_only && npol == 1 && request && std::strcmp(request, "once") == 0)
+    if (!gamma_only && npol == 1 && ModuleBase::SpatialKernelScope::use(request, "once"))
     {
         using Clock = std::chrono::steady_clock;
         static thread_local bool checked = false;
@@ -214,11 +215,14 @@ void Record_adj::for_2d(const UnitCell& ucell,
                 && trial.info_offset == info_offset && dim == pv.nlocdim && offsets == pv.nlocstart
                 && total == pv.nnr;
         }
-        std::ostringstream line;
-        line << "RT_ADJ once_s=" << std::chrono::duration<double>(done-start).count()
-             << " checked=" << compare << " equal=" << checked << " images=" << info.size()
-             << " local=" << pv.nnr << '\n';
-        std::cerr << line.str();
+        if (request || compare)
+        {
+            std::ostringstream line;
+            line << "RT_ADJ once_s=" << std::chrono::duration<double>(done-start).count()
+                 << " checked=" << compare << " equal=" << checked << " images=" << info.size()
+                 << " local=" << pv.nnr << '\n';
+            std::cerr << line.str();
+        }
     }
     else { original(); }
 

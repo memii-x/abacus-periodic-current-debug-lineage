@@ -22,6 +22,7 @@
 #include <utility>
 
 #include "source_base/constants.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_base/parallel_common.h"
 #include "source_lcao/module_rt/boundary_fix.h"
 
@@ -2103,7 +2104,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         && !input.td_sewing_diagnostics && !input.out_wfc_lcao && input.out_freq_td == 0)
     {
         const char* request = std::getenv("ABACUS_RT_ENDPOINT");
-        defer = request && std::string(request) == "defer";
+        const bool unused = !module_rt::zone_policy::needs_matrix_output(input)
+            && this->response_phase_ == ResponseWorkerPhase::Unprepared;
+        defer = module_rt::zone_policy::selected(request, "defer", unused && ModuleBase::SpatialKernelScope::fixed());
         Parallel_Reduce::reduce_min(defer);
     }
     // The trial history is local. Only recycle modes publish a one-step preconditioner.
@@ -2712,7 +2715,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     {
         const char* option = std::getenv("ABACUS_RT_HISTORY");
         const auto& previous = this->real_space_hs_history_;
-        int use_real = option && std::string(option) == "real" && previous.ready()
+        const bool reuse = ModuleBase::SpatialKernelScope::fixed() && !module_rt::zone_policy::needs_matrix_output(input);
+        int use_real = module_rt::zone_policy::selected(option, "real", reuse) && previous.ready()
             && previous.electronic_step() == istep - 1 && previous.spin_count() == 1
             && previous.source_version() == this->accepted_source_version_
             && previous.layout_owner() == &this->pv;
@@ -4110,7 +4114,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     {
         const char* option = std::getenv("ABACUS_RT_SKIP_EDM");
         skip_edm = module_rt::zone_policy::selected(option, "1",
-            (this->inp_->nspin == 1 || (this->inp_->nspin == 4 && !this->inp_->cal_stress))
+            module_rt::zone_policy::unused_edm(this->inp_->nspin, this->inp_->cal_stress)
             && module_rt::zone_policy::automatic()) && !this->inp_->td_sewing_diagnostics;
         Parallel_Reduce::reduce_min(skip_edm);
     }

@@ -1,6 +1,7 @@
 #include "density_matrix.h"
 
 #include "source_base/libm/libm.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_base/tool_title.h"
 #include "source_base/tool_quit.h"
 #include "source_base/constants.h"
@@ -207,7 +208,7 @@ void DensityMatrix<TK, TR>::cal_dmr_from_stream(
     for (auto* container : this->dmr) { container->set_zero(); }
     std::vector<unsigned char> seen(this->_nk * this->spin_mult, 0);
     const char* mode = std::getenv("ABACUS_RT_DMR");
-    const bool batch = mode && std::strcmp(mode, "batch") == 0
+    const bool batch = ModuleBase::SpatialKernelScope::use_fixed(mode, "batch")
         && std::is_same<TR, double>::value && (this->nspin == 1 || this->nspin == 2);
 #ifdef __MPI
     int requested[2] = {static_cast<int>(batch), static_cast<int>(!batch)};

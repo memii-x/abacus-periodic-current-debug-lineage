@@ -11,19 +11,35 @@ namespace ModuleBase
 class SpatialKernelScope
 {
   public:
-    explicit SpatialKernelScope(bool enable) : previous_(current())
+    enum class Family { Off, Ordinary, FixedScalar };
+
+    explicit SpatialKernelScope(bool enable)
+        : SpatialKernelScope(enable ? Family::Ordinary : Family::Off)
     {
-        current() = enable;
+    }
+
+    explicit SpatialKernelScope(Family family) : previous_(current())
+    {
+        current() = family;
     }
     ~SpatialKernelScope() { current() = previous_; }
     SpatialKernelScope(const SpatialKernelScope&) = delete;
     SpatialKernelScope& operator=(const SpatialKernelScope&) = delete;
 
-    static bool enabled() { return current(); }
+    static bool enabled() { return current() == Family::Ordinary; }
+
+    // Fixed-frame kernels consume restored densities and accepted operators.
+    // They must not inherit full-zone defaults (or vice versa).
+    static bool fixed() { return current() == Family::FixedScalar; }
+
+    static bool use_fixed(const char* option, const char* name)
+    {
+        return option ? std::strcmp(option, name) == 0 : fixed();
+    }
 
     static bool use(const char* option, const char* name)
     {
-        return option ? std::strcmp(option, name) == 0 : current();
+        return option ? std::strcmp(option, name) == 0 : enabled();
     }
 
     // Compare packed work with an equivalent number of full AO matrices.
@@ -34,12 +50,12 @@ class SpatialKernelScope
     }
 
   private:
-    static bool& current()
+    static Family& current()
     {
-        static thread_local bool enabled = false;
+        static thread_local Family enabled = Family::Off;
         return enabled;
     }
-    const bool previous_;
+    const Family previous_;
 };
 } // namespace ModuleBase
 #endif

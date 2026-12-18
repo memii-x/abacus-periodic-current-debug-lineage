@@ -50,11 +50,43 @@ bool automatic_frame(const Input& in)
         && !in.cal_stress && in.td_orthonormalize_every == 1 && !in.deepks_scf;
 }
 
+template<class Input>
+bool standard_grid_outputs(const Input& in)
+{
+    return in.out_pchg.empty() && in.out_wfc_norm.empty() && in.out_wfc_re_im.empty()
+        && !in.out_ldos[0] && !in.out_mat_dh[0] && !in.out_mat_dh_vl[0]
+        && !in.out_mat_dh_vh[0] && !in.out_mat_dh_vxc[0];
+}
+
+template<class Input>
+bool needs_matrix_output(const Input& in)
+{
+    return in.out_hsk[0] || in.out_hsr[0] || in.out_dmk[0] || in.out_dmr[0] || in.out_dm_npz;
+}
+
+// The grid, restoration and force consumers share this input contract.
+// Check per-step observers, validity of historical banks and layout locally.
+template<class Input>
+bool fixed_defaults(const Input& in)
+{
+    return automatic() && automatic_frame(in) && in.esolver_type == "tddft" && in.basis_type == "lcao"
+        && in.calculation == "md" && in.mdp.md_type == "nve" && in.td_stype == 2 && in.propagator == 3
+        && in.device == "cpu" && in.precision == "double" && in.gint_precision == "double"
+        && in.td_orthonormalize && !in.td_orthonormalize_diagnostics && !in.imp_sol
+        && !in.mixing_tau && !in.deepks_out_labels && standard_grid_outputs(in);
+}
+
 // A supplied request, including "off", always takes priority. Callers
 // still check the physical layout and collectively admit shared operations.
 inline bool selected(const char* request, const char* name, bool implicit)
 {
     return request ? std::strcmp(request, name) == 0 : implicit;
+}
+
+// In the hybrid gauge the overlap term consumes the physical DMK.
+inline bool unused_edm(int spin, bool stress)
+{
+    return spin == 1 || ((spin == 2 || spin == 4) && !stress);
 }
 
 // A Gaussian seed can still have constant RT weights. FixedOccupiedSet

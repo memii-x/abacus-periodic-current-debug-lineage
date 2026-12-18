@@ -1,6 +1,7 @@
 #include "unitary_endpoint_hamilt.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_base/parallel_reduce.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_base/timer.h"
 #include "source_cell/unitcell.h"
 #include "real_space_hs_history.h"
@@ -315,7 +316,7 @@ std::unique_ptr<UnitaryEndpointHamilt> fold_unitary_endpoint(
         // level, folding_HR_td's pair loops run serially in their original
         // image order. Leave nested-team configurations on the usual path.
         const char* mode = std::getenv("ABACUS_RT_ENDPOINT_FOLD");
-        if (mode && std::strcmp(mode, "k") == 0 && omp_get_max_active_levels() == 1)
+        if (ModuleBase::SpatialKernelScope::use_fixed(mode, "k") && omp_get_max_active_levels() == 1)
         {
 #pragma omp parallel for schedule(static) reduction(|:invalid)
             for (std::size_t k = 0; k < count; ++k)

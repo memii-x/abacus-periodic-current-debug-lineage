@@ -1381,6 +1381,7 @@ const PauliGrid* GintInfo::scalar_grid(const HContainer<double>& bank)
     if ((nspin_ != 1 && nspin_ != 2) || gamma_only_ || use_gpu_ || exec_precision_ != GintPrecision::fp64
         || !bank.get_wrapper() || bank.is_gamma_only()) return nullptr;
     const char* mode = std::getenv("ABACUS_RT_GRID");
+    if (!mode && ModuleBase::SpatialKernelScope::fixed()) { mode = "scalar"; }
     const bool automatic = automatic_scalar_ && !mode;
     if (!automatic && (nspin_ != 1 || !mode || (std::strcmp(mode, "scalar") != 0
         && std::strcmp(mode, "scalar13") != 0 && std::strcmp(mode, "scalar_mixed") != 0))) return nullptr;

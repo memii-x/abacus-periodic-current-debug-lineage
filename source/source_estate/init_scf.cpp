@@ -15,7 +15,12 @@ void plan_real_fields(const ModulePW::PW_Basis& pw, module_charge::XCGridScope& 
     const bool supported = pw.nx == pw.fftnx && pw.ny == pw.fftny && pw.nz == pw.fftnz
         && pw.ig2isz && pw.is2fftixy && pw.gdirect && pw.nmaxgr >= std::max(pw.nrxx, pw.npw)
         && pw.nxy > 0 && pw.nxy <= std::numeric_limits<int>::max() / 3;
-    int missing[] = {!(supported && option && std::strcmp(option, "pair") == 0),
+    // Pair real fields on elongated slabs where transform work dominates.
+    // The collective support check below also rejects Nyquist holes.
+    const bool elongated = pw.nz / 2 >= pw.nx && pw.nz / 2 >= pw.ny;
+    const bool pair = option ? std::strcmp(option, "pair") == 0
+                             : elongated && ModuleBase::SpatialKernelScope::enabled();
+    int missing[] = {!(supported && pair),
                      !(supported && option && std::strcmp(option, "check") == 0)};
 #ifdef __MPI
     Parallel_Reduce::reduce_all(missing, 2);

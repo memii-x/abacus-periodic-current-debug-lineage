@@ -266,7 +266,7 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
     if (cfg.rt_tddft && td_stype == 2)
     {
         const char* option = std::getenv("ABACUS_RT_SKIP_EDM");
-        const bool unused = cfg.nspin == 1 || (cfg.nspin == 4 && !isstress);
+        const bool unused = module_rt::zone_policy::unused_edm(cfg.nspin, isstress);
         skip_edm = module_rt::zone_policy::selected(option, "1", unused && module_rt::zone_policy::automatic())
             && !cfg.overlap_observer && dmat.dm->edmk.empty();
         Parallel_Reduce::reduce_min(skip_edm);

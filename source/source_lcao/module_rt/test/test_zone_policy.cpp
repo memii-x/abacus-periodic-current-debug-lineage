@@ -23,6 +23,36 @@ void expect_error(const int (&votes)[Count])
     assert(false);
 }
 
+void check_consumers()
+{
+    struct Outputs
+    {
+        int out_hsk[1];
+        int out_hsr[1];
+        int out_dmk[1];
+        int out_dmr[1];
+        bool out_dm_npz;
+        std::vector<int> out_pchg;
+        std::vector<int> out_wfc_norm;
+        std::vector<int> out_wfc_re_im;
+        int out_ldos[1];
+        int out_mat_dh[1];
+        int out_mat_dh_vl[1];
+        int out_mat_dh_vh[1];
+        int out_mat_dh_vxc[1];
+    };
+    Outputs out{};
+    assert(standard_grid_outputs(out));
+    assert(!needs_matrix_output(out));
+    out.out_dmk[0] = 1;
+    assert(needs_matrix_output(out));
+    out.out_dmk[0] = 0;
+    out.out_dm_npz = true;
+    assert(needs_matrix_output(out));
+    out.out_mat_dh_vl[0] = 1;
+    assert(!standard_grid_outputs(out));
+}
+
 void check_grid_exchange()
 {
     std::vector<ModuleGint::GridBox> src;
@@ -146,6 +176,22 @@ int main()
         assert(Scope::enabled());
     }
     assert(!Scope::enabled());
+    assert(!Scope::fixed());
+    {
+        Scope frame(Scope::Family::FixedScalar);
+        assert(!Scope::enabled());
+        assert(!Scope::use(nullptr, "lines"));
+        assert(Scope::use_fixed(nullptr, "endpoint"));
+        assert(!Scope::use_fixed("off", "batch"));
+        assert(Scope::use_fixed("real", "real"));
+        {
+            Scope ordinary(true);
+            assert(!Scope::use_fixed(nullptr, "k"));
+            assert(Scope::enabled());
+        }
+        assert(Scope::fixed());
+    }
+    assert(!Scope::fixed());
     assert(!Scope::covers(0, 0, 4));
     assert(!Scope::covers(16 * 32 * 32 - 1, 32, 16));
     assert(Scope::covers(16 * 32 * 32, 32, 16));
@@ -176,6 +222,10 @@ int main()
     assert(!share_position("shared", true, true, true));
     assert(!share_position("threads", false, true, true));
     assert(share_position("shared", false, false, false));
+    assert(unused_edm(2, false));
+    assert(!unused_edm(2, true));
+    assert(!unused_edm(4, true));
+    check_consumers();
     check_grid_exchange();
     check_automatic();
     check_motion();

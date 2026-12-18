@@ -4,6 +4,7 @@
 #include "zone_overlap.h"
 #include "zone_readout.h"
 #include "source_base/module_parallel/para_mpi_func.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_base/parallel_reduce.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_cell/unitcell.h"
@@ -126,7 +127,8 @@ bool EndpointForceView::enabled(const Parallel_Orbitals& layout, const K_Vectors
     const int n = layout.get_global_row_size();
     const int nk = points.get_nks();
     const int bands = weights_.nc;
-    int use = mode && std::strcmp(mode, "endpoint") == 0 && nk > 0 && n > 0 && bands > 0 && bands <= n
+    const bool requested = ModuleBase::SpatialKernelScope::use_fixed(mode, "endpoint");
+    int use = requested && nk > 0 && n > 0 && bands > 0 && bands <= n
               && weights_.nr == nk && wave_.get_nk() == nk && wave_.get_k_first()
               && wave_.get_nbands() == layout.ncol_bands && wave_.get_nbasis() == layout.nrow
               && layout.desc_wfc[1] == layout.desc[1] && layout.desc_wfc[2] == n && layout.desc_wfc[3] == bands

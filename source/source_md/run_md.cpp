@@ -151,7 +151,15 @@ void md_line(MDCell& mdcell,
     const bool automatic = ordinary && !input.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic();
     // Spatial arithmetic is independent of wavefunction output format.
     const bool spatial_defaults = mdcell.has_backing_unitcell() && module_rt::zone_policy::spatial_defaults(input);
-    ModuleBase::SpatialKernelScope spatial_kernels(spatial_defaults);
+    using Family = ModuleBase::SpatialKernelScope::Family;
+    Family family = spatial_defaults ? Family::Ordinary : Family::Off;
+    if (input.td_fixed_sewing_frame && mdcell.has_backing_unitcell())
+    {
+        int fixed = module_rt::zone_policy::fixed_defaults(input);
+        Parallel_Reduce::reduce_min(fixed);
+        if (fixed) { family = Family::FixedScalar; }
+    }
+    ModuleBase::SpatialKernelScope spatial_kernels(family);
     // Eigenvalue and current streams have no dependency on the checkpoint
     // format. Keep the restart and matrix-reuse eligibility independent.
     const bool single_pool = mdcell.has_backing_unitcell() && input.esolver_type == "tddft"
