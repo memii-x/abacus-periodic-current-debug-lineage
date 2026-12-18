@@ -159,7 +159,8 @@ void md_line(MDCell& mdcell,
     const char* share_banks = std::getenv("ABACUS_RT_ENDPOINT_BANKS");
     int reuse = scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
         && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
-        && share_banks && std::strcmp(share_banks, "exact") == 0;
+        && module_rt::zone_policy::selected(share_banks, "exact", automatic && !input.dft_plus_u
+            && !input.deepks_scf && !input.td_sewing_diagnostics && input.smearing_method == "fixed");
     if (scalar_td) { Parallel_Reduce::reduce_min(reuse); }
     module_rt::EndpointBanks endpoint_banks(reuse != 0);
 #endif

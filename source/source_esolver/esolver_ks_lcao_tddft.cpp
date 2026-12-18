@@ -1048,11 +1048,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     const char* position_mode = std::getenv("ABACUS_RT_POSITION");
     const bool share_positions = ordinary && input.nspin == 1 && input.td_stype == 2 && TD_info::out_current == 2
         && input.device == "cpu" && input.calculation == "md" && std::is_same<TR, double>::value
-        && !input.shg_imag_time && !this->use_td_moving_gauge
+        && !input.shg_imag_time
         && this->response_phase_ == ResponseWorkerPhase::Unprepared
-        && (position_mode ? std::string(position_mode) == "shared"
-                          : module_rt::zone_policy::automatic() && !input.td_orthonormalize_diagnostics
-                            && input.kpar == 1 && input.bndpar == 1);
+        && module_rt::zone_policy::share_position(position_mode, this->use_td_moving_gauge, prepared_drift,
+            module_rt::zone_policy::automatic() && !input.td_orthonormalize_diagnostics
+            && !input.td_sewing_diagnostics && input.kpar == 1 && input.bndpar == 1);
     const TD_info* position_owner = share_positions ? this->td_p : nullptr;
     module_rt::PositionScope position_scope(position_owner, this->totstep);
     const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;
@@ -2643,7 +2643,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     {
         const char* option = std::getenv("ABACUS_RT_HISTORY");
         const auto& previous = this->real_space_hs_history_;
-        int use_real = option && std::string(option) == "scalar" && previous.ready()
+        int use_real = module_rt::zone_policy::selected(option, "scalar", module_rt::zone_policy::automatic())
+            && previous.ready()
             && previous.electronic_step() == istep - 1 && previous.spin_count() == 1
             && previous.source_version() == this->accepted_source_version_
             && previous.layout_owner() == &this->pv;
@@ -4000,7 +4001,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     if (this->inp_->td_stype == 2 && this->inp_->esolver_type == "tddft")
     {
         const char* option = std::getenv("ABACUS_RT_SKIP_EDM");
-        skip_edm = option && std::string(option) == "1" && !this->inp_->td_sewing_diagnostics;
+        skip_edm = module_rt::zone_policy::selected(option, "1",
+            this->inp_->nspin == 1 && module_rt::zone_policy::automatic()) && !this->inp_->td_sewing_diagnostics;
         Parallel_Reduce::reduce_min(skip_edm);
     }
     if (!this->inp_->td_kpoint_symmetry && !this->inp_->td_fixed_sewing_frame)

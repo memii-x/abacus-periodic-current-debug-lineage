@@ -5,7 +5,7 @@ abacus_disable_feature_definitions(__EXX)
 
 AddTest(
   TARGET MODULE_PW_rt_spatial_tiles
-  SOURCES rt_spatial_tiles_test.cpp
+  SOURCES test_rt_spatial_tiles.cpp
 )
 
 AddTest(

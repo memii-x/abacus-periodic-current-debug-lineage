@@ -1,5 +1,6 @@
 #include "td_pot_hybrid.h"
 #include "source_lcao/module_rt/position_pairs.h"
+#include "source_lcao/module_rt/zone_policy.h"
 #include <cstdlib>
 #include <cstring>
 #include "source_base/parallel_reduce.h"
@@ -21,7 +22,8 @@ void TD_pot_hybrid<OperatorLCAO<TK, TR>>::cal_force_stress(const bool cal_force,
     Et = elecstate::H_TDDFT_pw::efield_ha * 2.0; // Hamiltonian and forces use Rydberg units.
     const Parallel_Orbitals* paraV = dmR->get_paraV();
     const char* option = std::getenv("ABACUS_RT_DIPOLE_PAIRS");
-    const bool split = ucell->get_npol() == 1 && option && std::strcmp(option, "1") == 0;
+    const bool split = ucell->get_npol() == 1
+        && module_rt::zone_policy::selected(option, "1", module_rt::zone_policy::automatic());
     const auto prepare = [&](int iat1, AdjacentAtomInfo& adjs) {
         auto tau1 = ucell->get_tau(iat1);
         int T1, I1;

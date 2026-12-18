@@ -1,5 +1,6 @@
 #include "endpoint_banks.h"
 #include "zone_map.h"
+#include "zone_policy.h"
 #include <iostream>
 #include <sstream>
 
@@ -294,7 +295,7 @@ namespace
 bool real_banks()
 {
     const char* mode = std::getenv("ABACUS_RT_BANK");
-    return mode && std::strcmp(mode, "real") == 0;
+    return zone_policy::selected(mode, "real", zone_policy::automatic());
 }
 
 // A permutation depends only on the complete rank-ordered AO description.

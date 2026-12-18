@@ -73,3 +73,26 @@ are a heuristic, not a measured constant. This selection is skipped for
 manual blocks, explicit grid or slab modes, double grids and symmetry.
 Rank zero broadcasts the final shape. RT_GRID_TILES reports the decision.
 Only the block dimensions and counts change.
+
+## Moving scalar endpoints
+
+The automatic route admits a position matrix only inside the electronic
+step after a prepared drift. It does not transport that matrix to a new
+geometry. The operator publishes the three unphased components to the
+current step. The consumer checks owner, step, overlap object, distribution
+and ordered graph, then takes them once. A missed publication or a first
+frame uses the independent integral, with disjoint bra rows on CPU.
+The older explicit shared mode retains its previous moving-basis behavior.
+
+Accepted scalar k owners can build the physical DMK directly and the
+grid can consume the reduced real density. Only an accepted unphased
+H/S bank may be borrowed by the history, current and force consumers.
+The scalar history shortcut still requires adjacent accepted versions on
+the same layout and excludes checkpoint replay and export. The final
+wavefunction and endpoint files keep their existing cadence.
+Scalar maps use the real exchange only on collective agreement. Workspace
+reuse is confined to a sweep. The dipole integral caches only angular data
+keyed by displacement, degree and derivative flag. Force pair work uses
+private contributions and the original reduction. Hybrid overlap skips
+unused EDM construction only under the existing observer and empty-EDM
+checks. Every explicit performance option remains authoritative.

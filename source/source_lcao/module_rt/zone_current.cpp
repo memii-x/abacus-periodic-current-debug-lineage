@@ -1,6 +1,7 @@
 #include "rt_per_k.h"
 #include "rt_serial.h"
 #include "zone_columns.h"
+#include "zone_policy.h"
 
 #include "source_base/constants.h"
 #include "source_base/module_external/blas_connector.h"
@@ -44,7 +45,7 @@ Values& column_storage()
 ColumnStorage::ColumnStorage(std::size_t elements, bool scalar) : reuse_(false)
 {
     const char* mode = scalar ? std::getenv("ABACUS_RT_WORK") : nullptr;
-    reuse_ = mode && std::strcmp(mode, "arena") == 0;
+    reuse_ = scalar && zone_policy::selected(mode, "arena", zone_policy::automatic());
     if (reuse_)
     {
         data_.swap(column_storage());

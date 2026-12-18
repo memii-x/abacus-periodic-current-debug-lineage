@@ -454,7 +454,11 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
 {
     if (!feedback()) { return false; }
     const char* mode = std::getenv("ABACUS_RT_DMK");
-    if (!mode && ac::shared().fast && !representatives_ && zone_policy::automatic()) { mode = "zone"; }
+    const bool scalar_owner = !state_ && channels_.size() == 1;
+    if (!mode && (scalar_owner || ac::shared().fast) && !representatives_ && zone_policy::automatic())
+    {
+        mode = "zone";
+    }
     const bool use = mode && std::strcmp(mode, "zone") == 0;
     const bool compare = mode && std::strcmp(mode, "check") == 0;
     int choices[] = {use, compare, !use && !compare};
@@ -625,7 +629,7 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
         {
             const State& state = *channels_.front();
             const char* option = std::getenv("ABACUS_RT_GRID_D");
-            int flags[] = {!(option && std::strcmp(option, "direct") == 0),
+            int flags[] = {!zone_policy::selected(option, "direct", zone_policy::automatic()),
                            !(option && std::strcmp(option, "check") == 0)};
             Parallel_Reduce::reduce_comm_in_place(flags, 2, MPI_MAX, state.layout.comm());
             if (!flags[0] || !flags[1])

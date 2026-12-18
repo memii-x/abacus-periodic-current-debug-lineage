@@ -84,6 +84,16 @@ void check_manual()
 
 int main()
 {
+    assert(selected(nullptr, "real", true));
+    assert(!selected("off", "real", true));
+    assert(selected("real", "real", false));
+    assert(!selected(nullptr, "real", false));
+    assert(share_position(nullptr, true, true, true));
+    assert(!share_position(nullptr, true, false, true));
+    assert(!share_position(nullptr, true, true, false));
+    assert(!share_position("shared", true, true, true));
+    assert(!share_position("threads", false, true, true));
+    assert(share_position("shared", false, false, false));
     check_automatic();
     check_motion();
     check_manual();

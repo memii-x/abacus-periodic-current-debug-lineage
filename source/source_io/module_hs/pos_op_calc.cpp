@@ -1,4 +1,5 @@
 #include "pos_op_calc.h"
+#include "source_lcao/module_rt/zone_policy.h"
 
 #include "source_base/timer.h"
 #include "source_base/ylm.h"
@@ -58,7 +59,7 @@ ModuleBase::Vector3<double> PosOpCalc::pos_grad_matrix(const ModuleBase::Vector3
     const ModuleBase::Vector3<double>& distance = R2 - R1;
 
     static const char* const option = std::getenv("ABACUS_RT_DIPOLE");
-    static const bool sparse = option && std::strcmp(option, "angular") == 0;
+    static const bool sparse = module_rt::zone_policy::selected(option, "angular", module_rt::zone_policy::automatic());
     const double multiplier = Efield * (R1 - dR);
     using Vector = ModuleBase::Vector3<double>;
     Vector grad_o(0.0, 0.0, 0.0);

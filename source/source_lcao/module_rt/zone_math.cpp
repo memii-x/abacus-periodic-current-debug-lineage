@@ -3,6 +3,7 @@
 #include "accepted.h"
 #include "fstream"
 #include "zone_math.h"
+#include "zone_policy.h"
 #include "fixed_sewing_frame.h"
 #include "startup.h"
 
@@ -659,7 +660,7 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
     const std::size_t size = form_density ? graphs_.density.size() : 0;
     const char* mode = std::getenv("ABACUS_RT_WORK");
     const bool arena = form_density && graphs_.density.kind() == ZoneBasis::Scalar
-        && mode && std::strcmp(mode, "arena") == 0;
+        && zone_policy::selected(mode, "arena", zone_policy::automatic());
 
     // Only [0, threads_) belong to workers. Reserve one more slot for the
     // whole sweep, including all k tiles. No worker references are live here.

@@ -4,6 +4,7 @@
 //=========================================================
 
 #include "center2orb_orb11.h"
+#include "source_lcao/module_rt/zone_policy.h"
 
 #include "center2orb.h"
 #include "source_base/constants.h"
@@ -56,7 +57,8 @@ struct AngularValues
         // The normalized solid harmonic depends on the same displacement.
         // Do not carry radial interpolants or table identities between calls.
         static const char* const pairs = std::getenv("ABACUS_RT_DIPOLE_PAIRS");
-        if (pairs && std::strcmp(pairs, "1") == 0)
+        static const bool cache_powers = module_rt::zone_policy::selected(pairs, "1", module_rt::zone_policy::automatic());
+        if (cache_powers)
         {
             const double r = ModuleBase::Vector3<double>(xyz[0], xyz[1], xyz[2]).norm();
             powers.resize(degree + 1);
@@ -78,7 +80,7 @@ const AngularValues& angular_values(int degree, const ModuleBase::Vector3<double
 {
     const double xyz[] = {displacement.x, displacement.y, displacement.z};
     static const char* const option = std::getenv("ABACUS_RT_DIPOLE");
-    static const bool enabled = option && std::strcmp(option, "angular") == 0;
+    static const bool enabled = module_rt::zone_policy::selected(option, "angular", module_rt::zone_policy::automatic());
     if (!enabled)
     {
         temporary.compute(degree, xyz, derivatives);

@@ -336,7 +336,9 @@ void ModuleIO::set_rR_from_hR(const UnitCell& ucell,
     init_from_adj(ucell, GridD, orb, pv, adjs_all, rR);
 
     const char* mode = std::getenv("ABACUS_RT_POSITION");
-    const bool threaded = mode && (std::strcmp(mode, "threads") == 0 || std::strcmp(mode, "shared") == 0);
+    const auto* scope = CurrentStreams::active();
+    const bool threaded = mode ? (std::strcmp(mode, "threads") == 0 || std::strcmp(mode, "shared") == 0)
+                               : scope && scope->automatic && ucell.get_npol() == 1;
     // Each bra atom owns disjoint matrix blocks. Keep every image of
     // a given pair on the same worker, in the original neighbour order.
     const auto fill_row = [&](int iat1)

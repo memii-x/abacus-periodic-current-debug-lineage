@@ -1,4 +1,5 @@
 #include "force_stress_lcao.h"
+#include "source_lcao/module_rt/zone_policy.h"
 
 #include <cstdlib>
 #include <chrono>
@@ -265,7 +266,8 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
     if (cfg.rt_tddft && td_stype == 2)
     {
         const char* option = std::getenv("ABACUS_RT_SKIP_EDM");
-        skip_edm = option && std::string(option) == "1" && !cfg.overlap_observer && dmat.dm->edmk.empty();
+        skip_edm = module_rt::zone_policy::selected(option, "1", cfg.nspin == 1 && module_rt::zone_policy::automatic())
+            && !cfg.overlap_observer && dmat.dm->edmk.empty();
         Parallel_Reduce::reduce_min(skip_edm);
     }
     using EnergyDensity = module_dm::DensityMatrix<T, double>;
@@ -538,7 +540,8 @@ void Force_Stress_LCAO<T>::calForcePwPart(UnitCell& ucell,
     {
         Forces<double, base_device::DEVICE_CPU> f_pw(nat);
         const char* mode = std::getenv("ABACUS_RT_CC");
-        const bool requested = cfg.rt_tddft && cfg.nspin == 1 && mode && std::string(mode) == "phases";
+        const bool requested = cfg.rt_tddft && cfg.nspin == 1
+            && module_rt::zone_policy::selected(mode, "phases", module_rt::zone_policy::automatic());
         using Clock = std::chrono::steady_clock;
         const auto start = Clock::now();
         ModulePW::ForcePhases view;
