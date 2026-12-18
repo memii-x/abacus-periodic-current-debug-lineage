@@ -4,7 +4,12 @@ Ordinary full-zone SCF spinors with SOC can use the CPU owner sweep in
 double precision PBE without U, with fixed occupations and CN plus
 occupied orthonormalization at every step. The original field is used.
 All ranks check occupation prefixes before automatic feedback. The host
-retains accepted DMK construction and observable readout. Moving trials
+retains accepted DMK construction. In automatic mode, the commutator
+current and overlap force may independently collect occupied columns
+from the accepted state, including the initial or restored frame.
+The density and potential share Pauli panels for a single geometry
+where supported. Explicit grid and observable settings take precedence.
+Moving trials
 can fit the full four-channel density after a drift. Ordinary binary
 restart uses the atom-ordered spinor structure with final velocities,
 charge, field clock and all requested wavefunction columns. A zero-weight

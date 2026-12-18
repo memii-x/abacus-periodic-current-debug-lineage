@@ -1048,6 +1048,15 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     const auto& input = *this->inp_;
     const bool propagate = input.init_wfc == "file" ? this->totstep > TD_info::estep_shift : this->totstep >= 1;
     const bool ordinary = !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry;
+#ifdef __MPI
+    if (module_rt::zone_policy::automatic() && ModuleRT::ordinary_soc_layout(input)
+        && !this->exx_info_.info_global.cal_exx && !std::getenv("ABACUS_RT_GRID"))
+    {
+        // Prepare on the current geometry only. Both the panel and ordinary
+        // integrators gather the same packed spin block before local work.
+        ModuleGint::Gint::prepare_pauli_grid(true);
+    }
+#endif
     const char* position_mode = std::getenv("ABACUS_RT_POSITION");
     const bool share_positions = ordinary && input.nspin == 1 && input.td_stype == 2 && TD_info::out_current == 2
         && input.device == "cpu" && input.calculation == "md" && std::is_same<TR, double>::value
@@ -3250,7 +3259,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             bool zone = false;
 #ifdef __MPI
             zone = (mode == "zone" || mode == "zone_check") && std::is_same<TR, std::complex<double>>::value
-                && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_)
+                && (ModuleRT::ordinary_soc_layout(*this->inp_) || (ModuleRT::mobile_imaginary_rt(*this->inp_)
+                    && ModuleRT::imaginary_rt_layout(*this->inp_)))
                 && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
             if (eligible && (mode == "zone" || mode == "zone_check")
                 && std::is_same<TR, double>::value && (this->inp_->nspin == 1 || this->inp_->nspin == 2)

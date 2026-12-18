@@ -114,7 +114,8 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     }
     if (input.nspin == 4)
     {
-        return ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)
+        return (ModuleRT::ordinary_soc_layout(input)
+                || (ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)))
             && permits_handoff(weights, layout);
     }
     if (input.dft_plus_u || !collinear_layout(input.nspin, isk, weights)
