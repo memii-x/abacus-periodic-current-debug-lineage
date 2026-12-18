@@ -153,6 +153,38 @@ std::vector<ZoneScalar> ZoneWave::gather(const Wave& wave) const
     return out;
 }
 
+void ZoneWave::return_shared(const std::vector<ZoneScalar>& columns, Wave& wave) const
+{
+    auto* out = base(wave);
+    const auto& local = maps_[world_->rank()];
+    const std::size_t stride = std::size_t(rows_) * cols_;
+    bool valid = columns.size() == std::size_t(nk_) * extent_;
+    // The maps partition all occupied rows. Verify every coefficient once,
+    // before publishing any of them. Empty ranks join the same reduction.
+    if (valid)
+    {
+        for (int k = first_; k < first_ + count_; ++k)
+        {
+            for (int i = 0; i < extent_; ++i)
+            {
+                if (!std::isfinite(std::abs(columns[k * extent_ + i]))) { valid = false; }
+            }
+        }
+    }
+    all_valid(valid, "Invalid shared zone wavefunction", *world_);
+    if (!active_) { return; }
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (int k = 0; k < nk_; ++k)
+    {
+        for (int j = 0; j < active_; ++j)
+        {
+            out[k * stride + j] = columns[k * extent_ + local[j]];
+        }
+    }
+}
+
 double ZoneWave::return_columns(const std::vector<ZoneScalar>& input, Wave& wave, bool check) const
 {
     ZoneScalar* out = base(wave);

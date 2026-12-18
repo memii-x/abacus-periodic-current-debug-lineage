@@ -2565,7 +2565,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         // exports those columns to the host and releases the owner storage.
         const auto& input = *this->inp_;
         const bool scalar = input.nspin == 1 && !input.dft_plus_u;
-        const bool spinor = input.nspin == 4 && use_td_moving_gauge && route.fast && mobile;
+        const bool spinor = input.nspin == 4 && use_td_moving_gauge
+            && ((route.fast && mobile) || ModuleRT::ordinary_soc_layout(input));
         const bool frozen = module_rt::zone_policy::frozen_gaussian(
             input.smearing_method, input.nspin, input.init_wfc == "file", input.td_orthonormalize,
             this->fixed_occupied_set_.ready());
@@ -4099,7 +4100,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     {
         const char* option = std::getenv("ABACUS_RT_SKIP_EDM");
         skip_edm = module_rt::zone_policy::selected(option, "1",
-            this->inp_->nspin == 1 && module_rt::zone_policy::automatic()) && !this->inp_->td_sewing_diagnostics;
+            (this->inp_->nspin == 1 || (this->inp_->nspin == 4 && !this->inp_->cal_stress))
+            && module_rt::zone_policy::automatic()) && !this->inp_->td_sewing_diagnostics;
         Parallel_Reduce::reduce_min(skip_edm);
     }
     if (!this->inp_->td_kpoint_symmetry && !this->inp_->td_fixed_sewing_frame)

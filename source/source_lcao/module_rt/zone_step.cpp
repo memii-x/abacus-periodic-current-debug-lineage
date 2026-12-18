@@ -70,6 +70,7 @@ struct ZoneStep::State
     int iteration = 0;
     bool pending = false;
     bool delivered = false;
+    ZoneBlocks accepted_columns;
     std::unique_ptr<ZoneWave> wave;
     std::unique_ptr<ZoneLayout<ZoneScalar>> h;
     std::unique_ptr<ZoneLayout<ZoneScalar>> s;
@@ -455,7 +456,7 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     if (!feedback()) { return false; }
     const char* mode = std::getenv("ABACUS_RT_DMK");
     const bool scalar_owner = !state_ && channels_.size() == 1;
-    if (!mode && (scalar_owner || ac::shared().fast) && !representatives_ && zone_policy::automatic())
+    if (!mode && (scalar_owner || state_) && !representatives_ && zone_policy::automatic())
     {
         mode = "zone";
     }
@@ -482,7 +483,7 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     const bool spinor = !representatives_ && state_ && channels_.empty();
     const bool single = !state_ && channels_.size() == 1;
     if (!available(spinor || single, "Missing representative channel")) { return false; }
-    const State& t = spinor ? *state_ : *channels_.front();
+    State& t = spinor ? *state_ : *channels_.front();
     const auto& layout = t.layout;
     const int n = layout.get_global_row_size();
     const int nr = layout.get_row_size();
@@ -536,23 +537,35 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     threads = std::min(t.nk, omp_get_max_threads());
 #endif
     ZoneBlocks columns;
+    // Full-zone owners have contiguous disjoint k ranges. Collect them
+    // once for both the density product and the subsequent host export.
+    const char* request = std::getenv("ABACUS_RT_COLUMNS");
+    int share = !representatives_ && zone_policy::selected(request, "shared", zone_policy::automatic());
+    Parallel_Reduce::reduce_comm_in_place(&share, 1, MPI_MIN, layout.comm());
     std::vector<ZoneBlocks> scratch;
     std::vector<double> errors;
     const std::size_t panel = (std::size_t(nr) + nc) * occ;
     const std::size_t extra = compare ? local_size : 0;
     try
     {
-        columns.resize(extent * t.nk);
+        if (!share) { columns.resize(extent * t.nk); }
         scratch.resize(threads);
         for (auto& space : scratch) { space.resize(panel + extra); }
         errors.resize(t.nk);
     }
     catch (const std::exception&) { ok = false; }
     if (!available(ok, "Representative density allocation failed")) { return false; }
-    const std::size_t offset = extent * t.wave->first();
-    std::copy(t.trial.coefficients.begin(), t.trial.coefficients.end(), columns.begin() + offset);
-    const int size = static_cast<int>(columns.size());
-    Parallel_Reduce::reduce_comm_in_place(columns.data(), size, MPI_SUM, layout.comm());
+    if (share)
+    {
+        columns = Parallel_Reduce::allgather_comm(t.trial.coefficients, layout.comm());
+    }
+    else
+    {
+        const std::size_t offset = extent * t.wave->first();
+        std::copy(t.trial.coefficients.begin(), t.trial.coefficients.end(), columns.begin() + offset);
+        const int size = static_cast<int>(columns.size());
+        Parallel_Reduce::reduce_comm_in_place(columns.data(), size, MPI_SUM, layout.comm());
+    }
 
     // Match dm_from_psi: Q = [wg conj(C)] C^T in column-major BLACS storage.
     // Keep the full physical weight. For representatives only sewing divides by star size.
@@ -603,6 +616,11 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
         double maximum = *std::max_element(errors.begin(), errors.end());
         Parallel_Reduce::reduce_comm_in_place(&maximum, 1, MPI_MAX, layout.comm());
         row << " dDMK=" << maximum;
+    }
+    if (share)
+    {
+        t.accepted_columns.swap(columns);
+        row << " shared=1";
     }
     log << row.str() << std::endl;
     return true;
@@ -805,7 +823,12 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
     }
     if (accepted && provides_density())
     {
-        t.wave->return_columns(t.trial.coefficients, wave, false);
+        if (t.accepted_columns.empty()) { t.wave->return_columns(t.trial.coefficients, wave, false); }
+        else
+        {
+            t.wave->return_shared(t.accepted_columns, wave);
+            ZoneBlocks().swap(t.accepted_columns);
+        }
         if (t.real_h && channels_.size() == 1 && EndpointBanks::active())
         {
             auto& banks = *EndpointBanks::active();

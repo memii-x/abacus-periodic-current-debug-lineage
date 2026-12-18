@@ -23,6 +23,8 @@ class ZoneWave
     int count() const { return count_; }
     std::vector<ZoneScalar> gather(const Wave& wave) const;
     double return_columns(const std::vector<ZoneScalar>& input, Wave& wave, bool check) const;
+    // The accepted density matrix already needed the occupied columns on every rank.
+    void return_shared(const std::vector<ZoneScalar>& columns, Wave& wave) const;
 
   private:
     struct Segments

@@ -1,5 +1,18 @@
 # Collective choice of k-point propagation
 
+At acceptance, the full-zone single-channel and spinor paths can use
+one variable-length gather of disjoint k ranges to build the physical
+density matrix and to scatter the same occupied columns locally into
+the host wavefunction. ABACUS_RT_COLUMNS=off restores separate exchanges.
+The k owners retain their columns for observables. Empty bands remain
+untouched. The next geometry still has a complete reciprocal density
+matrix for image transport and real-space reconstruction.
+
+For mixed-gauge spinor forces without stress, the overlap calculation
+uses the physical density matrix. Skip the separate energy-weighted
+matrix when there is no observer or supplied EDMK. ABACUS_RT_SKIP_EDM=0
+restores the previous computation.
+
 In a scalar file-seeded run, Gaussian occupations can be frozen for RT.
 The occupied set must be captured and
 each propagation checks all weights against that snapshot. Retain even

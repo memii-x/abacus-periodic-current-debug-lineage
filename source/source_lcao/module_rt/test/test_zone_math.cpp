@@ -560,6 +560,17 @@ TEST(ZoneWave, OccupiedOnlyReorderedBlacsAndEmptyKOwner)
             x += 0.125;
         }
         EXPECT_NEAR(exchange.return_columns(owned, psi, true), 0.125, 1e-14);
+        ZoneBlocks full(nk * 2 * n);
+        for (int k = 0; k < nk; ++k)
+        {
+            for (int b = 0; b < 2; ++b)
+            {
+                for (int i = 0; i < n; ++i) { full[(k * 2 + b) * n + i] = ZoneScalar(10*k + i + 0.125, b); }
+            }
+        }
+        exchange.return_shared(full, psi);
+        EXPECT_EQ(psi.get_psi_bias(), bias);
+        EXPECT_NEAR(exchange.return_columns(owned, psi, true), 0.0, 1e-14);
         exchange.return_columns(owned, psi, false);
         EXPECT_EQ(psi.get_psi_bias(), bias);
         for (int k = 0; k < nk; ++k)
