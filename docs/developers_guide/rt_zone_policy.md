@@ -96,3 +96,23 @@ keyed by displacement, degree and derivative flag. Force pair work uses
 private contributions and the original reduction. Hybrid overlap skips
 unused EDM construction only under the existing observer and empty-EDM
 checks. Every explicit performance option remains authoritative.
+
+## Choosing spatial kernels
+
+In ordinary scalar CPU PBE NVE, the MD driver and the charge-grid FFT
+planner each bound their own kernel selection scope. The defaults apply
+on the calling thread before opening the worker team, with nested calls
+restoring the parent setting. They never change process environment
+variables. The choices include independent FFT lines, orbitals by atom,
+species radial tables, batched projectors and the existing shared PBE
+grid. Every kernel keeps its layout and capability checks. Shared FFT
+transport remains opt-in.
+
+For a rectangular k plane with P residues and N orbitals the dense buffer
+requires P*N*N entries per transform. Prefer direct summation when the
+packed H graph is smaller. The four-point sign transform and spinors keep
+their existing rules. Read plane_k in RT_ZONE to see actual use. The
+interval label describes the requested method before local selection.
+For uniform scalar orbital panels below eight dense matrix equivalents,
+prefer the variable-width direct packer. This is a performance heuristic.
+Neither choice changes the k points, quadrature, residual or output cadence.

@@ -1,4 +1,5 @@
 #include "fft_cpu.h"
+#include "../spatial_kernel_scope.h"
 #include "fftw3.h"
 #include <cstdio>
 #include <cstdint>
@@ -343,7 +344,7 @@ void FFT_CPU<double>::setupFFT()
     }
 #if defined(_OPENMP) && !defined(__KML)
     const char* mode = std::getenv("ABACUS_RT_FFT_BATCH");
-    if (mode && !std::strcmp(mode, "lines") && !gamma_only && xprime && omp_get_max_threads() > 1)
+    if (SpatialKernelScope::use(mode, "lines") && !gamma_only && xprime && omp_get_max_threads() > 1)
     {
         plan_lines(x_lines_, z_auxr, nx, npy, npy, 1, npy >= 4096 ? 256 : 64);
         plan_lines(z_lines_, z_auxg, nz, ns, 1, nz, 64);

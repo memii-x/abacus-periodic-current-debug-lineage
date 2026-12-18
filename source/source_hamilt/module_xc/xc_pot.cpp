@@ -5,6 +5,7 @@
 // 3. v_xc_meta : which takes rho and tau as input, and v_xc as output
 
 #include "source_base/parallel_reduce.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_estate/module_charge/xc_grid_share.h"
 #include "source_base/timer.h"
 #include "xc_functional.h"
@@ -159,7 +160,8 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
     const bool verify = mode && std::strcmp(mode, "verify") == 0;
     const bool fused = scope && scope->enabled() && nspin == 1 && !domag && !domag_z && gga_grad == 0
         && func_type == 2 && func_id.size() == 2 && func_id[0] == XC_GGA_X_PBE && func_id[1] == XC_GGA_C_PBE
-        && !get_need_laplacian() && nrxx == chr->rhopw->nrxx && mode && (verify || std::strcmp(mode, "fused") == 0);
+        && !get_need_laplacian() && nrxx == chr->rhopw->nrxx
+        && (verify || ModuleBase::SpatialKernelScope::use(mode, "fused"));
     if (fused)
     {
         GradCorrParams args{};

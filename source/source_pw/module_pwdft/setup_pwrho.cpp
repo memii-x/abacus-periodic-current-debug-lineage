@@ -4,6 +4,7 @@
 #include "rt_grid_setup.h"
 #include "rt_spatial_tiles.h"
 #include "source_lcao/module_rt/zone_policy.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/parallel_common.h"
 #include <algorithm>
@@ -170,7 +171,11 @@ void pw::setup_pwrho(
 
     pw_rho->initparameters(false, 4.0 * inp.ecutwfc);
     pw_rho->fft_bundle.initfftmode(inp.fft_mode);
-    pw_rho->setuptransform();
+    {
+        const bool batch_lines = !double_grid && module_rt::zone_policy::spatial_defaults(inp);
+        ModuleBase::SpatialKernelScope planning(batch_lines);
+        pw_rho->setuptransform();
+    }
     pw_rho->collect_local_pw();
     pw_rho->collect_uniqgg();
 

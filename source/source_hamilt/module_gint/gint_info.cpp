@@ -4,6 +4,7 @@
 #include <exception>
 #include <map>
 #include "source_base/timer.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_cell/cal_nelec_nband.h"
 #include "gint_info.h"
 #include "gint_type.h"
@@ -255,7 +256,7 @@ void GintInfo::init_atoms_(int ntype, const Atom* atoms, const Numerical_Orbital
     using Hits = std::vector<std::pair<int, const GintAtom*>>;
 #ifdef _OPENMP
     const char* mode = std::getenv("ABACUS_RT_ATOMS");
-    const bool threaded = !use_gpu_ && mode && std::strcmp(mode, "threads") == 0;
+    const bool threaded = !use_gpu_ && ModuleBase::SpatialKernelScope::use(mode, "threads");
 #endif
     for(int i = 0; i < ntype; i++)
     {

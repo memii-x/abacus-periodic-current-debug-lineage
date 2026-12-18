@@ -1,4 +1,5 @@
 #include "zone_policy.h"
+#include "source_base/spatial_kernel_scope.h"
 
 #include <cassert>
 #include <stdexcept>
@@ -84,6 +85,24 @@ void check_manual()
 
 int main()
 {
+    using Scope = ModuleBase::SpatialKernelScope;
+    assert(!Scope::enabled());
+    {
+        Scope outer(true);
+        assert(Scope::use(nullptr, "lines"));
+        assert(!Scope::use("off", "lines"));
+        {
+            Scope inner(false);
+            assert(!Scope::enabled());
+            assert(Scope::use("lines", "lines"));
+        }
+        assert(Scope::enabled());
+    }
+    assert(!Scope::enabled());
+    assert(!Scope::covers(0, 0, 4));
+    assert(!Scope::covers(16 * 32 * 32 - 1, 32, 16));
+    assert(Scope::covers(16 * 32 * 32, 32, 16));
+    assert(Scope::covers(5000, 25, 8));
     assert(selected(nullptr, "real", true));
     assert(!selected("off", "real", true));
     assert(selected("real", "real", false));

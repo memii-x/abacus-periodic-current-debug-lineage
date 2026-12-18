@@ -1,5 +1,6 @@
 #ifndef MODULE_CHARGE_RADIAL_TABLE_H
 #define MODULE_CHARGE_RADIAL_TABLE_H
+#include "source_base/spatial_kernel_scope.h"
 
 #include <algorithm>
 #include <chrono>
@@ -36,7 +37,7 @@ template <typename Basis>
 inline bool requested(const Basis& basis)
 {
     const char* option = std::getenv("ABACUS_RT_RADIAL");
-    return option && std::strcmp(option, "species") == 0
+    return ModuleBase::SpatialKernelScope::use(option, "species")
            && basis.get_device() == "cpu" && basis.get_precision() == "double";
 }
 

@@ -1,4 +1,5 @@
 #include "real_projectors.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_base/module_external/blas_connector.h"
 #include <algorithm>
 #include <cstdlib>
@@ -20,7 +21,7 @@ namespace hamilt
 bool real_projectors_requested()
 {
     const char* option = std::getenv("ABACUS_RT_PROJECTORS");
-    return option && std::strcmp(option, "batch") == 0;
+    return ModuleBase::SpatialKernelScope::use(option, "batch");
 }
 
 namespace

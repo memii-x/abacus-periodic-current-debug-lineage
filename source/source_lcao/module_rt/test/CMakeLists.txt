@@ -289,6 +289,6 @@ target_compile_options(MODULE_LCAO_zone_sampling_test PRIVATE -UNDEBUG)
 add_test(NAME MODULE_LCAO_zone_sampling_test COMMAND MODULE_LCAO_zone_sampling_test)
 
 add_executable(MODULE_LCAO_zone_policy_test test_zone_policy.cpp ../zone_policy.cpp)
-target_include_directories(MODULE_LCAO_zone_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_include_directories(MODULE_LCAO_zone_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
 target_compile_options(MODULE_LCAO_zone_policy_test PRIVATE -UNDEBUG)
 add_test(NAME MODULE_LCAO_zone_policy_test COMMAND MODULE_LCAO_zone_policy_test)

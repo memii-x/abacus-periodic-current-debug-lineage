@@ -2,6 +2,7 @@
 #include "source_io/module_energy/rt_eig_stream.h"
 #include "source_lcao/module_rt/endpoint_banks.h"
 #include "source_lcao/module_rt/zone_policy.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_basis/module_pw/stick_scope.h"
 #include <cstdlib>
 #include <cstdio>
@@ -148,6 +149,8 @@ void md_line(MDCell& mdcell,
         && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
         && !input.shg_imag_time;
     const bool automatic = ordinary && !input.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic();
+    const bool spatial_defaults = scalar_td && module_rt::zone_policy::spatial_defaults(input);
+    ModuleBase::SpatialKernelScope spatial_kernels(spatial_defaults);
     current_streams.automatic = scalar_td && automatic;
     int persist = eig ? scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
         && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame && std::strcmp(eig, "stream") == 0 : automatic;

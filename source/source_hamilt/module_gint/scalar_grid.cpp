@@ -1,6 +1,7 @@
 #include "source_hamilt/module_gint/panel_response.h"
 #include "gint_info.h"
 #include "pauli_grid.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "panel_support.h"
 #include "phi_operator.h"
 #include "source_base/timer.h"
@@ -1334,7 +1335,11 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
 {
     const auto start = std::chrono::steady_clock::now();
     const panel13::Shape* shape = nullptr;
-    if (panel13::supported(info, bank, automatic))
+    // For sparse spatial banks use the direct mixed-width packing path.
+    // The crossover at eight dense equivalents is a tuning heuristic.
+    const bool sparse = automatic && info.get_nspin() == 1
+        && !ModuleBase::SpatialKernelScope::covers(bank.get_nnr(), info.get_lgd(), 8);
+    if (!sparse && panel13::supported(info, bank, automatic))
     {
         const int rows = info.get_biggrids().front()->get_mgrids_num();
         shape = panel13::select(rows);

@@ -1,4 +1,5 @@
 #include "source_estate/module_charge/xc_grid_share.h"
+#include "source_base/spatial_kernel_scope.h"
 #include "source_base/parallel_reduce.h"
 #include "elecstate.h"
 #include "source_estate/module_charge/chg_tools.h"
@@ -73,7 +74,7 @@ void init_scf(const UnitCell& ucell,
         {
             const auto* basis = pelec->charge->rhopw;
             const char* option = std::getenv("ABACUS_RT_XC");
-            use = option && std::strcmp(option, "grid") == 0 && !basis->gamma_only
+            use = ModuleBase::SpatialKernelScope::use(option, "grid") && !basis->gamma_only
                   && basis->npw > 0 && basis->nrxx > 0 && basis->nrxx == pelec->charge->nrxx;
 #ifdef __MPI
             Parallel_Reduce::reduce_min(use);

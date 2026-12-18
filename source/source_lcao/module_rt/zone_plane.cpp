@@ -1,4 +1,6 @@
 #include "zone_plane.h"
+#include "source_base/spatial_kernel_scope.h"
+#include <cstdlib>
 
 #include <algorithm>
 #include <cmath>
@@ -148,6 +150,14 @@ std::unique_ptr<ZonePlane> ZonePlane::create(int n, const ZoneMap& h,
     auto& d = *out->data_;
     d.plane = nx * ny;
     d.four = nx == 2 && ny == 2 && h.kind() == ZoneBasis::Scalar;
+    // A dense plane holds one full matrix per residue. Sparse image lists
+    // can cost less to sum directly. Keep the four-point sign transform.
+    if (!d.four && h.kind() == ZoneBasis::Scalar && !std::getenv("ABACUS_RT_INTERVAL")
+        && ModuleBase::SpatialKernelScope::enabled()
+        && !ModuleBase::SpatialKernelScope::covers(h.size(), n, d.plane))
+    {
+        return {};
+    }
     d.n = n;
     d.square = std::size_t(n) * n;
     d.graph = &h;
