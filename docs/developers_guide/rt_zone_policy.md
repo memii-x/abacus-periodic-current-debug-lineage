@@ -1,5 +1,13 @@
 # Collective choice of k-point propagation
 
+For extended scalar panels, automatic mode requests LIBXSMM products
+for the actual left width, padded right width and active row count in
+each geometry. Missing kernels retain the original product path.
+`ABACUS_RT_GRID_SHAPES=off` skips material dispatch. With
+`ABACUS_RT_GRID_TRACE=1`, the counts refer to products performed by
+this table, not the number of compiled functions. A missing count does
+not imply BLAS, since other paths can supply their own JIT kernels.
+
 For position tables, automatic mode forms each left orbital times the
 radial coordinate once per angular channel. It groups independent radial
 integrals by Bessel order and reciprocal grid. Each integral uses the

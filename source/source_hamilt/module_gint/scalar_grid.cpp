@@ -11,6 +11,7 @@
 #endif
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -23,6 +24,52 @@
 
 namespace ModuleGint
 {
+// The table belongs to a single geometry. Populate it serially before
+// any worker can consume it. Unsupported shapes stay on the BLAS path.
+struct MaterialProducts
+{
+#ifdef ABACUS_GINT_XSMM
+    struct Lengths
+    {
+        libxsmm_gemmfunction fn[126] = {};
+        bool requested[126] = {};
+    };
+    std::unique_ptr<Lengths> by_shape[2][41][41];
+
+    void include(bool potential, int w, int ld, int rows)
+    {
+        auto& table = by_shape[potential][w][ld];
+        if (!table) { table.reset(new Lengths()); }
+        if (table->requested[rows]) { return; }
+        table->requested[rows] = true;
+        const int n = potential ? w : rows;
+        const int k = potential ? rows : w;
+        const auto flags = potential ? LIBXSMM_GEMM_FLAG_TRANS_B : LIBXSMM_GEMM_FLAG_NONE;
+        const auto type = LIBXSMM_DATATYPE_F64;
+        const auto shape = libxsmm_create_gemm_shape(ld, n, k, ld, w, ld, type, type, type, type);
+        table->fn[rows] = libxsmm_dispatch_gemm(shape, flags, LIBXSMM_GEMM_PREFETCH_NONE);
+    }
+#endif
+
+    bool apply(bool potential, int w, int ld, int rows,
+               const double* a, const double* b, double* c) const
+    {
+#ifdef ABACUS_GINT_XSMM
+        const auto& table = by_shape[potential][w][ld];
+        if (table && table->fn[rows])
+        {
+            libxsmm_gemm_param args{};
+            args.a.primary = const_cast<double*>(a);
+            args.b.primary = const_cast<double*>(b);
+            args.c.primary = c;
+            table->fn[rows](&args);
+            return true;
+        }
+#endif
+        return false;
+    }
+};
+
 // Multiplication along the spatial dimension uses all lanes for most
 // of each mesh window. Only the matrix view changes. D is packed once
 // per image, and all column strides refer to the current tile's mesh.
@@ -614,7 +661,7 @@ void point_density(const PanelTile& t, const double* dm, double* y, double* rho,
 }
 
 void density(const PanelTile& t, const double* dm, double* y, double* rho, RhoCluster* cluster,
-             const PanelResponse::Mask* mask, bool extended)
+             const PanelResponse::Mask* mask, bool extended, const MaterialProducts* products, std::size_t& hits)
 {
     if (t.orbitals.empty()) return;
     const auto& table = kernels<false>();
@@ -634,7 +681,11 @@ void density(const PanelTile& t, const double* dm, double* y, double* rho, RhoCl
             const double* phi = t.orbitals.data() + left.start * t.rows + pair.first * left.width;
             const double* block = dm + PanelLayout::offset(pair.offset, extended);
             double* result = y + pair.first * ld;
-            table.add<false>(left.width, ld, pair.rows, block, phi, result);
+            if (products && products->apply(false, left.width, ld, pair.rows, block, phi, result))
+            {
+                ++hits;
+            }
+            else { table.add<false>(left.width, ld, pair.rows, block, phi, result); }
         }
         const double* x = t.orbitals.data() + right.start * t.rows;
         for (int m = 0; m < t.rows; ++m)
@@ -648,7 +699,8 @@ void density(const PanelTile& t, const double* dm, double* y, double* rho, RhoCl
 }
 
 void potential(const PanelTile& t, const double* v, double dr3, double* weighted, double* out,
-               const PointProducts* points, const PanelResponse::Mask* mask, bool extended)
+               const PointProducts* points, const PanelResponse::Mask* mask, bool extended,
+               const MaterialProducts* products, std::size_t& hits)
 {
     if (t.orbitals.empty()) return;
     double scale[limit];
@@ -682,6 +734,11 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
             const double* panel = weighted + pair.first * ld;
             double* block = out + PanelLayout::offset(pair.offset, extended);
             if (points) { points->integrate(left.width, ld, pair.rows, panel, phi + pair.first, block); }
+            else if (products && products->apply(true, left.width, ld, pair.rows, panel,
+                                                phi + pair.first * left.width, block))
+            {
+                ++hits;
+            }
             else { kernels<true>().add<true>(left.width, ld, pair.rows, panel, phi + pair.first * left.width, block); }
         }
     }
@@ -1403,6 +1460,30 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
         }
     }
     if (bad || !max_tile(plan->tiles_)) return {};
+#ifdef ABACUS_GINT_XSMM
+    const char* shapes = std::getenv("ABACUS_RT_GRID_SHAPES");
+    if (plan->extended_ && (shapes ? std::strcmp(shapes, "material") == 0 : automatic))
+    {
+        try
+        {
+            auto products = std::make_shared<MaterialProducts>();
+            for (const auto& tile : plan->tiles_)
+            {
+                for (bool potential : {false, true})
+                {
+                    for (const auto& pair : potential ? tile.potential : tile.density)
+                    {
+                        const int w = tile.atoms[pair.left].width;
+                        const int ld = mixed::pitch(tile.atoms[pair.right].width);
+                        products->include(potential, w, ld, pair.rows);
+                    }
+                }
+            }
+            plan->products_ = products;
+        }
+        catch (const std::bad_alloc&) { plan->products_.reset(); }
+    }
+#endif
     std::size_t values = 0;
     std::size_t bytes = 0;
     for (const auto& tile : plan->tiles_)
@@ -1525,7 +1606,8 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     }
     std::size_t reductions = 0;
     std::size_t terms = 0;
-#pragma omp parallel num_threads(workers) reduction(+ : reductions, terms)
+    std::size_t hits = 0;
+#pragma omp parallel num_threads(workers) reduction(+ : reductions, terms, hits)
     {
         // Dispatch is serial. Workers own both their scratch and their counters.
         RhoCluster local = table;
@@ -1535,15 +1617,20 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
             if (jit_) shape->density(tiles_[i], aligned_dm, work, rho, cluster);
-            else if (sampled) mixed::density(response->compact[i], aligned_dm, work, rho, nullptr, nullptr, extended_);
+            else if (sampled) mixed::density(response->compact[i], aligned_dm, work, rho, nullptr, nullptr,
+                                              extended_, nullptr, hits);
             else if (points_) mixed::point_density(tiles_[i], aligned_dm, work, rho, *points_,
                                                   delta ? response->mask(i) : nullptr);
             else if (variable_) mixed::density(tiles_[i], aligned_dm, work, rho, cluster,
-                                             delta ? response->mask(i) : nullptr, extended_);
+                                             delta ? response->mask(i) : nullptr, extended_, products_.get(), hits);
             else rho_tile(tiles_[i], dm.get_wrapper(), work, rho);
         }
         reductions += local.reductions;
         terms += local.terms;
+    }
+    if (products_ && std::getenv("ABACUS_RT_GRID_TRACE"))
+    {
+        std::printf("RT_MATERIAL_JIT density=%zu pairs=%zu\n", hits, density_pairs_);
     }
     if (requested)
     {
@@ -1635,7 +1722,8 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
     std::unique_ptr<float[]> contributions(narrow ? new float[span*workers + 15] : nullptr);
     double* const totals = PanelLayout::start(partial.get());
     float* const increments = narrow ? PanelLayout::start(contributions.get()) : nullptr;
-#pragma omp parallel num_threads(workers)
+    std::size_t hits = 0;
+#pragma omp parallel num_threads(workers) reduction(+ : hits)
     {
         mixed::ResidualPanel worker;
         const int me = worker_id();
@@ -1660,9 +1748,10 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                 worker.project(t, columns, vl, dr3, change, *ops, extended_);
             }
             else if (jit_) shape->potential(tiles_[i], vl, dr3, work, out);
-            else if (sampled) mixed::potential(response->compact[i], vl, dr3, work, out, nullptr, nullptr, extended_);
+            else if (sampled) mixed::potential(response->compact[i], vl, dr3, work, out, nullptr, nullptr,
+                                                extended_, nullptr, hits);
             else if (variable_) mixed::potential(tiles_[i], vl, dr3, work, out, points_,
-                                                delta ? response->mask(i) : nullptr, extended_);
+                                                delta ? response->mask(i) : nullptr, extended_, products_.get(), hits);
             else vl_tile(tiles_[i], vl, dr3, work, out);
         }
         // Only contributors from this live team have been initialized.
@@ -1693,6 +1782,10 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
                 }
             }
         }
+    }
+    if (products_ && std::getenv("ABACUS_RT_GRID_TRACE"))
+    {
+        std::printf("RT_MATERIAL_JIT potential=%zu pairs=%zu\n", hits, potential_pairs_);
     }
     if (response)
     {

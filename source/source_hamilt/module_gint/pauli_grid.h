@@ -11,6 +11,7 @@ namespace ModuleGint
 {
 class GintInfo;
 struct PointProducts;
+struct MaterialProducts;
 void accumulate_points(const PointProducts& ops, int left, int right, const PanelPair& pair,
                        const double* phi, const double* dm, double* y);
 
@@ -54,6 +55,7 @@ class PauliGrid
     const bool variable_ = false;
     bool extended_ = false;
     const PointProducts* points_ = nullptr;
+    std::shared_ptr<const MaterialProducts> products_;
     std::size_t size_ = 0;
     std::size_t density_pairs_ = 0;
     std::size_t potential_pairs_ = 0;
