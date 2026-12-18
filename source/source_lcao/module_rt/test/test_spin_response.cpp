@@ -46,13 +46,13 @@ int main()
     const double input[] = {1.5, 1.5};
     const double* x[] = {input, input};
     model.begin(1, 4, 4, false);
-    model.observe_collinear(x, d.rho, true, correction);
+    model.observe_spin(x, d.rho, 2, true, correction);
     assert(correction.empty());
     trial.update(d, mixer, 1.0);
     const double* last[] = {d.saved[0], d.saved[1]};
     d.up[0] = d.down[1] = 2.1;
     d.up[1] = d.down[0] = 0.9;
-    model.observe_collinear(last, d.rho, true, correction);
+    model.observe_spin(last, d.rho, 2, true, correction);
     assert(correction.size() == 4);
     assert(std::abs(correction[0] - 0.025) < 1.e-12);
     for (int s = 0; s < 2; ++s)
@@ -69,7 +69,23 @@ int main()
     trial.update(d, mixer, 0.01);
     assert(mixer.calls == 2);
     model.begin(2, 4, 4, false);
-    model.observe_collinear(x, d.rho, true, correction);
+    model.observe_spin(x, d.rho, 2, true, correction);
     assert(correction.empty() && model.rank() == 0);
+    // A net change in signed spin components must survive charge projection.
+    double first[4][2] = {{2.,2.},{0.,0.},{0.,0.},{0.,0.}};
+    double second[4][2] = {{2.1,1.9},{0.1,0.1},{-0.1,-0.1},{0.1,0.1}};
+    double third[4][2] = {{2.12,1.88},{0.12,0.12},{-0.12,-0.12},{0.12,0.12}};
+    const double* a[] = {first[0],first[1],first[2],first[3]};
+    const double* b[] = {second[0],second[1],second[2],second[3]};
+    const double* c[] = {third[0],third[1],third[2],third[3]};
+    model.begin(3, 8, 4, false);
+    model.observe_spin(a, b, 4, true, correction);
+    assert(correction.empty());
+    model.observe_spin(b, c, 4, true, correction);
+    assert(correction.size() == 8);
+    assert(std::abs(correction[0] + correction[1]) < 1.e-14);
+    assert(std::abs(correction[2] - 0.005) < 1.e-14);
+    assert(std::abs(correction[4] + 0.005) < 1.e-14);
+    assert(std::abs(correction[6] - 0.005) < 1.e-14);
     return 0;
 }

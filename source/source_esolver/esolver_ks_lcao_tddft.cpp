@@ -1077,16 +1077,23 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool field_fit = false;
     bool mesh_sequence = false;
     std::vector<int> response_layout;
+    // Only the ordinary onsite endpoint can regenerate U from the full
+    // accepted DMR. The existing sampled spinor path retains precedence.
+    const bool spinor_drift = prepared_drift && !interval.micro && input.nspin == 4
+        && ModuleRT::mobile_imaginary_rt(input) && ModuleRT::uses_onsite_u_endpoint(input)
+        && ModuleRT::imaginary_rt_layout(input) && !input.td_orthonormalize_diagnostics;
+    const bool spatial_fit_layout = !input.shg_imag_time && !input.dft_plus_u && !input.mixing_dmr
+        && (input.nspin == 1 || (input.nspin == 2 && prepared_drift));
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
         && input.precision == "double" && input.gint_precision == "double" && !input.imp_sol && !input.sc_mag_switch
         && input.td_stype == 2 && input.propagator == 3 && input.td_orthonormalize
-        && input.td_orthonormalize_every == 1 && !input.shg_imag_time && !input.td_sewing_diagnostics
-        && (input.nspin == 1 || (input.nspin == 2 && prepared_drift))
-        && input.dft_functional == "pbe" && !input.dft_plus_u && !input.deepks_scf
+        && input.td_orthonormalize_every == 1 && !input.td_sewing_diagnostics
+        && (spatial_fit_layout || spinor_drift)
+        && input.dft_functional == "pbe" && !input.deepks_scf
         && !this->exx_info_.info_global.cal_exx && input.smearing_method == "fixed" && !input.ocp
         && input.kpar == 1 && input.bndpar == 1 && input.scf_thr_type == 2 && this->scf_ene_thr <= 0.0
-        && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_dmr && !input.mixing_tau)
+        && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_tau)
     {
         const char* mode = std::getenv("ABACUS_RT_SCF");
         const bool eligible = input.nspin == 1 && !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics;
@@ -1100,7 +1107,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const char* prediction = std::getenv("ABACUS_RT_PREDICT");
         local_drift = secants && fresh && !predictor && !ucell.cell_parameter_updated && input.symmetry == "-1"
             && this->chr.nspin == input.nspin && this->chr.nrxx <= std::numeric_limits<int>::max() / input.nspin
-            && module_rt::zone_policy::spatial_layout(input)
+            && (module_rt::zone_policy::spatial_layout(input) || (spinor_drift && module_rt::zone_policy::automatic()))
             && module_rt::zone_policy::drift_fit(prepared_drift, mode, prediction);
 #endif
         int missing[10] = {!(eligible && mode && std::string(mode) == "direct"),
@@ -1313,9 +1320,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         {
             const auto fit_start_time = ac::now();
             const bool propose = this->drho >= this->scf_thr;
-            if (drift_fit && input.nspin == 2)
+            if (drift_fit && input.nspin > 1)
             {
-                secants->observe_collinear(this->chr.rho_save, this->chr.rho, propose, correction);
+                secants->observe_spin(this->chr.rho_save, this->chr.rho, input.nspin, propose, correction);
             }
             else if (blocked_fit)
             {
@@ -1436,7 +1443,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (direct)
     {
         if (fit && (!conv_esolver || (direct_step.fallback() && !recycle))) { *secants = module_rt::DensitySecants{}; }
-        const char* strategy = drift_fit ? (input.nspin == 2 ? "drift_spin" : "drift")
+        const char* drift_name = input.nspin == 4 ? "drift_soc" : input.nspin == 2 ? "drift_spin" : "drift";
+        const char* strategy = drift_fit ? drift_name
             : contracting ? "contracting" : cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
             : density_channels ? "channels" : fit_start ? "spectral_start"
             : spectral ? "spectral" : fit ? "secant" : "direct";

@@ -167,3 +167,19 @@ uses the same direct-coordinate and field clock path as scalar replay.
 It requires the matching wavefunction generation, structure, MD and TD
 clocks. Set init_chg to file to read the binary charge explicitly.
 The spinor restart path is unchanged.
+
+## Full-grid spinor response
+
+The sampled moving spinor path has priority on its supported layout.
+For a prepared SOC substep outside that layout, automatic mode can fit
+the four real Pauli components together at the new geometry. Only the
+charge correction is projected to zero integral. Projecting all three
+magnetic components would suppress a physical change of magnetization.
+
+This uses ordinary mobile imaginary-seed PBE with static onsite U,
+fixed occupations and no mixing restart. In that case the host's DMR
+mixing after a mixing restart cannot be active. The predictor changes
+only the next grid trial. The full trial DMR, endpoint U projection,
+occupations, force and convergence test retain the host path.
+RT_SCF reports drift_soc. PREDICT=off disables the fit independently of
+the moving-basis connection and k-point column handoff.

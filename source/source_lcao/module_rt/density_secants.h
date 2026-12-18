@@ -135,15 +135,20 @@ class DensitySecants
         observe_impl(x, y, propose, delta, spectral, false);
     }
 
-    // One residual vector and one least-squares fit for both spin channels.
+    // One residual vector and one least-squares fit for all spin components.
     // Independent fits would miss their common Hartree response. Neither
     // the original mixer nor the stopping criterion sees packed storage.
-    void observe_collinear(const double* const* x, const double* const* y, bool propose, Grid& delta)
+    void observe_spin(const double* const* x, const double* const* y, int components, bool propose, Grid& delta)
     {
-        const int n = points_ / 2;
+        if ((components != 2 && components != 4) || points_ % components)
+        {
+            delta.clear();
+            return;
+        }
+        const int n = points_ / components;
         Grid input(points_);
         Grid output(points_);
-        for (int s = 0; s < 2; ++s)
+        for (int s = 0; s < components; ++s)
         {
             std::copy_n(x[s], n, input.data() + s * n);
             std::copy_n(y[s], n, output.data() + s * n);
@@ -151,17 +156,19 @@ class DensitySecants
         observe_impl(input.data(), output.data(), propose, delta, true, false);
         if (delta.empty()) { return; }
 
-        // Preserve the integral of each spin's output separately. A local
-        // normalization on each MPI slab would change the spin distribution.
+        // Collinear fixed occupations conserve both spin populations. With
+        // SOC, only the charge row is conserved. Do not remove a physical
+        // change of the integrated magnetization, or normalize each MPI slab.
+        const int populations = components == 2 ? 2 : 1;
         double sums[4] = {};
-        for (int i = 0; i < points_; ++i)
+        for (int i = 0; i < populations * n; ++i)
         {
             const int s = i < n ? 0 : 1;
             sums[s] += output[i];
             sums[2 + s] += delta[i];
         }
         global_sum(sums, 4);
-        for (int s = 0; s < 2; ++s)
+        for (int s = 0; s < populations; ++s)
         {
             if (!(sums[s] > 0.0) || !std::isfinite(sums[s]))
             {

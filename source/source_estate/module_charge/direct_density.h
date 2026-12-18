@@ -25,7 +25,7 @@ class DirectDensity
     void update(Density& charge, Mixer& mixer, double residual)
     {
         const std::size_t stride = charge.nrxx;
-        const bool has_fit = correction_ && (charge.nspin == 1 || charge.nspin == 2)
+        const bool has_fit = correction_ && (charge.nspin == 1 || charge.nspin == 2 || charge.nspin == 4)
             && correction_->size() == stride * charge.nspin;
         // This selects the next trial method only. The unmodified density
         // difference has already been tested for physical convergence.
