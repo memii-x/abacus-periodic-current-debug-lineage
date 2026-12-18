@@ -1174,3 +1174,25 @@ TEST(StickScopeTest, LocalPagesAndAlternatingAlignment)
         }
     }
 }
+
+#ifdef __MPI
+#include "source_lcao/module_rt/accepted.h"
+TEST(MovingPrediction, ForgetsGeometryBetweenDrifts)
+{
+    ac::Result route;
+    route.begin(41);
+    route.accepted = true;
+    route.saved = true;
+    route.axes_set = true;
+    route.local_s.resize(7);
+    route.left_c.resize(8);
+    route.change_geometry();
+    EXPECT_EQ(41, route.origin);
+    EXPECT_EQ(1, route.interval);
+    EXPECT_FALSE(route.saved);
+    EXPECT_FALSE(route.accepted);
+    EXPECT_FALSE(route.axes_set);
+    EXPECT_TRUE(route.local_s.empty());
+    EXPECT_TRUE(route.left_c.empty());
+}
+#endif

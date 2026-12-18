@@ -71,6 +71,14 @@ struct Result {
         *this=Result{};
         interval=next;origin=first;
     }
+    void change_geometry()
+    {
+        const int epoch = interval;
+        const int first = origin;
+        *this = Result{};
+        interval = epoch;
+        origin = first;
+    }
     void start(int step, bool use, bool forward){
         deferred=false;active=use;q=step;accepted=consumed=false;
         fast = active && forward;

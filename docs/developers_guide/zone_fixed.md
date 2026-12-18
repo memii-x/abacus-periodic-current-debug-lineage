@@ -892,3 +892,9 @@ The k owners gather the velocity-contracted imaginary part of P(R) on the curren
 ### Mixed scalar orbital blocks
 
 The opt-in scalar_mixed CPU grid accepts complete spatial AO blocks of widths 7 through 40 and tiles with up to 125 points. It preserves the previous 13/27 map and uses a separate aligned map for other mixtures. Charge, potential, narrow residuals and force windows use the same pitch. Point-transposed, clustered density and batched potential kernels with a two-width dispatch table remain specific to 13/27. Other widths use row panels, generated GEMMs for common small blocks or BLAS with the actual dimensions. Unsupported grids retain the previous fallback. This does not enable scalar density prediction on spin matrices.
+
+### Moving-basis SCF response
+
+With the moving-gauge probe active, ABACUS_RT_PREDICT=motion requests a response within each electronic step. The existing 8 x 8 x 12 ordered k mesh, paired four-component grid and CPU full-zone sHG +U requirements apply. The full initial trial includes the moving connection and supplies the anchor on the current geometry. Trial updates sample 96 k points and a mixture of full and compact spatial blocks. Only the ordinary full-mesh SCF can accept a step. No D(R) polynomial or interval operator is passed across geometry changes.
+
+TD_HANDOFF=fast is optional. It reuses accepted k columns for endpoint observables within this step. Geometry-indexed buffers, Hubbard projectors and grid maps are reset when the atoms move. The full density matrix remains available to the next geometry and to force and checkpoint clients. ABACUS_RT_PREDICT=motion_exact enables this readout without response trials. The moving prediction and readout are opt-in. No INPUT defaults change.

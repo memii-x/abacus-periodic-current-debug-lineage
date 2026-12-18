@@ -899,15 +899,17 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     using module_rt::zone_sampling::Handoff;
     const bool handoff = interval.handoff != Handoff::Off;
     bool micro_enabled = interval.micro;
-    if (estep == 0 && (handoff || micro_enabled))
+    const bool moving = use_td_moving_gauge && istep > 0 && this->inp_->estep_per_md > 1;
+    if ((estep == 0 || moving) && (handoff || micro_enabled))
     {
-        route.begin(this->totstep+1);
-        spatial_probe::dual()=spatial_probe::Dual{};
+        if (estep == 0) { route.begin(this->totstep + 1); }
+        else { route.change_geometry(); }
+        spatial_probe::dual() = spatial_probe::Dual{};
     }
     const bool forward = interval.handoff == Handoff::Fast;
     route.start(this->totstep + 1, handoff, forward);
 
-    route.save_next=route.fast&&estep+1<estep_max;
+    route.save_next = route.fast && !moving && estep + 1 < estep_max;
 
     if(route.fast&&route.saved){
         ac::check(route.prev_source==this->accepted_source_version_,this->pv.comm(),"left source mismatch");
@@ -1351,7 +1353,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 
 #ifdef __MPI
         const double microclock=ac::now();
-        if (micro_enabled && this->zone_ && this->zone_->feedback() && iter <= 2 && iter < this->maxniter)
+        const bool need_response = !moving || iter == 1 || this->drho * mix_trial.rate >= this->scf_thr;
+        if (micro_enabled && need_response && this->zone_ && this->zone_->feedback()
+            && iter <= 2 && iter < this->maxniter)
         {
             const auto start=ac::now();
             spatial_probe::dual().enable(this->pv.comm());
@@ -1925,21 +1929,27 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     sampling::Policy interval{};
     std::unique_ptr<module_rt::DensityPredictor> history;
 #ifdef __MPI
-    if (!split && istep > 0 && estep_max >= 4 && ModuleRT::mobile_imaginary_rt(*this->inp_))
+    const auto choose_interval = [&]()
     {
+        interval = sampling::Policy{};
+        if (istep <= 0 || estep_max < 4 || !ModuleRT::mobile_imaginary_rt(*this->inp_)) { return; }
         const bool compatible = this->inp_->nspin == 4 && ModuleRT::uses_onsite_u_endpoint(*this->inp_);
-        history = module_rt::DensityPredictor::request(compatible);
+        // A fit to previously accepted D(R) is invalid after a basis change.
+        // Instead the first full CN trial anchors a response at this geometry.
+        if (!split) { history = module_rt::DensityPredictor::request(compatible); }
         const auto option = [](const char* key) {
             const char* value = std::getenv(key);
             return std::string(value ? value : "");
         };
+        const std::string prediction = option("ABACUS_RT_PREDICT");
+        const bool local = split && (prediction == "motion" || prediction == "motion_exact");
         const std::string reuse = option("ABACUS_RT_INTERVAL");
         const std::string grid = option("ABACUS_RT_GRID");
         sampling::Support facts;
         facts.zone = compatible && option("ABACUS_RT_ZONE") == "feedback"
                      && this->inp_->td_stype == 2 && this->inp_->device == "cpu"
                      && ModuleRT::imaginary_rt_layout(*this->inp_) && !this->exx_info_.info_global.cal_exx
-                     && !use_tensor && !use_lapack && !use_td_moving_gauge
+                     && !use_tensor && !use_lapack && (!use_td_moving_gauge || local)
                      && this->kv.get_nks() == this->kv.get_nkstot()
                      && std::is_same<TR, std::complex<double>>::value;
         facts.readout = TD_info::out_current == 2 && option("ABACUS_RT_CURRENT") == "zone";
@@ -1953,7 +1963,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         {
             facts.readout = false;
         }
-        facts.joint = history && option("ABACUS_RT_PREDICT") == "joint";
+        facts.joint = (history && prediction == "joint") || (local && prediction == "motion");
         facts.compatible_mesh = facts.joint && this->kv.get_nks() == sampling::k_count
                                 && this->pelec->wg.nr == sampling::k_count && this->pelec->wg.nc > 0
                                 && this->pw_rho->nxyz == sampling::tile_count * 125;
@@ -1977,10 +1987,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         if (facts.zone)
         {
             std::cout << "RT_INTERVAL_POLICY first=" << this->totstep + 1
-                      << " polynomial=" << facts.joint << " micro=" << interval.micro
+                      << " polynomial=" << (history && facts.joint) << " micro=" << interval.micro
                       << " handoff=" << static_cast<int>(interval.handoff) << std::endl;
         }
-    }
+    };
+    if (!split) { choose_interval(); }
 #endif
     // Only the ordinary MD runner knows that no force or response client can
     // observe an intermediate endpoint before the next electronic step.
@@ -2006,6 +2017,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         {
             drift.arrive(estep + 1);
             this->prepare_rt_runner(ucell, istep);
+#ifdef __MPI
+            choose_interval();
+#endif
             if (estep > 0 && this->totstep + 1 <= input.td_tend + 1) { TD_info::evolve_once = true; }
 
         }
