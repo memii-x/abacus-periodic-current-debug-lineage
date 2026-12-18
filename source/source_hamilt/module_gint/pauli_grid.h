@@ -21,7 +21,7 @@ class PauliGrid
   public:
     using Bank = hamilt::HContainer<double>;
 
-    static std::shared_ptr<const PauliGrid> create(GintInfo& info);
+    static std::shared_ptr<const PauliGrid> create(GintInfo& info, bool automatic);
     // A scalar geometry uses the same panel owner but row-major spatial orbitals.
     static std::shared_ptr<const PauliGrid> create_scalar(GintInfo& info, const Bank& bank);
     bool scalar_density(const Bank& dm, double* rho) const;

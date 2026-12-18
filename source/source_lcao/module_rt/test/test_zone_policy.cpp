@@ -45,6 +45,20 @@ void check_automatic()
     }
 }
 
+void check_motion()
+{
+    assert(motion(false, true, nullptr) == Motion::Disabled);
+    assert(motion(false, true, "motion") == Motion::Disabled);
+    assert(motion(true, false, nullptr) == Motion::Disabled);
+    assert(motion(true, false, "off") == Motion::Disabled);
+    assert(motion(true, false, "motion") == Motion::Predict);
+    assert(motion(true, false, "motion_exact") == Motion::Exact);
+    assert(motion(true, true, nullptr) == Motion::Predict);
+    assert(motion(true, true, "off") == Motion::Exact);
+    assert(motion(true, true, "motion_exact") == Motion::Exact);
+    assert(motion(true, true, "joint") == Motion::Disabled);
+}
+
 void check_manual()
 {
     int votes[Count] = {};
@@ -71,6 +85,7 @@ void check_manual()
 int main()
 {
     check_automatic();
+    check_motion();
     check_manual();
     return 0;
 }

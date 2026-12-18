@@ -21,6 +21,17 @@ bool inactive(const char* key)
     const char* value = std::getenv(key);
     return !value || !value[0] || std::string(value) == "off";
 }
+
+bool conflicting_request()
+{
+    return prints_band_energy_matrix() || !inactive("ABACUS_RT_K_OWNER") || !inactive("ABACUS_RT_FOLD");
+}
+
+bool supported_extent(const Parallel_Orbitals& layout)
+{
+    const int n = layout.get_global_row_size();
+    return n > 0 && n <= std::numeric_limits<int>::max() / 7 / n;
+}
 } // namespace
 
 int ZoneStep::prefix(const ModuleBase::matrix& weights, int first, int nk)
@@ -73,6 +84,15 @@ bool ZoneStep::collinear_layout(int spins, const std::vector<int>& isk, const Mo
     return true;
 }
 
+// This local check precedes the collective interval policy. An unavailable
+// spinor owner must not discard the host's previous endpoint.
+bool ZoneStep::permits_handoff(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
+{
+    if (conflicting_request() || !supported_extent(layout)) { return false; }
+    const int occupied = prefix(weights, 0, weights.nr);
+    return ZoneWave::supports(layout, weights.nr, weights.nc, occupied);
+}
+
 std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allow_native,
                                             bool needs_trial_dmk, Frame frame, int spins,
                                             const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
@@ -89,8 +109,7 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
     const bool native = feedback && allow_native && (!compatible || needs_trial_dmk);
     const bool representatives = frame == Frame::Representatives;
     const bool selected = !off && !native;
-    const bool conflict = selected && (prints_band_energy_matrix()
-                          || !inactive("ABACUS_RT_K_OWNER") || !inactive("ABACUS_RT_FOLD"));
+    const bool conflict = selected && conflicting_request();
     int votes[policy::Count] = {};
     votes[policy::Host] = off || native;
     votes[policy::Check] = check;
@@ -107,11 +126,9 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
         votes[policy::Layout] = !compatible;
         if (compatible)
         {
-            const int n = layout.get_global_row_size();
             const int channels = spins == 2 ? 2 : 1;
             const int nk = weights.nr / channels;
-            votes[policy::Layout] = n <= 0 || n > std::numeric_limits<int>::max() / 7 / n
-                                    || weights.nr % channels != 0;
+            votes[policy::Layout] = !supported_extent(layout) || weights.nr % channels != 0;
             for (int spin = 0; spin < channels; ++spin)
             {
                 const int occupied = prefix(weights, spin * nk, nk);
@@ -137,14 +154,15 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
         return nullptr;
     }
     // The interval cache holds physical operators, not fixed-frame operators.
-    const Reuse reuse = frame == Frame::None ? interval_mode() : Reuse::None;
+    const Reuse reuse = frame == Frame::None ? interval_mode(automatic) : Reuse::None;
     const bool compare = decision.path == policy::Path::Check;
     return std::unique_ptr<ZoneStep>(new ZoneStep(step, compare, reuse, representatives));
 }
 
-ZoneStep::Reuse ZoneStep::interval_mode()
+ZoneStep::Reuse ZoneStep::interval_mode(bool automatic)
 {
     const char* setting = std::getenv("ABACUS_RT_INTERVAL");
+    if (automatic && !setting) { setting = "planes_series"; }
     const std::string interval = setting ? setting : "";
     const bool fold = interval == "fold";
     const bool right = interval == "rhs";

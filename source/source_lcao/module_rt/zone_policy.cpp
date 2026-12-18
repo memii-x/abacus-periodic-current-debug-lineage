@@ -1,11 +1,35 @@
 #include "zone_policy.h"
 
+#include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 
 namespace module_rt
 {
 namespace zone_policy
 {
+bool automatic()
+{
+    const char* mode = std::getenv("ABACUS_RT_ZONE");
+    return mode && std::strcmp(mode, "auto") == 0;
+}
+
+Motion motion(bool moving, bool automatic_mode, const char* prediction)
+{
+    if (!moving) { return Motion::Disabled; }
+    if (!prediction)
+    {
+        return automatic_mode ? Motion::Predict : Motion::Disabled;
+    }
+    if (std::strcmp(prediction, "motion") == 0) { return Motion::Predict; }
+    if (std::strcmp(prediction, "motion_exact") == 0
+        || (automatic_mode && std::strcmp(prediction, "off") == 0))
+    {
+        return Motion::Exact;
+    }
+    return Motion::Disabled;
+}
+
 Decision select(const int (&votes)[Count])
 {
     const int requests = (votes[Host] > 0) + (votes[Check] > 0)

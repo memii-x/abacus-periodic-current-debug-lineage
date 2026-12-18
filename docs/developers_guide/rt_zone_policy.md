@@ -2,10 +2,19 @@
 
 Set `ABACUS_RT_ZONE=auto` consistently on all ranks to opt in. An unset
 option keeps the existing host default. Manual `off`, `check` and `feedback`
-remain available. This choice concerns the propagation owner only. It does
-not change the physical inputs, initial state, output or motion settings.
-It leaves prediction, interval reuse and accelerated observables under
-their existing explicit controls.
+remain available. Automatic selection leaves the physical inputs, initial
+state, output cadence and motion settings unchanged. Consistent explicit
+settings take priority over the automatic defaults.
+
+Ordinary k owners request plane and series reuse when the interval option
+is absent. Moving spinor calculations from compatible imaginary-time seeds
+can also prepare paired grids and hand accepted columns to current, density
+and force consumers. A local capability check runs before the collective
+choice to release the host matrices. Every moved geometry gets a fresh
+anchor. The sampled trial requires the supported mesh and occupations.
+Use `ABACUS_RT_PREDICT=off` with `auto` to retain the exact handoff without
+sampled updates. `TD_HANDOFF=off` disables the handoff independently.
+Inspect `TD_PROBE`, `RT_ACCEPT` and `RT_ACCEPT_DMK` for actual use.
 
 Each rank examines the current layout before a trial is started. The
 existing eligibility checks cover the solver, spin representation, k-point

@@ -50,6 +50,7 @@ class ZoneStep
     using Density = module_dm::DensityMatrix<ZoneScalar, double>;
     using Wave = ZoneWave::Wave;
     enum class Frame { None, Full, Representatives };
+    static bool permits_handoff(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
     static std::unique_ptr<ZoneStep> request(int step, bool compatible, bool allow_native,
                                              bool needs_trial_dmk, Frame frame, int spins,
                                              const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
@@ -76,7 +77,7 @@ class ZoneStep
     ZoneStep(int step, bool check, Reuse reuse, bool representatives);
     struct State;
     static int prefix(const ModuleBase::matrix& weights, int first, int nk);
-    static Reuse interval_mode();
+    static Reuse interval_mode(bool automatic);
     void report(const State& channel, int iteration, double dd, std::ostream& log) const;
     void finish_channel(State& channel, int iteration, bool accepted, Wave& wave, std::ostream& log);
     void sweep(State& channel, Wave& wave, ModuleBase::matrix& energies);

@@ -56,6 +56,7 @@
 #include "source_lcao/module_rt/paired_fold.h"
 #include "source_lcao/module_rt/resident_k.h"
 #include "source_lcao/module_rt/zone_step.h"
+#include "source_lcao/module_rt/zone_policy.h"
 #include "source_lcao/module_rt/density_predictor.h"
 #include "source_lcao/module_rt/ionic_substeps.h"
 #include "source_lcao/module_rt/density_secants.h"
@@ -1940,33 +1941,48 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         // A fit to previously accepted D(R) is invalid after a basis change.
         // Instead the first full CN trial anchors a response at this geometry.
         if (!split) { history = module_rt::DensityPredictor::request(compatible); }
-        const auto option = [](const char* key) {
+        const char* zone = std::getenv("ABACUS_RT_ZONE");
+        const bool automatic = split && module_rt::zone_policy::automatic();
+        const auto option = [automatic](const char* key, const char* fallback) {
             const char* value = std::getenv(key);
-            return std::string(value ? value : "");
+            if (value) { return std::string(value); }
+            return std::string(automatic ? fallback : "");
         };
-        const std::string prediction = option("ABACUS_RT_PREDICT");
-        const bool local = split && (prediction == "motion" || prediction == "motion_exact");
-        const std::string reuse = option("ABACUS_RT_INTERVAL");
-        const std::string grid = option("ABACUS_RT_GRID");
+        const char* prediction = std::getenv("ABACUS_RT_PREDICT");
+        const auto motion = module_rt::zone_policy::motion(split, automatic, prediction);
+        const bool local = motion != module_rt::zone_policy::Motion::Disabled;
+        const std::string reuse = option("ABACUS_RT_INTERVAL", "planes_series");
+        const std::string grid = option("ABACUS_RT_GRID", "xsmm");
         sampling::Support facts;
-        facts.zone = compatible && option("ABACUS_RT_ZONE") == "feedback"
+        facts.zone = compatible && (automatic || (zone && std::string(zone) == "feedback"))
                      && this->inp_->td_stype == 2 && this->inp_->device == "cpu"
                      && ModuleRT::imaginary_rt_layout(*this->inp_) && !this->exx_info_.info_global.cal_exx
                      && !use_tensor && !use_lapack && (!use_td_moving_gauge || local)
                      && this->kv.get_nks() == this->kv.get_nkstot()
                      && std::is_same<TR, std::complex<double>>::value;
-        facts.readout = TD_info::out_current == 2 && option("ABACUS_RT_CURRENT") == "zone";
+        if (automatic && facts.zone)
+        {
+            const auto& input = *this->inp_;
+            facts.zone = !input.td_orthonormalize_diagnostics && !input.deepks_out_labels
+                && !input.deepks_scf && !input.ocp && input.smearing_method == "fixed"
+                && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(input.ks_solver)
+                && this->td_p && TD_info::td_vel_op == this->td_p
+                && this->pelec->wg.nr == this->kv.get_nks()
+                && module_rt::ZoneStep::permits_handoff(this->pelec->wg, this->pv);
+        }
+        facts.readout = TD_info::out_current == 2 && option("ABACUS_RT_CURRENT", "zone") == "zone";
         facts.interval = reuse == "planes_series" || reuse == "series" || reuse == "planes"
                          || reuse == "rhs" || reuse == "fold";
         facts.paired_grid = facts.zone && (grid == "xsmm" || grid == "panel")
-                            && ModuleGint::Gint::prepare_pauli_grid();
+                            && ModuleGint::Gint::prepare_pauli_grid(automatic);
         // Direct scattering requires the two spin rows and columns of an
         // orbital to reside on the same owner, including the last block.
         if (facts.paired_grid && this->pv.get_block_size() % 2 != 0)
         {
             facts.readout = false;
         }
-        facts.joint = (history && prediction == "joint") || (local && prediction == "motion");
+        facts.joint = (history && prediction && std::string(prediction) == "joint")
+                      || motion == module_rt::zone_policy::Motion::Predict;
         facts.compatible_mesh = facts.joint && this->kv.get_nks() == sampling::k_count
                                 && this->pelec->wg.nr == sampling::k_count && this->pelec->wg.nc > 0
                                 && this->pw_rho->nxyz == sampling::tile_count * 125;
@@ -1977,6 +1993,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
             facts.compatible_mesh = sampling::matches(k, point.x, point.y, point.z, weight);
         }
         const char* request = std::getenv("TD_HANDOFF");
+        if (automatic && !request) { request = "fast"; }
         interval = sampling::choose(facts, request);
         // Every rank takes the same collectives even when one local feature is unavailable.
         int missing[] = {!interval.micro, interval.handoff != sampling::Handoff::Check,
@@ -3166,6 +3183,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
     {
         ModuleIO::CurrentDmkProbe audit;
         const char* request = std::getenv("ABACUS_RT_CURRENT");
+        // Automatic readout is tied to the accepted endpoint of this step.
+        if (!request && ac::shared().active && ac::shared().accepted && ac::shared().q == istep
+            && module_rt::zone_policy::automatic())
+        {
+            request = "zone";
+        }
         if (request && *request && std::string(request) != "off" && TD_info::out_current == 2)
         {
             audit.mode = ModuleIO::CurrentDmkProbe::Mode::Unsupported;

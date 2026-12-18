@@ -81,6 +81,7 @@ class GintInfo
     const DivideInfo* trial_layout() const;
 #endif
     const PauliGrid* pauli_grid();
+    const PauliGrid* pauli_grid(bool automatic);
     const PauliGrid* scalar_grid(const HContainer<double>& bank);
     bool use_gpu() const { return use_gpu_; }
     void set_exec_precision(const GintPrecision precision) { exec_precision_ = precision; }

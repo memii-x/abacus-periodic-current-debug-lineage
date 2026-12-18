@@ -221,13 +221,18 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
 // the preceding geometry and its cached orbitals have been released.
 const PauliGrid* GintInfo::pauli_grid()
 {
+    return pauli_grid(false);
+}
+
+const PauliGrid* GintInfo::pauli_grid(bool automatic)
+{
     if (nspin_ != 4 || !domag_ || gamma_only_ || use_gpu_ || exec_precision_ != GintPrecision::fp64)
     {
         return nullptr;
     }
     if (!panels_)
     {
-        panels_ = PauliGrid::create(*this);
+        panels_ = PauliGrid::create(*this, automatic);
     }
     return panels_.get();
 }

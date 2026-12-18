@@ -20,9 +20,9 @@ class Gint
         gint_info_ = gint_info;
     }
 
-    static bool prepare_pauli_grid()
+    static bool prepare_pauli_grid(bool automatic)
     {
-        return gint_info_ && gint_info_->pauli_grid();
+        return gint_info_ && gint_info_->pauli_grid(automatic);
     }
 
     static const GintInfo& get_gint_info()

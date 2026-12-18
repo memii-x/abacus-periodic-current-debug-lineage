@@ -132,9 +132,10 @@ void prepare_tile(const std::shared_ptr<BigGrid>& grid, const Bank& spatial,
 }
 } // namespace
 
-std::shared_ptr<const PauliGrid> PauliGrid::create(GintInfo& info)
+std::shared_ptr<const PauliGrid> PauliGrid::create(GintInfo& info, bool automatic)
 {
     const char* request = std::getenv("ABACUS_RT_GRID");
+    if (automatic && !request) { request = "xsmm"; }
     const std::string mode = request ? request : "";
     if (mode != "panel" && mode != "xsmm")
     {

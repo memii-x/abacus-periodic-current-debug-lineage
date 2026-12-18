@@ -46,6 +46,8 @@ void cal_foverlap_rt(ModuleBase::matrix& foverlap,
 
 #ifdef __MPI
 #include "zone_overlap.h"
+#include "accepted.h"
+#include "zone_policy.h"
 #include "zone_readout.h"
 #include "source_base/parallel_reduce.h"
 #include "source_lcao/hamilt_lcao.h"
@@ -257,12 +259,16 @@ bool try_occupied_overlap(ModuleBase::matrix& force, const module_dm::Setup_DM<Z
 {
     const char* path = std::getenv("ABACUS_RT_FORCE");
     const char* diagnostic = std::getenv("ABACUS_RT_FORCE_TRACE");
-    const bool zone = path && std::string(path) == "zone";
     const bool trace = diagnostic && std::string(diagnostic) == "1";
     const char* solver = std::getenv("ABACUS_RT_ZONE");
+    auto* td = TD_info::td_vel_op;
+    const auto& accepted = ac::shared();
+    const bool automatic = zone_policy::automatic() && td && accepted.accepted
+        && accepted.consumed && accepted.q == td->get_istep();
+    const bool zone = path ? std::string(path) == "zone" : automatic;
     auto* host = dynamic_cast<Hamiltonian*>(endpoint);
     const int nk = points.get_nks();
-    const bool active = host && solver && std::string(solver) == "feedback"
+    const bool active = host && (automatic || (solver && std::string(solver) == "feedback"))
         && nk > 0 && nk == points.get_nkstot() && weights.nr == nk && cell.get_npol() == 2;
     auto* scalar_host = dynamic_cast<ScalarHamiltonian*>(endpoint);
     const bool scalar = scalar_host && cell.get_npol() == 1 && nk > 0 && nk == points.get_nkstot()
@@ -279,7 +285,6 @@ bool try_occupied_overlap(ModuleBase::matrix& force, const module_dm::Setup_DM<Z
         return false;
     }
     const auto start = Clock::now();
-    auto* td = TD_info::td_vel_op;
     const auto gradients = td->get_grad_overlap();
     const auto& phase = td->get_phase_hybrid();
     const auto& a = TD_info::A_prop_ha;

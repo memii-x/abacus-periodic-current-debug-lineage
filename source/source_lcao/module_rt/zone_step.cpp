@@ -3,6 +3,7 @@
 #include "accepted.h"
 #include "route.h"
 #include "zone_sampling.h"
+#include "zone_policy.h"
 #include "fstream"
 #include "zone_step.h"
 #include "td_moving_gauge.h"
@@ -453,6 +454,7 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
 {
     if (!feedback()) { return false; }
     const char* mode = std::getenv("ABACUS_RT_DMK");
+    if (!mode && ac::shared().fast && !representatives_ && zone_policy::automatic()) { mode = "zone"; }
     const bool use = mode && std::strcmp(mode, "zone") == 0;
     const bool compare = mode && std::strcmp(mode, "check") == 0;
     int choices[] = {use, compare, !use && !compare};
