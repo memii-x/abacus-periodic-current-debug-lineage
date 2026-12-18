@@ -358,6 +358,7 @@ OBJS_GINT=batch_biggrid.o\
       localcell_info.o\
       pauli_grid.o\
       pauli_panel.o\
+      scalar_grid.o\
       phi_operator.o\
       set_ddphi.o\
       unitcell_info.o\
