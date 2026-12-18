@@ -464,16 +464,19 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     }
     if (!use && !compare) { return false; }
 
-    // Representatives need Q before trial restoration. Ordinary scalar k owners
-    // supply Q only after their real-space density has already been accepted.
+    // Representatives need Q before trial restoration. Ordinary k owners
+    // supply Q only at acceptance. Spinors own the full interleaved AO rows
+    // in one state, while scalar owners use a single real-space channel.
     const auto available = [this](bool local, const char* reason) {
         int missing = !local;
         Parallel_Reduce::reduce_all(missing);
         if (missing && representatives_) { throw std::runtime_error(reason); }
         return missing == 0;
     };
-    if (!available(channels_.size() == 1, "Missing representative channel")) { return false; }
-    const State& t = *channels_.front();
+    const bool spinor = !representatives_ && state_ && channels_.empty();
+    const bool single = !state_ && channels_.size() == 1;
+    if (!available(spinor || single, "Missing representative channel")) { return false; }
+    const State& t = spinor ? *state_ : *channels_.front();
     const auto& layout = t.layout;
     const int n = layout.get_global_row_size();
     const int nr = layout.get_row_size();
@@ -490,7 +493,8 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     for (const auto& block : blocks) { ok = ok && block.size() == local_size; }
     if (!representatives_)
     {
-        ok = ok && t.real_h && t.spin == 0 && t.wave->first() >= 0
+        const bool bank = spinor ? bool(t.h) : bool(t.real_h);
+        ok = ok && bank && t.spin == 0 && t.wave->first() >= 0
             && t.wave->first() + t.wave->count() <= t.nk && layout.desc[8] == nr
             && wave.get_k_first() && wave.get_nbasis() == nr && wave.get_nbands() == layout.ncol_bands;
         if (compare) { ok = ok && nr > 0 && wave.get_nbands() > 0 && wave.get_pointer(); }

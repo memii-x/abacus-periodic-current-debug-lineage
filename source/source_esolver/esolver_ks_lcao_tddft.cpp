@@ -1353,7 +1353,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 
 #ifdef __MPI
         const double microclock=ac::now();
-        const bool need_response = !moving || iter == 1 || this->drho * mix_trial.rate >= this->scf_thr;
+        // A rejected full moving trial may still have a stiff component
+        // even when the previous sampled contraction factor looks small.
+        const bool need_response = !moving || this->drho >= this->scf_thr;
         if (micro_enabled && need_response && this->zone_ && this->zone_->feedback()
             && iter <= 2 && iter < this->maxniter)
         {
@@ -1364,7 +1366,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                 std::copy_n(this->chr.rho_save[j],n,this->chr.rho[j]);
             this->pelec->pot->update_from_charge(&this->chr,&ucell);
             if(iter==1)mix_trial.save(mix_trial.y0,this->chr.rho,n);
-            const int micro=iter==1?3:int(this->drho*mix_trial.rate>=this->scf_thr);
+            const bool follow = moving || this->drho * mix_trial.rate >= this->scf_thr;
+            const int micro = iter == 1 ? 3 : int(follow);
             const double anchor=ac::now();
             double pack=0,solve=0,grid=0;
             for(int i=0;i<micro;++i)
@@ -2465,9 +2468,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         // At acceptance the k owners still have their physical columns. finish()
         // exports those columns to the host and releases the owner storage.
         const auto& input = *this->inp_;
-        const bool ordinary = conv_esolver && this->zone_->provides_density() && input.nspin == 1
+        const bool scalar = input.nspin == 1 && !input.dft_plus_u;
+        const bool spinor = input.nspin == 4 && use_td_moving_gauge && route.fast && mobile;
+        const bool ordinary = conv_esolver && this->zone_->provides_density() && (scalar || spinor)
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
-            && input.smearing_method == "fixed" && !input.ocp && !input.dft_plus_u && !input.deepks_scf;
+            && input.smearing_method == "fixed" && !input.ocp && !input.deepks_scf;
         const bool owner_dmk = ordinary && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
         this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log);
