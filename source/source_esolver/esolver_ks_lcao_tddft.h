@@ -143,7 +143,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::vector<int> response_berry_sample_steps_;
     int response_sequence_step_ = 0;
     std::unique_ptr<ModuleRT::ResponseBranchLayout> response_branch_layout_;
-    void prepare_rt_runner(UnitCell& ucell, int ionic_step);
+    void prepare_rt_runner(UnitCell& ucell, int ionic_step, module_rt::DriftInterval* interval, int substep);
     bool advance_rt_electronic_step(UnitCell& ucell, int ionic_step,
                                     int sequence_step, int sequence_end, module_rt::DensityPredictor* predictor,
                                     const module_rt::zone_sampling::Policy& interval, bool defer_endpoint);

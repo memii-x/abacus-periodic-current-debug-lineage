@@ -14,6 +14,30 @@
 namespace module_rt
 {
 
+// Scratch belongs to one Verlet drift, with a constant half-step velocity.
+// Two samples store the integral and its Cartesian ket gradient in bohr.
+struct DriftInterval
+{
+    enum class Mode { Full, Exact, Linear, Hermite };
+    struct Sample
+    {
+        double left[4];
+        double right[4];
+    };
+
+    DriftInterval(const UnitCell& cell, int count);
+    static double interpolate(double x, double start, double finish, double slope0, double slope1);
+    bool prepare(const std::vector<int>& shape, std::size_t size, int substep);
+    void evaluate(std::size_t index, const ModuleBase::Vector3<double>& delta, double* out);
+
+    Mode mode = Mode::Full;
+    int count = 1;
+    int step = 0;
+    std::vector<int> layout;
+    std::vector<Sample> samples;
+    std::vector<double> overlap;
+};
+
 class TD_MovingGauge
 {
   public:
@@ -27,7 +51,8 @@ class TD_MovingGauge
     void init_DR(const hamilt::HContainer<T_sR>* sR_template,
                  const UnitCell* ucell,
                  const Parallel_Orbitals* paraV,
-                 TwoCenterIntegrator* intor);
+                 TwoCenterIntegrator* intor,
+                 DriftInterval* interval, bool threaded);
 
     // Update the R-space matrix D_R (x, y, z)
     template <typename T_sR>

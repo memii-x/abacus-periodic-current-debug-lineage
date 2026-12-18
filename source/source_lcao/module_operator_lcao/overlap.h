@@ -54,6 +54,21 @@ class Overlap<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
 
     TK* getSk();
 
+    // Used only before this geometry has supplied an overlap to any consumer.
+    bool accepts_overlap(const HContainer<TR>* target) const
+    {
+        return target == SR && !SR_fixed_done;
+    }
+
+    bool supply_overlap(HContainer<TR>* target, const std::vector<double>& values)
+    {
+        if (!accepts_overlap(target) || values.size() != target->get_nnr()) { return false; }
+        TR* out = target->get_wrapper();
+        for (std::size_t i = 0; i < values.size(); ++i) { out[i] = values[i]; }
+        SR_fixed_done = true;
+        return true;
+    }
+
     /**
      * @brief calculate force and stress for overlap operator
      * @param cal_force whether to calculate force

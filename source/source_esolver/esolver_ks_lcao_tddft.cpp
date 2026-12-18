@@ -58,6 +58,7 @@
 #include "source_lcao/module_rt/zone_step.h"
 #include "source_lcao/module_rt/density_predictor.h"
 #include "source_lcao/module_rt/ionic_substeps.h"
+#include "source_lcao/module_operator_lcao/overlap.h"
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_lcao/module_rt/scalar_trial.h"
 #include "source_lcao/module_rt/position_scope.h"
@@ -773,7 +774,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::transport_image_state(const UnitCell& uc
 }
 
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const int istep)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const int istep,
+                                                           module_rt::DriftInterval* interval, int substep)
 {
     //----------------------------------------------------------------
     // 1) before_scf (electronic iteration loops)
@@ -818,15 +820,48 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
                   << " reused=" << reuse_berry << std::endl;
     }
     td_p->initialize_phase_hybrid(ucell, dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt)->getHR());
-    td_p->calculate_grad_overlap(this->pv, ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
+    using Motion = module_rt::DriftInterval;
+    const auto geometry_start = std::chrono::steady_clock::now();
+    const bool threaded = interval && interval->mode != Motion::Mode::Full;
+    const bool interior = threaded && substep < interval->count;
+    // Force-only endpoint gradients have no consumer between two Verlet kicks.
+    if (!interior)
+    {
+        td_p->calculate_grad_overlap(this->pv, ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
+    }
     // Initialize the moving spatial gauge
     if (use_td_moving_gauge && istep > 0)
     {
         // Each ionic move can change the sparse pair/image topology.
         std::unique_ptr<module_rt::TD_MovingGauge> next(new module_rt::TD_MovingGauge());
         auto* hamilt_lcao = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
-        const hamilt::HContainer<TR>* sR_template = hamilt_lcao->getSR();
-        next->init_DR(sR_template, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get());
+        auto* sr = hamilt_lcao->getSR();
+        Motion* fit = nullptr;
+        using Overlap = hamilt::Overlap<hamilt::OperatorLCAO<std::complex<double>, TR>>;
+        Overlap* overlap = nullptr;
+        if (interior && interval->mode != Motion::Mode::Exact)
+        {
+            for (auto* op = hamilt_lcao->getOperator(); op && !overlap; op = op->next_op)
+            {
+                overlap = dynamic_cast<Overlap*>(op);
+            }
+            int ready = overlap && sr && sr->get_wrapper() && overlap->accepts_overlap(sr);
+            Parallel_Reduce::reduce_min(ready);
+            if (!ready) { interval->mode = Motion::Mode::Exact; }
+            else if (interval->prepare(sr->get_ijr_info(), sr->get_nnr(), substep)) { fit = interval; }
+        }
+        next->init_DR(sr, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get(), fit, threaded);
+        if (fit && !overlap->supply_overlap(sr, fit->overlap))
+        {
+            throw std::logic_error("Changed overlap at substep preparation");
+        }
+        if (interval && std::getenv("ABACUS_RT_DRIFT_TRACE"))
+        {
+            const auto elapsed = std::chrono::steady_clock::now() - geometry_start;
+            const double seconds = std::chrono::duration<double>(elapsed).count();
+            std::cout << "RT_DRIFT_MODEL seconds=" << seconds << " j=" << substep << " fitted=" << (fit != nullptr)
+                                 << " force_gradient=" << !interior << '\n';
+        }
         delete this->td_mg_;
         this->td_mg_ = next.release();
     }
@@ -1510,7 +1545,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_memory_worker(BaseCell&
     try
     {
         this->response_berry_sample_steps_ = berry_sample_steps;
-        this->prepare_rt_runner(ucell, 0);
+        this->prepare_rt_runner(ucell, 0, nullptr, 0);
         // Warm only this worker's native operator storage; no eigensolver or SCF.
         for (int k = 0; k < this->kv.get_nks(); ++k)
         {
@@ -1564,7 +1599,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_native_restart(
         // finite-A density/sewing owners, not the saved propagation midpoint.
         elecstate::H_TDDFT_pw::set_field_state(*this->td_field_manager_);
         this->td_p->set_A_prop(expected_electronic_step, this->td_field_manager_->A_state_ha());
-        this->prepare_rt_runner(ucell, 0);
+        this->prepare_rt_runner(ucell, 0, nullptr, 0);
         this->response_branch_layout_.reset(new ModuleRT::ResponseBranchLayout());
         auto& layout = *this->response_branch_layout_;
         layout.reduced = this->inp_->td_kpoint_symmetry;
@@ -1891,7 +1926,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     ModuleBase::timer::start(this->classname, "runner");
 
     const bool split = use_td_moving_gauge && istep > 0 && this->inp_->estep_per_md > 1;
-    if (!split) { this->prepare_rt_runner(ucell, istep); }
+    if (!split) { this->prepare_rt_runner(ucell, istep, nullptr, 0); }
     if (use_td_moving_gauge && istep == 0 && this->inp_->mdp.md_restart
         && TD_info::estep_shift % this->inp_->estep_per_md != 0)
     {
@@ -1999,13 +2034,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     // The trial history is local. Only recycle modes publish a one-step preconditioner.
     module_rt::DensitySecants response;
     const int drift_count = split ? estep_max : 1;
+    module_rt::DriftInterval samples(ucell, drift_count);
     module_rt::IonicSubsteps drift(ucell, drift_count);
     for (int estep = 0; estep < estep_max; estep++)
     {
         if (split)
         {
             drift.arrive(estep + 1);
-            this->prepare_rt_runner(ucell, istep);
+            this->prepare_rt_runner(ucell, istep, &samples, estep + 1);
             if (estep > 0 && this->totstep + 1 <= input.td_tend + 1) { TD_info::evolve_once = true; }
 
         }

@@ -892,3 +892,13 @@ The k owners gather the velocity-contracted imaginary part of P(R) on the curren
 ### Mixed scalar orbital blocks
 
 The opt-in scalar_mixed CPU grid accepts complete spatial AO blocks of widths 7 through 40 and tiles with up to 125 points. It preserves the previous 13/27 map and uses a separate aligned map for other mixtures. Charge, potential, narrow residuals and force windows use the same pitch. Point-transposed, clustered density and batched potential kernels with a two-width dispatch table remain specific to 13/27. Other widths use row panels, generated GEMMs for common small blocks or BLAS with the actual dimensions. Unsupported grids retain the previous fallback. This does not enable scalar density prediction on spin matrices.
+
+### Electronic substeps within one Verlet drift
+
+With the moving-gauge probe enabled and more than one electronic step per ionic update, ABACUS_RT_DRIFT_MODEL selects an optional CPU experiment. No INPUT field or production default changes.
+
+* full (default) recalculates the overlap and its derivatives at every geometry.
+* exact computes the same midpoint gradients in parallel over atom pairs. It postpones the separate force-only gradient until the ionic boundary.
+* linear and taylor additionally sample the real-space overlap and ket gradients at the two ends of one unwrapped drift. Intermediate overlaps use a line or a cubic Hermite polynomial with directional derivatives along the relative displacement, respectively. Both interpolate the ket gradient at each electronic midpoint. Density, effective potential, Hubbard terms and field phases still update every step. These two modes are approximations.
+
+All modes use the full overlap and midpoint derivative at the final electronic step and retain the configured orthonormalization. A cross-cell drift uses exact evaluation. A different ordered sparse graph or unavailable overlap owner disables sampling for the rest of that interval. Samples live on the runner stack for one ionic interval, never in checkpoints. ABACUS_RT_DRIFT_TRACE=1 reports whether each substep used a fit and prepared a force gradient.

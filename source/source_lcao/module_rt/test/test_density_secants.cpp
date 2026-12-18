@@ -7,6 +7,7 @@
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_lcao/module_rt/ionic_substeps.h"
+#include "source_lcao/module_rt/td_moving_gauge.h"
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_base/parallel_comm.h"
 #include "source_io/module_energy/rt_eig_stream.h"
@@ -1172,5 +1173,16 @@ TEST(StickScopeTest, LocalPagesAndAlternatingAlignment)
                 }
             }
         }
+    }
+}
+
+TEST(DriftIntervalTest, SignedCubic)
+{
+    for (int j = 0; j <= 5; ++j)
+    {
+        const double t = j / 5.0;
+        const double actual = module_rt::DriftInterval::interpolate(t, 1.0, 0.0, -2.0, 0.0);
+        EXPECT_NEAR(actual, (1.0-t)*(1.0-t), 1e-15);
+        EXPECT_NEAR(module_rt::DriftInterval::interpolate(t, 1.0, 0.0, 0.0, -3.0), 1.0-t*t*t, 1e-15);
     }
 }

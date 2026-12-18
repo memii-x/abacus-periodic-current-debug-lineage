@@ -1,10 +1,72 @@
 #include "td_moving_gauge.h"
+#include "source_base/parallel_reduce.h"
+#include <cstdlib>
+#include <string>
 
 #include "source_base/global_function.h"
 #include "source_base/libm/libm.h" // sincos
 
 namespace module_rt
 {
+
+DriftInterval::DriftInterval(const UnitCell& cell, int steps) : count(steps)
+{
+    if (steps <= 1) { return; }
+    const char* name = std::getenv("ABACUS_RT_DRIFT_MODEL");
+    const std::string value = name ? name : "full";
+    int choice = value == "full" ? 0 : value == "exact" ? 1 : value == "linear" ? 2 : value == "taylor" ? 3 : -1;
+    int low = choice;
+    Parallel_Reduce::reduce_min(low);
+    Parallel_Reduce::reduce_max(choice);
+    if (choice != low || low < 0) { throw std::invalid_argument("Invalid or inconsistent moving overlap mode"); }
+    mode = static_cast<Mode>(choice);
+    if (mode == Mode::Full || mode == Mode::Exact) { return; }
+    for (int a = 0; a < cell.nat; ++a)
+    {
+        const auto& shift = cell.atoms[cell.iat2it[a]].boundary_shift[cell.iat2ia[a]];
+        if (shift.x || shift.y || shift.z) { mode = Mode::Exact; }
+    }
+}
+
+double DriftInterval::interpolate(double x, double start, double finish, double slope0, double slope1)
+{
+    const double diff = finish - start;
+    const double residual = (1.0-x)*(slope0-diff) - x*(slope1-diff);
+    return start + x*diff + x*(1.0-x)*residual;
+}
+
+bool DriftInterval::prepare(const std::vector<int>& shape, std::size_t size, int substep)
+{
+    int valid = substep == 1 || (layout == shape && size == samples.size() && step + 1 == substep);
+    Parallel_Reduce::reduce_min(valid);
+    if (!valid) { mode = Mode::Exact; return false; }
+    if (substep == 1)
+    {
+        layout = shape;
+        samples.resize(size);
+        overlap.assign(size, 0.0);
+    }
+    step = substep;
+    return true;
+}
+
+void DriftInterval::evaluate(std::size_t index, const ModuleBase::Vector3<double>& delta, double* out)
+{
+    const Sample& sample = samples[index];
+    const double* a = sample.left;
+    const double* b = sample.right;
+    const double t = double(step)/count;
+    const double midpoint = (step-0.5)/count;
+    double v0 = 0.0;
+    double v1 = 0.0;
+    for (int d = 0; d < 3; ++d)
+    {
+        v0 += a[d+1]*delta[d];
+        v1 += b[d+1]*delta[d];
+        out[d+1] = a[d+1] + midpoint*(b[d+1]-a[d+1]);
+    }
+    overlap[index] = mode == Mode::Linear ? a[0] + t*(b[0]-a[0]) : interpolate(t, a[0], b[0], v0, v1);
+}
 
 TD_MovingGauge::~TD_MovingGauge()
 {
@@ -20,7 +82,8 @@ template <typename T_sR>
 void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
                              const UnitCell* ucell,
                              const Parallel_Orbitals* paraV,
-                             TwoCenterIntegrator* intor)
+                             TwoCenterIntegrator* intor,
+                             DriftInterval* interval, bool threaded)
 {
     nat_ = ucell->nat;
     DR_x_.resize(nat_, nullptr);
@@ -70,6 +133,11 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
 
     // 4. Calculate and fill the R-space derivatives of the overlap matrix
     int npol = ucell->get_npol();
+    const auto* base = sR_template->get_wrapper();
+    // One worker owns all images and spin rows for one atom pair.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if(threaded)
+#endif
     for (int iap = 0; iap < sR_template->size_atom_pairs(); ++iap)
     {
         const auto& ap = sR_template->get_atom_pair(iap);
@@ -125,8 +193,25 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
                     int M2 = (m2 % 2 == 0) ? -m2 / 2 : (m2 + 1) / 2;
 
                     double olm[4] = {0.0, 0.0, 0.0, 0.0};
-                    // out stores the integral value in olm[0], grad_out stores the gradient in olm[1] to olm[3]
-                    intor->calculate(T1, L1, N1, M1, T2, L2, N2, M2, dtau * ucell->lat0, &olm[0], &olm[1]);
+                    if (interval)
+                    {
+                        const std::size_t index = (ap.get_pointer(ir)-base) + linear_idx;
+                        const auto delta = relative_drift * (ucell->lat0 * interval->count);
+                        if (interval->step == 1)
+                        {
+                            auto& sample = interval->samples[index];
+                            const auto start = (dtau - relative_drift*0.5) * ucell->lat0;
+                            const auto finish = start + delta;
+                            intor->calculate(T1, L1, N1, M1, T2, L2, N2, M2, start, sample.left, sample.left+1);
+                            intor->calculate(T1, L1, N1, M1, T2, L2, N2, M2, finish, sample.right, sample.right+1);
+                        }
+                        interval->evaluate(index, delta, olm);
+                    }
+                    else
+                    {
+                        const auto center = dtau * ucell->lat0;
+                        intor->calculate(T1, L1, N1, M1, T2, L2, N2, M2, center, &olm[0], &olm[1]);
+                    }
 
                     // Handle the spin dimension (the overlap is diagonal in spin space)
                     dx[linear_idx] = olm[1];
@@ -259,12 +344,12 @@ void TD_MovingGauge::get_P_k(const UnitCell* ucell,
 template void TD_MovingGauge::init_DR<double>(const hamilt::HContainer<double>* sR_template,
                                               const UnitCell* ucell,
                                               const Parallel_Orbitals* paraV,
-                                              TwoCenterIntegrator* intor);
+                                              TwoCenterIntegrator* intor, DriftInterval* interval, bool threaded);
 
 template void TD_MovingGauge::init_DR<std::complex<double>>(const hamilt::HContainer<std::complex<double>>* sR_template,
                                                             const UnitCell* ucell,
                                                             const Parallel_Orbitals* paraV,
-                                                            TwoCenterIntegrator* intor);
+                                                            TwoCenterIntegrator* intor, DriftInterval* interval, bool threaded);
 
 template void TD_MovingGauge::update_DR<double>(const hamilt::HContainer<double>* sR_template,
                                                 const UnitCell* ucell,
