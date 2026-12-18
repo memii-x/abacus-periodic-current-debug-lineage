@@ -1522,7 +1522,8 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
     // Limit the number of persistent descriptors per rank. Larger meshes
     // still distribute the same per-k records, closing each file on write.
     const auto* scope = CurrentStreams::active();
-    if (!io && scope && scope->automatic && ranks > 0)
+    const bool retain = scope && (io ? std::strcmp(io, "streams") == 0 : scope->automatic);
+    if (retain && ranks > 0)
     {
         long limit = -1;
 #if defined(_SC_OPEN_MAX)
@@ -1535,8 +1536,9 @@ void ModuleIO::write_current_comm_values(const std::string& output_dir, const in
     // In a single k pool, every rank already has the final reduced current.
     // For a shared output directory partition the files, never the sum.
     int flags[] = {invalid, !(team && writer_rank == rank && output_each_k && nk > 1
-                              && kv.get_nkstot() == nk)};
-    Parallel_Reduce::reduce_all(flags, 2);
+                              && kv.get_nkstot() == nk), !streams};
+    Parallel_Reduce::reduce_all(flags, 3);
+    if (flags[2]) { streams = nullptr; }
     if (flags[0] != 0) { throw std::invalid_argument("Invalid commutator current output metadata/values"); }
     const bool shared = flags[1] == 0;
     const auto line = [&](std::ofstream& file, const ModuleBase::Vector3<double>& value)

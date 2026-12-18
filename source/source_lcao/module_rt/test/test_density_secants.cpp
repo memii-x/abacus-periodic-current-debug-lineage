@@ -79,6 +79,28 @@ TEST(CurrentStreamsTest, BoundTheLargestRankIncludingTheLastPartialBatch)
     EXPECT_FALSE(CurrentStreams::persistent(129, 4, -1));
 }
 
+TEST(CurrentStreamsTest, FinishAllFilesAfterOneStreamFails)
+{
+    ModuleIO::CurrentStreams files;
+    files.prepare(2);
+    int rank = 0;
+#ifdef __MPI
+    int size = 0;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, size, rank);
+#endif
+    const auto base = testing::TempDir() + "td10-current-" + std::to_string(rank);
+    const std::string first = base + "-1.dat";
+    const std::string second = base + "-2.dat";
+    auto& bad = files.stream(0, first);
+    files.stream(1, second) << "last" << std::endl;
+    bad.exceptions(std::ios::goodbit);
+    bad.setstate(std::ios::badbit);
+    EXPECT_FALSE(files.close());
+    EXPECT_TRUE(files.close());
+    EXPECT_EQ(0, std::remove(first.c_str()));
+    EXPECT_EQ(0, std::remove(second.c_str()));
+}
+
 TEST(RtEigStreamTest, TruncateAppendFlushAndRestart)
 {
     using ModuleIO::RtEigStream;

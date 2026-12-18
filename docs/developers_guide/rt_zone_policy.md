@@ -1,5 +1,11 @@
 # Collective choice of k-point propagation
 
+The output ranks vote on persistent handles along with the existing
+metadata check. If any rank needs a smaller descriptor footprint all
+writers close per record. At the end of MD the root and peers close
+their assigned files concurrently, then agree on any close error.
+Spinor position sharing requires paired orbital blocks.
+
 Automatic single-pool commutator output partitions independent files
 by rank, maintaining a separate k counter for each spin. The current
 vector is already reduced across the pool. The original summation order

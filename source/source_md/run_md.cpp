@@ -330,7 +330,11 @@ void md_line(MDCell& mdcell,
 #endif
     }
     delete mdrun;
-    current_streams.close();
+    ModuleBase::timer::start("Run_MD", "close_current");
+    int close_failed = !current_streams.close();
+    if (single_pool) { Parallel_Reduce::reduce_max(close_failed); }
+    ModuleBase::timer::end("Run_MD", "close_current");
+    if (close_failed) { ModuleBase::WARNING_QUIT("Run_MD", "Cannot close per-k current files"); }
     ModuleBase::timer::end("Run_MD", "md_line");
     return;
 }

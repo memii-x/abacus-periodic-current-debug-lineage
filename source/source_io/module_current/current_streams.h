@@ -4,6 +4,9 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 namespace ModuleIO
 {
@@ -34,7 +37,7 @@ class CurrentStreams
     {
         if (files_.size() != static_cast<std::size_t>(count))
         {
-            close();
+            if (!close()) { throw std::ios_base::failure("Cannot close current output"); }
             files_ = std::vector<Writer>(count);
         }
     }
@@ -52,13 +55,27 @@ class CurrentStreams
         return writer.file;
     }
 
-    void close()
+    bool close()
     {
-        for (Writer& writer : files_)
+        int failed = 0;
+        const int count = static_cast<int>(files_.size());
+        if (count == 0) { return true; }
+#ifdef _OPENMP
+        const int workers = omp_get_max_threads() < 8 ? omp_get_max_threads() : 8;
+#pragma omp parallel for schedule(dynamic, 1) num_threads(workers) if(count > 1) reduction(|:failed)
+#endif
+        for (int i = 0; i < count; ++i)
         {
-            if (writer.file.is_open()) { writer.file.close(); }
+            auto& file = files_[i].file;
+            if (!file.is_open()) { continue; }
+            // Attempt every close, even when an earlier file reports
+            // a delayed write error. The driver reports it collectively.
+            try { file.close(); }
+            catch (const std::ios_base::failure&) { failed = 1; }
+            if (file.fail()) { failed = 1; }
         }
         files_.clear();
+        return failed == 0;
     }
 
   private:
