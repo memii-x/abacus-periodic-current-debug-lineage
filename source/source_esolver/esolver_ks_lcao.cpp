@@ -189,7 +189,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     if (slab.esolver_type == "tddft" && slab.calculation == "md" && slab.device == "cpu"
         && slab.precision == "double" && slab.gint_precision == "double"
         && (slab.nspin == 1 || slab.nspin == 2) && slab.kpar == 1 && slab.bndpar == 1 && slab.dft_functional == "pbe"
-        && !slab.mixing_tau && !slab.shg_imag_time && !slab.td_fixed_sewing_frame && !slab.td_kpoint_symmetry
+        && !slab.mixing_tau && !slab.shg_imag_time && module_rt::zone_policy::ordinary_grid(slab)
         && slab.out_pchg.empty() && slab.out_wfc_norm.empty() && slab.out_wfc_re_im.empty() && !slab.out_ldos[0]
         && !slab.out_mat_dh[0] && !slab.out_mat_dh_vl[0] && !slab.out_mat_dh_vh[0] && !slab.out_mat_dh_vxc[0])
     {

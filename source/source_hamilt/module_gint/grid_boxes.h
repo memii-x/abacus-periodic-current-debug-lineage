@@ -164,6 +164,17 @@ class GridCuts
         return retained >= 0;
     }
 
+    // Amortize extra exchanges only when the slowest rank sheds enough work.
+    // Width squared estimates local orbital-pair work, including periodic images.
+    bool worth_exchange(const std::vector<GridBox>& old_boxes, const std::vector<GridBox>& new_boxes) const
+    {
+        double before = 0.0;
+        double after = 0.0;
+        for (const auto& box : old_boxes) { before = std::max(before, cost(box)); }
+        for (const auto& box : new_boxes) { after = std::max(after, cost(box)); }
+        return after > 0.0 && after <= 0.85 * before;
+    }
+
   private:
     GridBox domain_;
     std::size_t sy_, sz_;

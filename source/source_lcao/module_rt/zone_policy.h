@@ -29,6 +29,27 @@ inline bool automatic()
     const char* mode = std::getenv("ABACUS_RT_ZONE");
     return mode && std::strcmp(mode, "auto") == 0;
 }
+// Explicit symmetry chooses the representation, independently of MPI ownership.
+template<class Input>
+bool ordinary_grid(const Input& in)
+{
+    return !in.td_kpoint_symmetry && !in.td_fixed_sewing_frame;
+}
+
+template<class Input>
+bool fixed_scalar(const Input& in)
+{
+    return in.td_fixed_sewing_frame && in.fixed_atoms && in.nspin == 1 && !in.dft_plus_u;
+}
+
+template<class Input>
+bool automatic_frame(const Input& in)
+{
+    return fixed_scalar(in) && in.kpar == 1 && in.bndpar == 1 && in.dft_functional == "pbe"
+        && in.smearing_method == "fixed" && !in.ocp && !in.td_sewing_diagnostics && !in.shg_imag_time
+        && !in.cal_stress && in.td_orthonormalize_every == 1 && !in.deepks_scf;
+}
+
 // A supplied request, including "off", always takes priority. Callers
 // still check the physical layout and collectively admit shared operations.
 inline bool selected(const char* request, const char* name, bool implicit)
@@ -50,8 +71,8 @@ bool spatial_layout(const Input& in)
     return in.esolver_type == "tddft" && in.basis_type == "lcao" && in.calculation == "md"
         && in.mdp.md_type == "nve" && (in.nspin == 1 || in.nspin == 2) && in.td_stype == 2 && in.device == "cpu"
         && in.precision == "double" && in.gint_precision == "double" && in.dft_functional == "pbe"
-        && in.kpar == 1 && in.bndpar == 1 && !in.shg_imag_time && !in.td_kpoint_symmetry
-        && !in.td_fixed_sewing_frame && !in.td_orthonormalize_diagnostics && !in.td_sewing_diagnostics
+        && in.kpar == 1 && in.bndpar == 1 && !in.shg_imag_time && ordinary_grid(in)
+        && !in.td_orthonormalize_diagnostics && !in.td_sewing_diagnostics
         && !in.dft_plus_u && !in.deepks_scf && !in.cal_stress && !in.imp_sol && automatic();
 }
 

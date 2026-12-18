@@ -110,17 +110,19 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
     const int expected = rank * (nz / ranks) + std::min(rank, nz % ranks);
     const int length = nz / ranks + (rank < nz % ranks);
     const char* mode = std::getenv("ABACUS_RT_SLAB");
-    if (!mode && automatic_scalar_) { mode = "boxes"; }
+    const bool auto_boxes = !mode && automatic_scalar_;
+    if (auto_boxes) { mode = "boxes"; }
     const bool eligible = mode && !panels_ && !paired_grid()
         && !use_gpu_ && !gamma_only_ && nspin_ == 1 && exec_precision_ == GintPrecision::fp64
         && original->get_startidx_bx() == 0 && original->get_startidx_by() == 0
         && original->get_nbx() == unitcell_info_->get_nbx() && original->get_nby() == unitcell_info_->get_nby()
         && original->get_startidx_bz() == expected && original->get_nbz() == length
         && nz * bz == unitcell_info_->get_nmz() && count > 0 && count < std::numeric_limits<int>::max();
-    int enabled[2] = {eligible && ranks == 4 && std::strcmp(mode, "pair") == 0,
+    int enabled[3] = {eligible && ranks == 4 && std::strcmp(mode, "pair") == 0,
                       eligible && (std::strcmp(mode, "split") == 0
-                                   || (ranks == 4 && std::strcmp(mode, "boxes") == 0))};
-    Parallel_Reduce::reduce_comm_in_place(enabled, 2, MPI_MIN, pool.comm());
+                                   || auto_boxes || (ranks == 4 && std::strcmp(mode, "boxes") == 0)),
+                      auto_boxes && ranks != 4};
+    Parallel_Reduce::reduce_comm_in_place(enabled, 3, MPI_MIN, pool.comm());
     if (!enabled[0] && !enabled[1]) { return; }
     const bool boxes = enabled[1];
 
@@ -154,7 +156,7 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
     int failed = 0;
     try
     {
-        changed = boxes ? next->balance_boxes(pool, before, step) : next->pair_slabs(pool, before, step);
+        changed = boxes ? next->balance_boxes(pool, before, step, enabled[2] != 0) : next->pair_slabs(pool, before, step);
         if (changed)
         {
             // Use a single active BigGrid layout. Existing image maps live in

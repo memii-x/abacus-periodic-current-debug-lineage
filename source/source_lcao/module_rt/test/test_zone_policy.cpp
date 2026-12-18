@@ -1,4 +1,5 @@
 #include "zone_policy.h"
+#include "source_hamilt/module_gint/grid_boxes.h"
 #include "source_base/spatial_kernel_scope.h"
 #include "source_estate/module_charge/charge_write_scope.h"
 
@@ -22,6 +23,28 @@ void expect_error(const int (&votes)[Count])
     assert(false);
 }
 
+void check_grid_exchange()
+{
+    std::vector<ModuleGint::GridBox> src;
+    std::vector<ModuleGint::GridBox> dst;
+    std::vector<int> film(8 * 8 * 16);
+    for (int i = 0; i < static_cast<int>(film.size()); ++i)
+    {
+        if (i % 16 >= 4 && i % 16 < 12) { film[i] = 7; }
+    }
+    const ModuleGint::GridCuts cuts(8, 8, 16, film);
+    for (int ranks : {4, 8})
+    {
+        assert(cuts.plan(ranks, src, dst));
+        assert(cuts.worth_exchange(src, dst));
+        assert(!cuts.worth_exchange(src, src));
+    }
+    const std::vector<int> bulk(8 * 8 * 15, 13);
+    const ModuleGint::GridCuts dense(8, 8, 15, bulk);
+    assert(!dense.plan(8, src, dst) || !dense.worth_exchange(src, dst));
+    assert(!dense.plan(16, src, dst));
+}
+
 void check_automatic()
 {
     for (int ranks : {1, 2, 4, 7, 8, 10, 16})
@@ -41,8 +64,15 @@ void check_automatic()
         }
         votes[Ordinary] = 0;
         votes[Representatives] = ranks;
+        assert(select(votes).path == Path::Feedback);
+        votes[Layout] = 1;
+        assert(select(votes).reason == Reason::Layout);
+        votes[Layout] = 0;
+        votes[Representatives] = 0;
         assert(select(votes).reason == Reason::Frame);
-        votes[Full] = 1;
+        votes[Full] = ranks;
+        assert(select(votes).path == Path::Feedback);
+        votes[Representatives] = 1;
         expect_error(votes);
     }
 }
@@ -146,6 +176,7 @@ int main()
     assert(!share_position("shared", true, true, true));
     assert(!share_position("threads", false, true, true));
     assert(share_position("shared", false, false, false));
+    check_grid_exchange();
     check_automatic();
     check_motion();
     check_manual();

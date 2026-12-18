@@ -132,7 +132,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     return true;
 }
 
-std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allow_native,
+std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool report, bool compatible, bool allow_native,
                                             bool needs_trial_dmk, Frame frame, int spins,
                                             const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
 {
@@ -178,10 +178,12 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool compatible, bool allo
     }
     Parallel_Reduce::reduce_all(votes, policy::Count);
     const auto decision = policy::select(votes);
-    if (automatic && step == 1)
+    if (automatic && report)
     {
         const char* path = decision.path == policy::Path::Feedback ? "feedback" : "host";
-        std::cout << "RT_ZONE_AUTO path=" << path << " reason=" << policy::description(decision.reason) << '\n';
+        const char* representation = representatives ? "representatives" : (frame == Frame::Full ? "full" : "ordinary");
+        std::cout << "RT_ZONE_AUTO path=" << path << " reason=" << policy::description(decision.reason)
+                  << " frame=" << representation << " step=" << step << " k_rows=" << weights.nr << '\n';
     }
     if (decision.path == policy::Path::Host)
     {

@@ -198,6 +198,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::unique_ptr<module_rt::ResidentK> resident_k_;
 #ifdef __MPI
     std::unique_ptr<module_rt::ZoneStep> zone_;
+    bool zone_reported_ = false;
     void propose_zone(const UnitCell& cell, int step, int iteration,
                       const module_rt::FixedSewingStep* frame);
 #endif

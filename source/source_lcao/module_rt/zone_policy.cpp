@@ -35,9 +35,9 @@ Decision select(const int (&votes)[Count])
     }
     if (votes[Automatic])
     {
-        // The ordinary host path can still supply all trial observables.
-        // A representative frame has separate reconstruction requirements.
-        if (!votes[Ordinary]) { return {Path::Host, Reason::Frame}; }
+        // Only an agreed representation can enter the distributed solve.
+        const int count = votes[Ordinary] + votes[Full] + votes[Representatives];
+        if (frames != 1 || count != votes[Automatic]) { return {Path::Host, Reason::Frame}; }
         if (votes[TrialDensity]) { return {Path::Host, Reason::TrialDensity}; }
         if (votes[Conflict]) { return {Path::Host, Reason::Conflict}; }
         if (votes[Layout]) { return {Path::Host, Reason::Layout}; }

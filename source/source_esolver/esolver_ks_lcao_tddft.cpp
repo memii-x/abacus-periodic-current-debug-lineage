@@ -1047,7 +1047,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     // physical map. An ordinary endpoint and a restored sewing endpoint do.
     const auto& input = *this->inp_;
     const bool propagate = input.init_wfc == "file" ? this->totstep > TD_info::estep_shift : this->totstep >= 1;
-    const bool ordinary = !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry;
+    const bool ordinary = module_rt::zone_policy::ordinary_grid(input);
 #ifdef __MPI
     if (!propagate && this->totstep == 0 && input.init_wfc == "file")
     {
@@ -2251,8 +2251,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                                  && ModuleRT::imaginary_rt_layout(*this->inp_)));
         using Frame = module_rt::ZoneStep::Frame;
         Frame frame = Frame::None;
-        if (this->inp_->td_fixed_sewing_frame && this->inp_->nspin == 1 && !this->inp_->dft_plus_u
-            && this->inp_->fixed_atoms)
+        if (module_rt::zone_policy::fixed_scalar(*this->inp_))
         {
             if (this->inp_->td_kpoint_symmetry && !this->rt_identity_full_bz_
                 && this->kv.kstars.size() == static_cast<std::size_t>(this->kv.get_nks()))
@@ -2264,10 +2263,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
                 frame = Frame::Full;
             }
         }
-        const bool ordinary = !this->inp_->td_fixed_sewing_frame && !this->inp_->td_kpoint_symmetry;
+        const bool ordinary = module_rt::zone_policy::ordinary_grid(*this->inp_);
+        const bool admit_frame = frame != Frame::None
+            && (!module_rt::zone_policy::automatic() || module_rt::zone_policy::automatic_frame(*this->inp_));
         const bool scalar = std::is_same<TR, double>::value && std::is_same<Device, base_device::DEVICE_CPU>::value
             && this->inp_->propagator == 3 && apply_orthonormalization
-            && (ordinary || frame != Frame::None)
+            && (ordinary || admit_frame)
             && this->kv.get_nks() == this->pelec->wg.nr
             && module_rt::ZoneStep::collinear_layout(this->inp_->nspin, this->kv.isk, this->pelec->wg);
         const bool compatible = (spinor || scalar) && !this->exx_info_.info_global.cal_exx
@@ -2280,8 +2281,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const bool legacy_u = this->inp_->dft_plus_u == 2 && this->inp_->occ_mat_ctrl != 2;
         const bool needs_trial_dmk = legacy_u || this->inp_->deepks_scf;
         const bool allow_native = std::is_same<TR, double>::value;
-        this->zone_ = module_rt::ZoneStep::request(istep, compatible, allow_native, needs_trial_dmk,
+        const bool report = !this->zone_reported_;
+        this->zone_ = module_rt::ZoneStep::request(istep, report, compatible, allow_native, needs_trial_dmk,
                                                    frame, this->inp_->nspin, this->pelec->wg, this->pv);
+        this->zone_reported_ = true;
         if (!this->zone_ || !this->zone_->feedback())
 #endif
         {
@@ -3629,7 +3632,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::retain_trial_dmk() const
         return false;
     }
     const char* choice = std::getenv("ABACUS_RT_RETAIN");
-    int retain = choice && std::string(choice) == "dmk";
+    int retain = module_rt::zone_policy::selected(choice, "dmk", module_rt::zone_policy::automatic());
     Parallel_Reduce::reduce_min(retain);
     return retain != 0;
 #else
@@ -3725,9 +3728,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
                     this->inp_->nspin, this->rt_unitary_map_.permitted_operations, identity.a_ha,
                     electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint);
                 timing.phase("restore_dm_dmr_stream");
+                const bool batch = module_rt::zone_policy::automatic()
+                    && module_rt::zone_policy::automatic_frame(*this->inp_);
                 this->rt_sewing_->visit_shg_dm_blocks(this->kv, source.map,
                     source.dmk, this->pv, snapshot, identity.a_ha,
-                    electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint, consume, work);
+                    electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint, consume, work, batch);
             }
             else
             {

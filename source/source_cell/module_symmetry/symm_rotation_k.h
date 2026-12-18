@@ -216,7 +216,8 @@ namespace ModuleSymmetry
             const std::vector<std::vector<std::complex<double>>>& density,
             const Parallel_2D& pv, const ShgSewingSnapshot& snapshot,
             const ModuleBase::Vector3<double>& expected_a, int electronic_step,
-            SewingTimeLayer time_layer, const DensityMemberConsumer& consume, RestorationWorkCounts& work) const;
+            SewingTimeLayer time_layer, const DensityMemberConsumer& consume, RestorationWorkCounts& work,
+            bool batch_default) const;
         std::vector<std::complex<double>> rot_matrix_ao(const std::vector<std::complex<double>>& DMkibz,
             const int ik_ibz, const int kstar_size, const int isym, const Parallel_2D& pv, const bool TRS_conj = false) const;
 

@@ -54,7 +54,7 @@ class ZoneStep
     enum class Readout { Electronic, Force };
     static bool automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                   const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer);
-    static std::unique_ptr<ZoneStep> request(int step, bool compatible, bool allow_native,
+    static std::unique_ptr<ZoneStep> request(int step, bool report, bool compatible, bool allow_native,
                                              bool needs_trial_dmk, Frame frame, int spins,
                                              const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
     ~ZoneStep();

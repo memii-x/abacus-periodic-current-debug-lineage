@@ -146,7 +146,7 @@ void md_line(MDCell& mdcell,
     if (scalar_td) { Parallel_Reduce::reduce_min(shared); }
     const char* eig = std::getenv("ABACUS_RT_EIG");
     const bool ordinary = spatial_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
-        && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
+        && module_rt::zone_policy::ordinary_grid(input)
         && !input.shg_imag_time;
     const bool automatic = ordinary && !input.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic();
     // Spatial arithmetic is independent of wavefunction output format.
@@ -156,7 +156,7 @@ void md_line(MDCell& mdcell,
     // format. Keep the restart and matrix-reuse eligibility independent.
     const bool single_pool = mdcell.has_backing_unitcell() && input.esolver_type == "tddft"
         && input.basis_type == "lcao" && input.td_stype == 2 && input.device == "cpu"
-        && input.kpar == 1 && input.bndpar == 1 && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame;
+        && input.kpar == 1 && input.bndpar == 1 && module_rt::zone_policy::ordinary_grid(input);
     const bool stream_auto = single_pool && !input.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic();
     current_streams.automatic = stream_auto;
     int persist = single_pool && module_rt::zone_policy::selected(eig, "stream", stream_auto);
@@ -167,7 +167,7 @@ void md_line(MDCell& mdcell,
 #ifdef __MPI
     const char* share_banks = std::getenv("ABACUS_RT_ENDPOINT_BANKS");
     int reuse = scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
-        && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
+        && module_rt::zone_policy::ordinary_grid(input)
         && module_rt::zone_policy::selected(share_banks, "exact", automatic && !input.dft_plus_u
             && !input.deepks_scf && !input.td_sewing_diagnostics && input.smearing_method == "fixed");
     if (scalar_td) { Parallel_Reduce::reduce_min(reuse); }

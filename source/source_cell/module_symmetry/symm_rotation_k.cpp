@@ -1087,11 +1087,12 @@ namespace ModuleSymmetry
         const std::vector<std::vector<std::complex<double>>>& density,
         const Parallel_2D& pv, const ShgSewingSnapshot& snapshot,
         const ModuleBase::Vector3<double>& a, const int electronic_step,
-        const SewingTimeLayer time_layer, const DensityMemberConsumer& consume, RestorationWorkCounts& work) const
+        const SewingTimeLayer time_layer, const DensityMemberConsumer& consume, RestorationWorkCounts& work,
+            bool batch_default) const
     {
         this->validate_shg_snapshot(kv, snapshot, pv, a, electronic_step, time_layer);
         const char* mode = std::getenv("ABACUS_RT_SEW");
-        const bool batch = mode && std::strcmp(mode, "batch") == 0;
+        const bool batch = mode ? std::strcmp(mode, "batch") == 0 : batch_default;
 #ifdef __MPI
         int requested[2] = {static_cast<int>(batch), static_cast<int>(!batch)};
         Parallel_Reduce::reduce_comm_in_place(requested, 2, MPI_MAX, pv.comm());

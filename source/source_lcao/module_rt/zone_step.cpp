@@ -456,7 +456,7 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     if (!feedback()) { return false; }
     const char* mode = std::getenv("ABACUS_RT_DMK");
     const bool spatial_owner = !state_ && (channels_.size() == 1 || channels_.size() == 2);
-    if (!mode && (spatial_owner || state_) && !representatives_ && zone_policy::automatic())
+    if (!mode && (spatial_owner || state_) && zone_policy::automatic())
     {
         mode = "zone";
     }
@@ -545,7 +545,12 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     {
         if (!dmk_channel(*channels[spin], step, iteration, weights, target, compare, log))
         {
-            if (representatives_) { throw std::runtime_error("Representative density allocation failed"); }
+            // Allocation failed collectively before communication. Trial columns
+            // are already present on the host for the representative route.
+            if (representatives_ && !zone_policy::automatic())
+            {
+                throw std::runtime_error("Representative density allocation failed");
+            }
             return false;
         }
     }

@@ -1059,7 +1059,7 @@ void check_finite_a_glide_dmr(const int channels)
         const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberProducer producer =
             [&](const typename ModuleRT::UnitaryDmrWorkspace<TR>::MemberConsumer& consume) {
                 sewing.visit_shg_dm_blocks(kv, mapping, input_q, layout, snapshot, a, frame,
-                    ModuleSymmetry::SewingTimeLayer::Endpoint, consume, block_work);
+                    ModuleSymmetry::SewingTimeLayer::Endpoint, consume, block_work, false);
             };
         const auto& streamed_view = streamed_workspace.refresh_stream(identity, mapping.full_points,
             channels, layout, shape, phase, producer);
