@@ -75,6 +75,7 @@ namespace unitcell
 
     // Root only, after sync_backing_unitcell(false) at the completed ionic step.
     void write_scalar_td_restart(const std::string& path, const UnitCell& cell);
+    void write_collinear_td_restart(const std::string& path, const UnitCell& cell);
 
     StruMeta make_stru_meta(const UnitCell& ucell);
 }

@@ -223,7 +223,8 @@ int open_rhog(std::ofstream& ofs, std::ifstream& previous, const std::string& fc
     if (world.rank() == 0)
     {
         const char* mode = std::getenv("ABACUS_RT_RHOG");
-        if (mode && std::strcmp(mode, "single") == 0)
+        if (mode ? std::strcmp(mode, "single") == 0
+                 : module_charge::ChargeWriteScope::gather(nspin, world.size(), count))
         {
             writer = single;
         }

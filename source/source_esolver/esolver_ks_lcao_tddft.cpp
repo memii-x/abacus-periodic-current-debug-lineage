@@ -250,13 +250,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     if (this->use_td_moving_gauge)
     {
         const std::string scale(moving_gauge_probe);
+        const bool spatial_restart = inp.dft_functional == "pbe" && (inp.nspin == 1
+            || (inp.nspin == 2 && !inp.noncolin && !inp.lspinorb && !inp.dft_plus_u));
         if ((scale != "0" && scale != "1") || use_tensor || use_lapack || inp.td_stype != 2
             || inp.propagator != 3 || inp.td_fixed_sewing_frame || inp.td_kpoint_symmetry
             || inp.estep_per_md < 1 || inp.calculation != "md" || inp.fixed_atoms
             || inp.mdp.md_type != "nve"
             || (inp.mdp.md_restart && (inp.init_wfc != "file"
                 || inp.init_wfc_file_format != "binary" || inp.init_vecpot_file
-                || ((inp.nspin != 1 || inp.dft_functional != "pbe") && !ModuleRT::native_mobile_restart(inp)))))
+                || (!spatial_restart && !ModuleRT::native_mobile_restart(inp)))))
         {
             throw std::invalid_argument("Moving gauge probe requires scale 0/1 and CPU full-k sHG NVE CN with a positive electronic stride and compatible restart");
         }

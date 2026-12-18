@@ -1,5 +1,6 @@
 #include "zone_policy.h"
 #include "source_base/spatial_kernel_scope.h"
+#include "source_estate/module_charge/charge_write_scope.h"
 
 #include <cassert>
 #include <stdexcept>
@@ -85,6 +86,22 @@ void check_manual()
 
 int main()
 {
+    using Output = module_charge::ChargeWriteScope;
+    assert(!Output::gather(2, 4, 1000));
+    {
+        Output md(true);
+        assert(Output::gather(1, 4, 1000));
+        assert(Output::gather(2, 2, 1000));
+        assert(!Output::gather(2, 1, 1000));
+        assert(!Output::gather(4, 4, 1000));
+        assert(!Output::gather(1, 4, std::numeric_limits<int>::max()));
+        {
+            Output nested;
+            assert(!Output::gather(1, 4, 1000));
+        }
+        assert(Output::gather(2, 4, 1000));
+    }
+    assert(!Output::gather(1, 4, 1000));
     using Scope = ModuleBase::SpatialKernelScope;
     assert(!Scope::enabled());
     {

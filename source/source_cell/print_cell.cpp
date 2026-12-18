@@ -26,9 +26,12 @@ namespace unitcell
 {
 namespace
 {
+enum class SpinLayout { Scalar, Collinear, Spinor };
+
 void write_rt_structure(const std::string& path, const UnitCell& cell,
-                        const bool velocities, const bool spinor)
+                        const bool velocities, SpinLayout layout)
 {
+    const bool spinor = layout == SpinLayout::Spinor;
     std::ofstream output(path);
     output << std::setprecision(std::numeric_limits<double>::max_digits10);
     if (!velocities) { output << "# Geometry of the accepted sHG electronic seed; check ionic convergence in the run log.\n"; }
@@ -74,6 +77,10 @@ void write_rt_structure(const std::string& path, const UnitCell& cell,
                 const auto& moment = atom.m_loc_[i];
                 output << " mag " << moment.x << ' ' << moment.y << ' ' << moment.z;
             }
+            else if (layout == SpinLayout::Collinear)
+            {
+                output << " mag " << atom.mag.at(i);
+            }
             output << '\n';
         }
     }
@@ -84,12 +91,17 @@ void write_rt_structure(const std::string& path, const UnitCell& cell,
 
 void write_spinor_structure(const std::string& path, const UnitCell& cell, const bool velocities)
 {
-    write_rt_structure(path, cell, velocities, true);
+    write_rt_structure(path, cell, velocities, SpinLayout::Spinor);
 }
 
 void write_scalar_td_restart(const std::string& path, const UnitCell& cell)
 {
-    write_rt_structure(path, cell, true, false);
+    write_rt_structure(path, cell, true, SpinLayout::Scalar);
+}
+
+void write_collinear_td_restart(const std::string& path, const UnitCell& cell)
+{
+    write_rt_structure(path, cell, true, SpinLayout::Collinear);
 }
 
     void print_tau(Atom* atoms,

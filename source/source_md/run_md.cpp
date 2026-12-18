@@ -168,7 +168,7 @@ void md_line(MDCell& mdcell,
     if (scalar_td) { Parallel_Reduce::reduce_min(reuse); }
     module_rt::EndpointBanks endpoint_banks(reuse != 0);
 #endif
-    const bool direct_replay = scalar_td && mdp.md_restart && mdcell.backing_unitcell().Coordinate == "Direct";
+    const bool direct_replay = spatial_td && mdp.md_restart && mdcell.backing_unitcell().Coordinate == "Direct";
     if (ModuleRT::mobile_imaginary_rt(input) || direct_replay)
     {
         // Domain ownership can snap coordinates near a face to zero. Keep
@@ -258,7 +258,7 @@ void md_line(MDCell& mdcell,
                 mdrun->write_mobile_restart(param_in.globalv.global_out_dir, file.str(),
                                              input.estep_per_md, input.td_ion_release_step);
             }
-            else if (scalar_td)
+            else if (spatial_td)
             {
                 // Binary WFC rows use (species, atom, orbital), independent of MPI domains.
                 // The sync above includes the final velocity after the second Verlet kick.
@@ -267,7 +267,14 @@ void md_line(MDCell& mdcell,
                 {
                     try
                     {
-                        unitcell::write_scalar_td_restart(file.str(), mdcell.backing_unitcell());
+                        if (scalar_td)
+                        {
+                            unitcell::write_scalar_td_restart(file.str(), mdcell.backing_unitcell());
+                        }
+                        else
+                        {
+                            unitcell::write_collinear_td_restart(file.str(), mdcell.backing_unitcell());
+                        }
                     }
                     catch (const std::exception&)
                     {
@@ -275,7 +282,7 @@ void md_line(MDCell& mdcell,
                     }
                 }
                 Parallel_Reduce::reduce_max(failed);
-                if (failed) { throw std::runtime_error("Cannot write scalar TD restart " + file.str()); }
+                if (failed) { throw std::runtime_error("Cannot write spatial TD restart " + file.str()); }
                 mdrun->write_restart(param_in.globalv.global_out_dir);
             }
             else

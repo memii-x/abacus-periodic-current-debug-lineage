@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <limits>
 #include <utility>
 
 namespace module_charge
@@ -10,10 +11,18 @@ namespace module_charge
 class ChargeWriteScope
 {
   public:
-    ChargeWriteScope() : previous_(owner()) { owner() = this; }
+    ChargeWriteScope() : ChargeWriteScope(false) {}
+    explicit ChargeWriteScope(bool automatic) : previous_(owner()), automatic_(automatic) { owner() = this; }
     ~ChargeWriteScope() { owner() = previous_; }
     ChargeWriteScope(const ChargeWriteScope&) = delete;
     ChargeWriteScope& operator=(const ChargeWriteScope&) = delete;
+
+    static bool gather(int spins, int ranks, int count)
+    {
+        // Miller indices need three entries per plane wave in the collective.
+        return owner() && owner()->automatic_ && (spins == 1 || spins == 2) && ranks > 1
+            && count > 0 && count <= std::numeric_limits<int>::max() / 3;
+    }
 
     class Permit
     {
@@ -53,6 +62,7 @@ class ChargeWriteScope
         return scope;
     }
     ChargeWriteScope* previous_;
+    const bool automatic_;
     std::function<bool()> join_;
 };
 }

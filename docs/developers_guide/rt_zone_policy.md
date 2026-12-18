@@ -149,3 +149,21 @@ the norm test use the ordinary mixer. The raw spin-resolved output is saved
 before applying a correction. Only the two next input rows can change.
 RT_SCF reports drift_spin. Neither the grid kernel selection nor the
 four-component spinor route is widened by this change.
+
+## Spatial charge records and collinear replay
+
+When automatic TD is active inside an MD force evaluation, multiple
+ranks can assemble scalar or two-channel charge records on the root.
+The native index order, each complex charge component and both record
+markers are retained. The root uses additional storage for the gathered
+indices or one density component. A single rank or an unsupported
+collective count retains the sequential writer. An explicit
+ABACUS_RT_RHOG choice takes precedence. No write is deferred by default.
+
+Spatial binary runs store the completed ionic step in AO order with
+round-trip precision. Collinear output includes each atom's scalar
+magnetic moment. Replay of ordinary collinear PBE with a moving basis
+uses the same direct-coordinate and field clock path as scalar replay.
+It requires the matching wavefunction generation, structure, MD and TD
+clocks. Set init_chg to file to read the binary charge explicitly.
+The spinor restart path is unchanged.
