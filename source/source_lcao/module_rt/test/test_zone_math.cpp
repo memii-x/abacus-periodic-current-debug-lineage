@@ -595,6 +595,10 @@ TEST(ZoneWave, OccupiedOnlyReorderedBlacsAndEmptyKOwner)
         {
             x += 0.25;
         }
+        ZoneBlocks down_columns(n);
+        for (int i = 0; i < n; ++i) { down_columns[i] = ZoneScalar(10*(nk-1) + i + 0.375, 0); }
+        down.return_shared(down_columns, psi);
+        EXPECT_NEAR(down.return_columns(tail, psi, true), 0.0, 1e-14);
         down.return_columns(tail, psi, false);
         EXPECT_EQ(psi.get_psi_bias(), bias);
         for (int k = 0; k < nk; ++k)

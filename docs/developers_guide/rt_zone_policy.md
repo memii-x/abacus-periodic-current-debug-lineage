@@ -1,5 +1,12 @@
 # Collective choice of k-point propagation
 
+For collinear spin, validate the two k ranges together before using the
+accepted column path. Each spin gathers its own occupied width and uses
+its own offset in the host weights, wavefunction and density matrix.
+The independent DMK check assembles both sets of columns before calling
+the host builder. The existing host selection for an empty spin channel
+is unchanged. No overlap or Hamiltonian bank is shared between spins.
+
 At acceptance, the full-zone single-channel and spinor paths can use
 one variable-length gather of disjoint k ranges to build the physical
 density matrix and to scatter the same occupied columns locally into

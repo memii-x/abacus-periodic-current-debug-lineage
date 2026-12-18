@@ -2564,13 +2564,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         // At acceptance the k owners still have their physical columns. finish()
         // exports those columns to the host and releases the owner storage.
         const auto& input = *this->inp_;
-        const bool scalar = input.nspin == 1 && !input.dft_plus_u;
+        const bool spatial = (input.nspin == 1 || input.nspin == 2) && !input.dft_plus_u;
         const bool spinor = input.nspin == 4 && use_td_moving_gauge
             && ((route.fast && mobile) || ModuleRT::ordinary_soc_layout(input));
         const bool frozen = module_rt::zone_policy::frozen_gaussian(
             input.smearing_method, input.nspin, input.init_wfc == "file", input.td_orthonormalize,
             this->fixed_occupied_set_.ready());
-        const bool ordinary = conv_esolver && this->zone_->provides_density() && (scalar || spinor)
+        const bool ordinary = conv_esolver && this->zone_->provides_density() && (spatial || spinor)
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
         const bool owner_dmk = ordinary && this->zone_->representative_dmk(

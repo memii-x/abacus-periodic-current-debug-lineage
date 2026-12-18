@@ -79,6 +79,8 @@ class ZoneStep
     enum class Reuse { None, Fold, Right, Series, Plane, Both };
     ZoneStep(int step, bool check, Reuse reuse, bool representatives);
     struct State;
+    bool dmk_channel(State& channel, int step, int iteration, const ModuleBase::matrix& weights,
+                     Density& target, bool compare, std::ostream& log) const;
     static bool permits_handoff(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
     static int prefix(const ModuleBase::matrix& weights, int first, int nk);
     static Reuse interval_mode(bool automatic);

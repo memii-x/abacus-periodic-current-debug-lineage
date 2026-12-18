@@ -455,8 +455,8 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
 {
     if (!feedback()) { return false; }
     const char* mode = std::getenv("ABACUS_RT_DMK");
-    const bool scalar_owner = !state_ && channels_.size() == 1;
-    if (!mode && (scalar_owner || state_) && !representatives_ && zone_policy::automatic())
+    const bool spatial_owner = !state_ && (channels_.size() == 1 || channels_.size() == 2);
+    if (!mode && (spatial_owner || state_) && !representatives_ && zone_policy::automatic())
     {
         mode = "zone";
     }
@@ -473,7 +473,7 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
 
     // Representatives need Q before trial restoration. Ordinary k owners
     // supply Q only at acceptance. Spinors own the full interleaved AO rows
-    // in one state, while scalar owners use a single real-space channel.
+    // in one state. Collinear channels can have unequal occupied widths.
     const auto available = [this](bool local, const char* reason) {
         int missing = !local;
         Parallel_Reduce::reduce_all(missing);
@@ -481,30 +481,39 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
         return missing == 0;
     };
     const bool spinor = !representatives_ && state_ && channels_.empty();
+    const bool collinear = !representatives_ && !state_ && channels_.size() == 2;
     const bool single = !state_ && channels_.size() == 1;
-    if (!available(spinor || single, "Missing representative channel")) { return false; }
-    State& t = spinor ? *state_ : *channels_.front();
-    const auto& layout = t.layout;
+    if (!available(spinor || single || collinear, "Missing density channel")) { return false; }
+    State* channels[2] = {spinor ? state_.get() : channels_[0].get(),
+                          collinear ? channels_[1].get() : nullptr};
+    const int spins = collinear ? 2 : 1;
+    const auto& layout = channels[0]->layout;
     const int n = layout.get_global_row_size();
     const int nr = layout.get_row_size();
     const int nc = layout.get_col_size();
-    const int occ = t.occupied;
-    const std::size_t extent = std::size_t(n) * occ;
     const std::size_t local_size = std::size_t(nr) * nc;
     auto& blocks = target.get_dmk_vec();
-    const bool expected_phase = representatives_ ? !t.delivered : t.delivered;
-    bool ok = step == step_ && t.pending && expected_phase && t.iteration == iteration
-        && t.offset == 0 && weights.nr == t.nk && weights.nc == t.bands
-        && prefix(weights, 0, t.nk) == occ && wave.get_nk() == t.nk
-        && blocks.size() == std::size_t(t.nk) && t.trial.coefficients.size() == t.wave->count() * extent;
+    const int total = wave.get_nk();
+    bool ok = step == step_ && weights.nr == total && blocks.size() == std::size_t(total);
     for (const auto& block : blocks) { ok = ok && block.size() == local_size; }
-    if (!representatives_)
+    // Check both halves before publishing either. An unsupported spin
+    // population uses the owning solver for the entire endpoint.
+    for (int spin = 0; spin < spins; ++spin)
     {
-        const bool bank = spinor ? bool(t.h) : bool(t.real_h);
-        ok = ok && bank && t.spin == 0 && t.wave->first() >= 0
-            && t.wave->first() + t.wave->count() <= t.nk && layout.desc[8] == nr
-            && wave.get_k_first() && wave.get_nbasis() == nr && wave.get_nbands() == layout.ncol_bands;
-        if (compare) { ok = ok && nr > 0 && wave.get_nbands() > 0 && wave.get_pointer(); }
+        const State& t = *channels[spin];
+        const bool expected_phase = representatives_ ? !t.delivered : t.delivered;
+        ok = ok && &t.layout == &layout && t.pending && expected_phase && t.iteration == iteration
+            && t.offset == spin * t.nk && total == spins * t.nk && weights.nc == t.bands
+            && t.occupied > 0 && prefix(weights, t.offset, t.nk) == t.occupied
+            && t.trial.coefficients.size() == std::size_t(t.wave->count()) * n * t.occupied;
+        if (!representatives_)
+        {
+            const bool bank = spinor ? bool(t.h) : bool(t.real_h);
+            ok = ok && bank && t.spin == spin && t.wave->first() >= 0
+                && t.wave->first() + t.wave->count() <= t.nk && layout.desc[8] == nr
+                && wave.get_k_first() && wave.get_nbasis() == nr && wave.get_nbands() == layout.ncol_bands;
+            if (compare) { ok = ok && nr > 0 && wave.get_nbands() > 0 && wave.get_pointer(); }
+        }
     }
     if (!available(ok, "Mismatched representative density trial")) { return false; }
     if (compare)
@@ -523,12 +532,39 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
                 ok = false;
             }
             if (!available(ok, "DMK preview allocation failed")) { return false; }
-            t.wave->return_columns(t.trial.coefficients, *preview, false);
+            for (int spin = 0; spin < spins; ++spin)
+            {
+                const State& t = *channels[spin];
+                t.wave->return_columns(t.trial.coefficients, *preview, false);
+            }
         }
         const Wave& reference = preview ? *preview : wave;
         module_dm::dm_from_psi(&layout, weights, reference, target);
     }
+    for (int spin = 0; spin < spins; ++spin)
+    {
+        if (!dmk_channel(*channels[spin], step, iteration, weights, target, compare, log))
+        {
+            if (representatives_) { throw std::runtime_error("Representative density allocation failed"); }
+            return false;
+        }
+    }
+    wave.fix_k(total - 1);
+    return true;
+}
+
+bool ZoneStep::dmk_channel(State& t, int step, int iteration, const ModuleBase::matrix& weights,
+                           Density& target, bool compare, std::ostream& log) const
+{
     const auto start = Clock::now();
+    const auto& layout = t.layout;
+    const int n = layout.get_global_row_size();
+    const int nr = layout.get_row_size();
+    const int nc = layout.get_col_size();
+    const int occ = t.occupied;
+    const std::size_t extent = std::size_t(n) * occ;
+    const std::size_t local_size = std::size_t(nr) * nc;
+    auto& blocks = target.get_dmk_vec();
 
     // ZoneWave already checked n*occ*nk against the collective count limit.
     // Each k has exactly one owner. Share only the physical endpoint columns.
@@ -546,6 +582,7 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     std::vector<double> errors;
     const std::size_t panel = (std::size_t(nr) + nc) * occ;
     const std::size_t extra = compare ? local_size : 0;
+    int failed = 0;
     try
     {
         if (!share) { columns.resize(extent * t.nk); }
@@ -553,8 +590,9 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
         for (auto& space : scratch) { space.resize(panel + extra); }
         errors.resize(t.nk);
     }
-    catch (const std::exception&) { ok = false; }
-    if (!available(ok, "Representative density allocation failed")) { return false; }
+    catch (const std::exception&) { failed = 1; }
+    Parallel_Reduce::reduce_comm_in_place(&failed, 1, MPI_MAX, layout.comm());
+    if (failed) { return false; }
     if (share)
     {
         columns = Parallel_Reduce::allgather_comm(t.trial.coefficients, layout.comm());
@@ -586,27 +624,25 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
         for (int b = 0; b < occ; ++b)
         {
             const auto* v = columns.data() + k * extent + b * n;
-            const double w = weights(k, b);
+            const double w = weights(t.offset + k, b);
             for (int i = 0; i < nr; ++i) { left[i + b * nr] = w * std::conj(v[layout.local2global_row(i)]); }
             for (int j = 0; j < nc; ++j) { right[j + b * nc] = v[layout.local2global_col(j)]; }
         }
-        auto* out = compare ? left + panel : blocks[k].data();
+        auto* out = compare ? left + panel : blocks[t.offset + k].data();
         BlasConnector::gemm_cm('N', 'T', nr, nc, occ, one, left, nr, right, nc, zero, out, nr);
         if (compare)
         {
             for (std::size_t i = 0; i < local_size; ++i)
             {
-                const double delta = std::abs(out[i] - blocks[k][i]);
+                const double delta = std::abs(out[i] - blocks[t.offset + k][i]);
                 if (!std::isfinite(delta)) { errors[k] = std::numeric_limits<double>::infinity(); }
                 else { errors[k] = std::max(errors[k], delta); }
             }
         }
     }
-    // Match the host's final fix_k even when the distributed GEMMs were skipped.
-    const int last = t.nk - 1;
-    wave.fix_k(last);
     std::ostringstream row;
     const char* tag = representatives_ ? "RT_REP_DMK" : "RT_ACCEPT_DMK";
+    const char* mode = compare ? "check" : "zone";
     row << std::scientific << std::setprecision(16)
         << tag << " step=" << step << " iter=" << iteration << " mode=" << mode
         << " nk=" << t.nk << " occupied=" << occ
@@ -622,6 +658,7 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
         t.accepted_columns.swap(columns);
         row << " shared=1";
     }
+    if (channels_.size() == 2) { row << " spin=" << t.spin << " offset=" << t.offset; }
     log << row.str() << std::endl;
     return true;
 }
@@ -827,7 +864,6 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
         else
         {
             t.wave->return_shared(t.accepted_columns, wave);
-            ZoneBlocks().swap(t.accepted_columns);
         }
         if (t.real_h && channels_.size() == 1 && EndpointBanks::active())
         {
@@ -859,6 +895,7 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
         }
         log << std::endl;
     }
+    ZoneBlocks().swap(t.accepted_columns);
     t.pending = false;
     t.delivered = false;
 }
