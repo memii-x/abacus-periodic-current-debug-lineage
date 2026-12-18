@@ -136,3 +136,16 @@ prefix and zero-tail check. A nonuniform occupation or incompatible layout
 stays on the reference path. No weights are rounded. The electronic
 readout and drift model retain their fixed-occupation requirement.
 Spatial arithmetic can use its normal scope with text wavefunction output.
+
+## Coupled collinear drift
+
+In ordinary two-channel collinear propagation with fixed occupations
+the fit uses both spin densities in one vector. The coupled least-squares
+coefficients reflect both channels' contribution to the potential. Before
+applying a proposal, remove its projection on the integrated population
+of each spin, using that spin's output density as the compensation shape.
+Sum over the complete pool first. Empty channels and corrections that fail
+the norm test use the ordinary mixer. The raw spin-resolved output is saved
+before applying a correction. Only the two next input rows can change.
+RT_SCF reports drift_spin. Neither the grid kernel selection nor the
+four-component spinor route is widened by this change.

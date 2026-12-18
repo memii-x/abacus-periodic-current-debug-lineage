@@ -135,6 +135,47 @@ class DensitySecants
         observe_impl(x, y, propose, delta, spectral, false);
     }
 
+    // One residual vector and one least-squares fit for both spin channels.
+    // Independent fits would miss their common Hartree response. Neither
+    // the original mixer nor the stopping criterion sees packed storage.
+    void observe_collinear(const double* const* x, const double* const* y, bool propose, Grid& delta)
+    {
+        const int n = points_ / 2;
+        Grid input(points_);
+        Grid output(points_);
+        for (int s = 0; s < 2; ++s)
+        {
+            std::copy_n(x[s], n, input.data() + s * n);
+            std::copy_n(y[s], n, output.data() + s * n);
+        }
+        observe_impl(input.data(), output.data(), propose, delta, true, false);
+        if (delta.empty()) { return; }
+
+        // Preserve the integral of each spin's output separately. A local
+        // normalization on each MPI slab would change the spin distribution.
+        double sums[4] = {};
+        for (int i = 0; i < points_; ++i)
+        {
+            const int s = i < n ? 0 : 1;
+            sums[s] += output[i];
+            sums[2 + s] += delta[i];
+        }
+        global_sum(sums, 4);
+        for (int s = 0; s < 2; ++s)
+        {
+            if (!(sums[s] > 0.0) || !std::isfinite(sums[s]))
+            {
+                delta.clear();
+                return;
+            }
+            const double ratio = sums[2 + s] / sums[s];
+            for (int i = 0; i < n; ++i) { delta[s * n + i] -= ratio * y[s][i]; }
+        }
+        double norms[] = {dot(delta, delta), dot(previous_r_, previous_r_)};
+        global_sum(norms, 2);
+        if (!(norms[0] < norms[1])) { delta.clear(); }
+    }
+
     void observe_channels(const double* x, const double* y, bool propose, Grid& delta)
     {
         if (first_)

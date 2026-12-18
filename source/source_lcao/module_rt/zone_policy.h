@@ -36,14 +36,20 @@ inline bool selected(const char* request, const char* name, bool implicit)
 }
 
 template<class Input>
-bool spatial_defaults(const Input& in)
+bool spatial_layout(const Input& in)
 {
     return in.esolver_type == "tddft" && in.basis_type == "lcao" && in.calculation == "md"
-        && in.mdp.md_type == "nve" && in.nspin == 1 && in.td_stype == 2 && in.device == "cpu"
+        && in.mdp.md_type == "nve" && (in.nspin == 1 || in.nspin == 2) && in.td_stype == 2 && in.device == "cpu"
         && in.precision == "double" && in.gint_precision == "double" && in.dft_functional == "pbe"
         && in.kpar == 1 && in.bndpar == 1 && !in.shg_imag_time && !in.td_kpoint_symmetry
         && !in.td_fixed_sewing_frame && !in.td_orthonormalize_diagnostics && !in.td_sewing_diagnostics
         && !in.dft_plus_u && !in.deepks_scf && !in.cal_stress && !in.imp_sol && automatic();
+}
+
+template<class Input>
+bool spatial_defaults(const Input& in)
+{
+    return in.nspin == 1 && spatial_layout(in);
 }
 
 inline bool share_position(const char* request, bool moving, bool prepared, bool automatic_mode)

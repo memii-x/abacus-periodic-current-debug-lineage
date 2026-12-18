@@ -1080,13 +1080,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         && input.precision == "double" && input.gint_precision == "double" && !input.imp_sol && !input.sc_mag_switch
         && input.td_stype == 2 && input.propagator == 3 && input.td_orthonormalize
         && input.td_orthonormalize_every == 1 && !input.shg_imag_time && !input.td_sewing_diagnostics
-        && input.nspin == 1 && input.dft_functional == "pbe" && !input.dft_plus_u && !input.deepks_scf
+        && (input.nspin == 1 || (input.nspin == 2 && prepared_drift))
+        && input.dft_functional == "pbe" && !input.dft_plus_u && !input.deepks_scf
         && !this->exx_info_.info_global.cal_exx && input.smearing_method == "fixed" && !input.ocp
         && input.kpar == 1 && input.bndpar == 1 && input.scf_thr_type == 2 && this->scf_ene_thr <= 0.0
         && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_dmr && !input.mixing_tau)
     {
         const char* mode = std::getenv("ABACUS_RT_SCF");
-        const bool eligible = !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics;
+        const bool eligible = input.nspin == 1 && !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics;
         const bool fresh = ordinary && !input.fixed_atoms && this->chr.nrxx > 0;
         const bool mobile = eligible && secants && fresh && input.estep_per_md == 1
             && input.mdp.md_type == "nve" && !ucell.cell_parameter_updated;
@@ -1096,7 +1097,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 #ifdef __MPI
         const char* prediction = std::getenv("ABACUS_RT_PREDICT");
         local_drift = secants && fresh && !predictor && !ucell.cell_parameter_updated && input.symmetry == "-1"
-            && module_rt::zone_policy::spatial_defaults(input)
+            && this->chr.nspin == input.nspin && this->chr.nrxx <= std::numeric_limits<int>::max() / input.nspin
+            && module_rt::zone_policy::spatial_layout(input)
             && module_rt::zone_policy::drift_fit(prepared_drift, mode, prediction);
 #endif
         int missing[10] = {!(eligible && mode && std::string(mode) == "direct"),
@@ -1118,7 +1120,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         fit_start = density_channels || missing[3] == 0;
         spectral = fit_start || missing[2] == 0 || recycle;
         fit = spectral || missing[1] == 0;
-        if (fit) { secants->begin(this->totstep, this->chr.nrxx, input.mixing_ndim, input.fixed_atoms); }
+        if (fit)
+        {
+            const int points = this->chr.nrxx * input.nspin;
+            secants->begin(this->totstep, points, input.mixing_ndim, input.fixed_atoms);
+        }
         if (recycle)
         {
             const auto& pw = *this->pw_rhod;
@@ -1305,7 +1311,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         {
             const auto fit_start_time = ac::now();
             const bool propose = this->drho >= this->scf_thr;
-            if (blocked_fit)
+            if (drift_fit && input.nspin == 2)
+            {
+                secants->observe_collinear(this->chr.rho_save, this->chr.rho, propose, correction);
+            }
+            else if (blocked_fit)
             {
                 secants->observe_blocks(this->chr.rho_save[0], this->chr.rho[0], propose, correction,
                                          reciprocal_fit, !rebase);
@@ -1424,7 +1434,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (direct)
     {
         if (fit && (!conv_esolver || (direct_step.fallback() && !recycle))) { *secants = module_rt::DensitySecants{}; }
-        const char* strategy = drift_fit ? "drift" : contracting ? "contracting" : cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
+        const char* strategy = drift_fit ? (input.nspin == 2 ? "drift_spin" : "drift")
+            : contracting ? "contracting" : cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
             : density_channels ? "channels" : fit_start ? "spectral_start"
             : spectral ? "spectral" : fit ? "secant" : "direct";
         if (adaptive || full_at < 5)
