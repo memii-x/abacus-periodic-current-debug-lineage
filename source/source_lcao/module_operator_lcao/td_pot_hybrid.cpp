@@ -130,7 +130,8 @@ void hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::calculate_HR()
     using Clock = std::chrono::steady_clock;
     const auto start = Clock::now();
     const char* option = std::getenv("ABACUS_RT_POS_PAIRS");
-    const bool split = share && this->ucell->get_npol() == 1 && option && std::strcmp(option, "dynamic") == 0;
+    const bool split = share && this->ucell->get_npol() == 1
+        && (option ? std::strcmp(option, "dynamic") == 0 : !std::getenv("ABACUS_RT_POSITION"));
     module_rt::PositionPairs pairs;
     if (share)
     {

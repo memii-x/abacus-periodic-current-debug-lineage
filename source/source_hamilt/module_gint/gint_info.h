@@ -84,6 +84,7 @@ class GintInfo
     const PauliGrid* pauli_grid(bool automatic);
     const PauliGrid* scalar_grid(const HContainer<double>& bank);
     void enable_scalar_planning() { automatic_scalar_ = true; }
+    bool automatic_scalar() const { return automatic_scalar_; }
     bool use_gpu() const { return use_gpu_; }
     void set_exec_precision(const GintPrecision precision) { exec_precision_ = precision; }
 

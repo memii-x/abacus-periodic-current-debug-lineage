@@ -2,7 +2,63 @@
 #include "source_io/module_output/print_info.h" // use print_rhofft
 #include "source_base/parallel_comm.h" // use POOL_WORLD
 #include "rt_grid_setup.h"
+#include "rt_spatial_tiles.h"
+#include "source_lcao/module_rt/zone_policy.h"
+#include "source_base/parallel_reduce.h"
+#include "source_base/parallel_common.h"
+#include <algorithm>
 #include <sstream>
+
+namespace
+{
+void select_spatial_tiles(ModulePW::PW_Basis_Big& grid, const UnitCell& cell,
+                          const Input_para& in, bool report, std::ostream& output)
+{
+    if (in.esolver_type != "tddft" || in.basis_type != "lcao" || in.calculation != "md"
+        || in.td_stype != 2 || in.nspin != 1 || in.symmetry != "-1" || in.mdp.md_type != "nve"
+        || in.device != "cpu" || in.precision != "double" || in.gint_precision != "double"
+        || in.dft_functional != "pbe" || in.kpar != 1 || in.bndpar != 1 || in.mixing_tau
+        || in.td_orthonormalize_diagnostics || in.td_fixed_sewing_frame || in.td_kpoint_symmetry
+        || in.shg_imag_time || in.bx || in.by || in.bz || cell.ntype <= 0) { return; }
+
+    // Select extended-width panels only. Uniform and 13/27-orbital kernels
+    // have different row specializations and retain the native block shape.
+    int eligible = module_rt::zone_policy::automatic() && !std::getenv("ABACUS_RT_GRID")
+        && !std::getenv("ABACUS_RT_SLAB");
+    bool extended = false;
+    double radius = cell.atoms[0].Rcut;
+    for (int i = 0; i < cell.ntype; ++i)
+    {
+        const int width = cell.atoms[i].nw;
+        if (width < 7 || width > 40 || !(cell.atoms[i].Rcut > 0.0)) { eligible = 0; }
+        extended = extended || (width != 13 && width != 27);
+        radius = std::min(radius, cell.atoms[i].Rcut);
+    }
+    if (!extended) { eligible = 0; }
+    Parallel_Reduce::reduce_min(eligible);
+    if (!eligible) { return; }
+    const pw::spatial::Shape mesh = {{grid.nx,grid.ny,grid.nz}};
+    const pw::spatial::Shape original = {{grid.bx,grid.by,grid.bz}};
+    const double factor = cell.lat0 / (2.0 * radius);
+    const std::array<double, 3> ratios = {{factor * cell.a1.norm() / grid.nx,
+        factor * cell.a2.norm() / grid.ny, factor * cell.a3.norm() / grid.nz}};
+    auto b = pw::spatial::choose(mesh, original, grid.poolnproc, ratios);
+    // Use the same layout even if two CPUs round tied candidate scores differently.
+#ifdef __MPI
+    Parallel_Common::bcast_int(b.data(), 3);
+#endif
+    grid.setbxyz(b[0], b[1], b[2]);
+    grid.nbx = grid.nx / grid.bx;
+    grid.nby = grid.ny / grid.by;
+    grid.nbz = grid.nz / grid.bz;
+    if (report)
+    {
+        output << "RT_GRID_TILES mesh=" << grid.nx << 'x' << grid.ny << 'x' << grid.nz
+               << " original=" << original[0] << 'x' << original[1] << 'x' << original[2]
+               << " selected=" << grid.bx << 'x' << grid.by << 'x' << grid.bz << '\n';
+    }
+}
+} // namespace
 
 void pw::setup_pwrho(
         UnitCell& ucell, // unitcell 
@@ -99,6 +155,7 @@ void pw::setup_pwrho(
     try
     {
         pw::apply_rt_grid_policy(base_grid, ucell, inp, report_grid, grid_report);
+        if (!double_grid) { select_spatial_tiles(base_grid, ucell, inp, report_grid, grid_report); }
     }
     catch (const pw::RtGridError& error)
     {

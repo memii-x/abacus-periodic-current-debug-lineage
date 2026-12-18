@@ -44,6 +44,12 @@ namespace window
 {
 constexpr int max_rows = 125;
 
+const char* request(const GintInfo& info)
+{
+    const char* mode = std::getenv("ABACUS_RT_FVL");
+    return !mode && info.automatic_scalar() ? "window" : mode;
+}
+
 bool selected(const char* mode)
 {
     return mode && (std::strcmp(mode, "window") == 0 || std::strcmp(mode, "window_check") == 0);
@@ -301,7 +307,7 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
     if (tiles_.size() != std::size_t(nt) || dm.get_nnr() != size_
         || force.nr != info.get_nat() || force.nc != 3) { return false; }
 
-    const char* mode = std::getenv("ABACUS_RT_FVL");
+    const char* mode = window::request(info);
     const bool by_window = window::selected(mode);
     const char* probe = std::getenv("ABACUS_RT_FORCE_TRACE");
     const bool trace = by_window && probe && std::strcmp(probe, "1") == 0;
@@ -418,7 +424,7 @@ void Gint_fvl::cal_gint()
     ModuleBase::timer::start("Gint", "cal_gint_fvl");
     init_dm_gint_();
     dm_2d_to_gint(*gint_info_, dm_vec_, dm_gint_vec_);
-    const char* mode = std::getenv("ABACUS_RT_FVL");
+    const char* mode = window::request(*gint_info_);
     const bool check = mode && (std::strcmp(mode, "check") == 0 || std::strcmp(mode, "shell_check") == 0
                                 || std::strcmp(mode, "window_check") == 0);
     const bool dense = mode && (std::strcmp(mode, "dense") == 0 || shell_mode(mode) || window::selected(mode));

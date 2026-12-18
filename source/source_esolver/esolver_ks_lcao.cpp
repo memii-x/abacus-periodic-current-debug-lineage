@@ -193,14 +193,15 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
         && slab.out_pchg.empty() && slab.out_wfc_norm.empty() && slab.out_wfc_re_im.empty() && !slab.out_ldos[0]
         && !slab.out_mat_dh[0] && !slab.out_mat_dh_vl[0] && !slab.out_mat_dh_vh[0] && !slab.out_mat_dh_vxc[0])
     {
+        if (slab.td_stype == 2 && !slab.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic()
+            && !std::getenv("ABACUS_RT_GRID"))
+        {
+            gint_info_->enable_scalar_planning();
+        }
         if (slab.nspin == 1)
         {
             const auto pool = Parallel::ParaWorld::make_mpi("gint_slabs", this->pw_big->pool_world);
             gint_info_->pair_slabs(pool, this->gd, istep);
-        }
-        if (slab.td_stype == 2 && !slab.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic())
-        {
-            gint_info_->enable_scalar_planning();
         }
     }
 #endif

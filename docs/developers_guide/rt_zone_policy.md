@@ -57,3 +57,19 @@ share disjoint files among ranks after reduction, keeping up to 32 handles
 per rank and otherwise using transient writers. Each step is flushed.
 Explicit EIG and IO settings retain their original scope. Orthonormality
 diagnostics bypass these automatic integrations and writers.
+
+On the scalar path, a position bank is shared only within the existing
+owner and electronic-step scope, subject to the original operator checks.
+The automatic grid may use the existing force window without stress and
+the four-rank box redistribution with its coverage check. Explicit POSITION,
+POS_PAIRS, FVL, SLAB and GRID requests retain priority.
+
+For extended panel widths in scalar PBE NVE, automatic blocking runs after
+FFT dimensions are fixed and before distribution. It enumerates divisors
+from 2 through 6, up to 125 points, and keeps the original shape as a
+candidate. The proxy multiplies estimated support overlap, amortized
+per-block setup and the busiest slab fraction. The 16 point-equivalents
+are a heuristic, not a measured constant. This selection is skipped for
+manual blocks, explicit grid or slab modes, double grids and symmetry.
+Rank zero broadcasts the final shape. RT_GRID_TILES reports the decision.
+Only the block dimensions and counts change.

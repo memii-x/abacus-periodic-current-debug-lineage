@@ -1050,7 +1050,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         && input.device == "cpu" && input.calculation == "md" && std::is_same<TR, double>::value
         && !input.shg_imag_time && !this->use_td_moving_gauge
         && this->response_phase_ == ResponseWorkerPhase::Unprepared
-        && position_mode && std::string(position_mode) == "shared";
+        && (position_mode ? std::string(position_mode) == "shared"
+                          : module_rt::zone_policy::automatic() && !input.td_orthonormalize_diagnostics
+                            && input.kpar == 1 && input.bndpar == 1);
     const TD_info* position_owner = share_positions ? this->td_p : nullptr;
     module_rt::PositionScope position_scope(position_owner, this->totstep);
     const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;

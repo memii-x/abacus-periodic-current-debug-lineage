@@ -4,6 +4,11 @@ abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
 AddTest(
+  TARGET MODULE_PW_rt_spatial_tiles
+  SOURCES rt_spatial_tiles_test.cpp
+)
+
+AddTest(
   TARGET MODULE_PW_pwdft_soc
   LIBS parameter
   SOURCES soc_test.cpp ../soc.cpp
