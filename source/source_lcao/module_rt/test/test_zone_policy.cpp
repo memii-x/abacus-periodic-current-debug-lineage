@@ -121,6 +121,12 @@ int main()
     assert(Scope::covers(16 * 32 * 32, 32, 16));
     assert(Scope::covers(5000, 25, 8));
     assert(drift_fit(true, nullptr, nullptr));
+    assert(frozen_gaussian("gaussian", 1, true, true, true));
+    assert(!frozen_gaussian("gaussian", 1, true, true, false));
+    assert(!frozen_gaussian("gaussian", 1, false, true, true));
+    assert(!frozen_gaussian("gaussian", 1, true, false, true));
+    assert(!frozen_gaussian("gaussian", 2, true, true, true));
+    assert(!frozen_gaussian("mp", 1, true, true, true));
     assert(drift_fit(true, "drift", "motion"));
     assert(!drift_fit(false, "drift", "motion"));
     assert(!drift_fit(true, "contracting", nullptr));

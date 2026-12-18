@@ -1,5 +1,14 @@
 # Collective choice of k-point propagation
 
+In a scalar file-seeded run, Gaussian occupations can be frozen for RT.
+The initial solve is unchanged. The occupied set must be captured and
+each propagation checks all weights against that snapshot. Retain even
+small positive weights. Such a moving step can use the existing local
+density fit and the k owners can supply the accepted density matrix
+when their prefix check succeeds. PREDICT=off and DMK=off under the
+ABACUS_RT_ prefix independently disable these two operations.
+The convergence threshold and the physical output schedule are unchanged.
+
 Extended full-grid potential products use private buffers for the
 stored upper-image blocks. The original native offsets still select
 both Hamiltonian destinations. Use `ABACUS_RT_GRID_COMPACT=off` for

@@ -1095,6 +1095,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             || (ModuleRT::ordinary_soc_layout(input) && !input.mixing_dmr));
     const bool spatial_fit_layout = !input.shg_imag_time && !input.dft_plus_u && !input.mixing_dmr
         && (input.nspin == 1 || (input.nspin == 2 && prepared_drift));
+    const bool frozen_drift = prepared_drift && ordinary && module_rt::zone_policy::frozen_gaussian(
+        input.smearing_method, input.nspin, input.init_wfc == "file", input.td_orthonormalize,
+        this->fixed_occupied_set_.ready());
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
         && input.precision == "double" && input.gint_precision == "double" && !input.imp_sol && !input.sc_mag_switch
@@ -1102,7 +1105,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         && input.td_orthonormalize_every == 1 && !input.td_sewing_diagnostics
         && (spatial_fit_layout || spinor_drift)
         && input.dft_functional == "pbe" && !input.deepks_scf
-        && !this->exx_info_.info_global.cal_exx && input.smearing_method == "fixed" && !input.ocp
+        && !this->exx_info_.info_global.cal_exx && (input.smearing_method == "fixed" || frozen_drift) && !input.ocp
         && input.kpar == 1 && input.bndpar == 1 && input.scf_thr_type == 2 && this->scf_ene_thr <= 0.0
         && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_tau)
     {
@@ -2544,9 +2547,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         const auto& input = *this->inp_;
         const bool scalar = input.nspin == 1 && !input.dft_plus_u;
         const bool spinor = input.nspin == 4 && use_td_moving_gauge && route.fast && mobile;
+        const bool frozen = module_rt::zone_policy::frozen_gaussian(
+            input.smearing_method, input.nspin, input.init_wfc == "file", input.td_orthonormalize,
+            this->fixed_occupied_set_.ready());
         const bool ordinary = conv_esolver && this->zone_->provides_density() && (scalar || spinor)
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
-            && input.smearing_method == "fixed" && !input.ocp && !input.deepks_scf;
+            && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
         const bool owner_dmk = ordinary && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
         this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log);

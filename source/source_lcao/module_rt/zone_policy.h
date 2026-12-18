@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 namespace module_rt
 {
@@ -33,6 +34,14 @@ inline bool automatic()
 inline bool selected(const char* request, const char* name, bool implicit)
 {
     return request ? std::strcmp(request, name) == 0 : implicit;
+}
+
+// A Gaussian seed can still have constant RT weights. FixedOccupiedSet
+// checks every band (including fractional weights) before propagation.
+inline bool frozen_gaussian(const std::string& smearing, int spin, bool from_file,
+                            bool orthogonalize, bool captured)
+{
+    return spin == 1 && from_file && orthogonalize && captured && smearing == "gaussian";
 }
 
 template<class Input>
