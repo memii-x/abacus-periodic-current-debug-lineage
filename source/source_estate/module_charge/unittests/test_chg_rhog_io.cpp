@@ -2,6 +2,7 @@
 #include "gtest/gtest.h"
 #include "source_estate/module_charge/chg_rhog_io.h"
 #include "source_base/module_parallel/para_world.h"
+#include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/module_parallel/para_tag.h"
 #include "source_base/module_parallel/para_bridge.h"
 #ifdef __MPI
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 
 /**
@@ -34,7 +36,7 @@ class ReadRhogTest : public ::testing::Test
     std::vector<std::vector<std::complex<double>>> rhog_data;
     std::vector<std::complex<double>*> rhog;
     Parallel::ParaWorld pw_world = Parallel::make_pw_world();
-    std::ofstream warning_stream;
+    std::ostringstream warning_stream;
 
     static ModuleBase::Matrix3 latvec()
     {
@@ -55,28 +57,6 @@ class ReadRhogTest : public ::testing::Test
         rhopw.initparameters(false, 120);
         rhopw.setuptransform();
         rhopw.collect_local_pw();
-    }
-
-    void open_warning(const std::string& path)
-    {
-        warning_stream.open(path);
-    }
-
-    void close_warning()
-    {
-        if (warning_stream.is_open())
-        {
-            warning_stream.close();
-        }
-    }
-
-    std::string read_warning_file(const std::string& path)
-    {
-        std::ifstream ifs(path);
-        std::stringstream ss;
-        ss << ifs.rdbuf();
-        ifs.close();
-        return ss.str();
     }
 
     // Fill rhog_data with distinct, deterministic values for nspin channels.
@@ -153,11 +133,6 @@ class ReadRhogTest : public ::testing::Test
         rhog_data.resize(1, std::vector<std::complex<double>>(1));
         rhog.push_back(rhog_data[0].data());
     }
-
-    virtual void TearDown()
-    {
-        close_warning();
-    }
 };
 
 // Round-trip: write known data with write_rhog, read back, verify values.
@@ -191,12 +166,8 @@ TEST_F(ReadRhogTest, ReadLegacyBinaryFormat)
     setup_pw_basis();
     fill_rhog(1);
 
-    // Use two well-separated G-vectors: the Gamma point and the first
-    // non-zero planewave, so the Miller-index -> ig mapping is exercised.
-    std::vector<std::array<int, 3>> miller(2);
-    miller[0] = {0, 0, 0};
-    const ModuleBase::Vector3<double> g1 = rhopw.gdirect[1];
-    miller[1] = {static_cast<int>(g1.x), static_cast<int>(g1.y), static_cast<int>(g1.z)};
+    // Both ranks and file must agree on the same signed Miller labels.
+    const std::vector<std::array<int, 3>> miller = {{{0, 0, 0}}, {{0, 0, 1}}};
 
     std::vector<std::vector<std::complex<double>>> values(1, std::vector<std::complex<double>>(2));
     values[0][0] = std::complex<double>(1.5, -0.5);
@@ -208,23 +179,22 @@ TEST_F(ReadRhogTest, ReadLegacyBinaryFormat)
     bool read_result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, nullptr);
     ASSERT_TRUE(read_result);
 
-    // ig_gge0 is the index of the Gamma point in the local basis.
-    EXPECT_DOUBLE_EQ(rhog_data[0][rhopw.ig_gge0].real(), 1.5);
-    EXPECT_DOUBLE_EQ(rhog_data[0][rhopw.ig_gge0].imag(), -0.5);
-    // The second entry lands on gdirect[1]; find its ig via the Miller index.
-    bool found = false;
-    for (int ig = 0; ig < rhopw.npw; ++ig)
+    // Only the owning rank has the corresponding local plane wave.
+    for (int i = 0; i < 2; ++i)
     {
-        if (static_cast<int>(rhopw.gdirect[ig].x) == miller[1][0] &&
-            static_cast<int>(rhopw.gdirect[ig].y) == miller[1][1] &&
-            static_cast<int>(rhopw.gdirect[ig].z) == miller[1][2])
+        int found = 0;
+        for (int ig = 0; ig < rhopw.npw; ++ig)
         {
-            EXPECT_DOUBLE_EQ(rhog_data[0][ig].real(), 2.5);
-            EXPECT_DOUBLE_EQ(rhog_data[0][ig].imag(), 3.5);
-            found = true;
+            const auto& g = rhopw.gdirect[ig];
+            if (g.x == miller[i][0] && g.y == miller[i][1] && g.z == miller[i][2])
+            {
+                EXPECT_EQ(values[0][i], rhog_data[0][ig]);
+                ++found;
+            }
         }
+        Parallel::reduce_all(found, pw_world);
+        EXPECT_EQ(1, found);
     }
-    EXPECT_TRUE(found);
     std::remove(tmpfile.c_str());
 }
 
@@ -235,14 +205,14 @@ TEST_F(ReadRhogTest, NotFoundFile)
     fill_rhog(1);
     std::string filename = "notfound.txt";
 
-    open_warning("test_read_rhog.txt");
     bool result = module_charge::read_rhog(filename, &rhopw, 1, rhog.data(), pw_world, &warning_stream);
-    close_warning();
 
     std::string expected_content = " module_charge::read_rhog  warning : Can't open file notfound.txt\n";
     EXPECT_FALSE(result);
-    EXPECT_EQ(read_warning_file("test_read_rhog.txt"), expected_content);
-    std::remove("test_read_rhog.txt");
+    if (pw_world.rank() == 0)
+    {
+        EXPECT_EQ(warning_stream.str(), expected_content);
+    }
 }
 
 // Test the read_rhog function when gamma_only is inconsistent
@@ -260,9 +230,7 @@ TEST_F(ReadRhogTest, InconsistentGammaOnly)
     rhopw.gamma_only = true;
     rhopw.npwtot -= 1;
 
-    open_warning("test_read_rhog.txt");
     bool result = module_charge::read_rhog(tmpfile, &rhopw, 2, rhog.data(), pw_world, &warning_stream);
-    close_warning();
 
     std::string expected_content
         = " module_charge::read_rhog  warning : some planewaves in file are not used\n module_charge::read_rhog  warning : some "
@@ -270,9 +238,11 @@ TEST_F(ReadRhogTest, InconsistentGammaOnly)
           "inconsistent with INPUT\n";
 
     EXPECT_FALSE(result);
-    EXPECT_EQ(read_warning_file("test_read_rhog.txt"), expected_content);
+    if (pw_world.rank() == 0)
+    {
+        EXPECT_EQ(warning_stream.str(), expected_content);
+    }
     std::remove(tmpfile.c_str());
-    std::remove("test_read_rhog.txt");
 }
 
 // Test the read_rhog function when some planewaves in file are missing
@@ -288,15 +258,15 @@ TEST_F(ReadRhogTest, SomePWMissing)
     // Pretend the basis holds more planewaves than the file.
     rhopw.npwtot += 1;
 
-    open_warning("test_read_rhog.txt");
     bool result = module_charge::read_rhog(tmpfile, &rhopw, 1, rhog.data(), pw_world, &warning_stream);
-    close_warning();
 
     std::string expected_content = " module_charge::read_rhog  warning : some planewaves in file are missing\n";
     EXPECT_TRUE(result);
-    EXPECT_EQ(read_warning_file("test_read_rhog.txt"), expected_content);
+    if (pw_world.rank() == 0)
+    {
+        EXPECT_EQ(warning_stream.str(), expected_content);
+    }
     std::remove(tmpfile.c_str());
-    std::remove("test_read_rhog.txt");
 }
 
 // Test read_rhog with os_warning=nullptr (silent mode, must not crash)
@@ -515,6 +485,138 @@ TEST_F(ReadRhogTest, ReadRhogNspin2To4SpecialPath)
     }
 
     std::remove(tmpfile.c_str());
+}
+
+TEST_F(ReadRhogTest, ReadRhogRetainsOnlyCommonGAndPadsScalarSpin)
+{
+    setup_pw_basis();
+    const std::string path = "test_rhog_intersection.dat";
+    // z=4 is on the Gamma stick but outside the sphere on this 8^3 grid.
+    const std::vector<std::array<int, 3>> miller = {{{0, 0, 4}}, {{8, 0, 0}}, {{0, 0, 0}}, {{0, 0, -1}}};
+    const std::complex<double> gamma(7, 0);
+    const std::complex<double> minus_z(2, -1);
+    write_binary_by_hand(path, 0, 1, miller, {{80., 90., gamma, minus_z}});
+    for (int spins : {2, 4})
+    {
+        fill_rhog(spins);
+        std::ostringstream warnings;
+        ASSERT_TRUE(module_charge::read_rhog(path, &rhopw, spins, rhog.data(), pw_world, &warnings));
+        if (pw_world.rank() == 0)
+        {
+            EXPECT_NE(warnings.str().find("some spin channels in file are missing"), std::string::npos);
+        }
+        int found = 0;
+        for (int ig = 0; ig < rhopw.npw; ++ig)
+        {
+            const auto& g = rhopw.gdirect[ig];
+            std::complex<double> expected;
+            if (g.x == 0 && g.y == 0 && (g.z == 0 || g.z == -1))
+            {
+                expected = g.z == 0 ? gamma : minus_z;
+                ++found;
+            }
+            EXPECT_EQ(expected, rhog_data[0][ig]);
+            for (int is = 1; is < spins; ++is)
+            {
+                EXPECT_EQ(std::complex<double>(), rhog_data[is][ig]);
+            }
+        }
+        Parallel::reduce_all(found, pw_world);
+        EXPECT_EQ(2, found);
+    }
+    if (pw_world.rank() == 0)
+    {
+        std::remove(path.c_str());
+    }
+}
+
+TEST_F(ReadRhogTest, ReadRhogRejectsInvalidRecordsWithoutPublishingPartialCharge)
+{
+    setup_pw_basis();
+    fill_rhog(2);
+    const auto original = rhog_data;
+    const std::string path = "test_rhog_bad_records.dat";
+    const std::vector<std::array<int, 3>> miller = {{{0, 0, 0}}};
+    write_binary_by_hand(path, 0, 2, miller, {{7.}, {8.}});
+    std::string bytes;
+    if (pw_world.rank() == 0)
+    {
+        std::ifstream in(path, std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const auto reject = [&](const std::string& data)
+    {
+        if (pw_world.rank() == 0)
+        {
+            std::ofstream out(path, std::ios::binary);
+            out.write(data.data(), data.size());
+            EXPECT_TRUE(out.good());
+        }
+        EXPECT_FALSE(module_charge::read_rhog(path, &rhopw, 2, rhog.data(), pw_world, nullptr));
+        EXPECT_EQ(original, rhog_data);
+    };
+    const std::size_t g_begin = 7 * sizeof(int) + 9 * sizeof(double);
+    const std::size_t rho_begin = g_begin + 5 * sizeof(int);
+    const std::size_t spin_bytes = 2 * sizeof(int) + sizeof(std::complex<double>);
+    const std::size_t end = rho_begin + 2 * spin_bytes;
+    for (std::size_t offset : {std::size_t(0), sizeof(int), 2 * sizeof(int), 3 * sizeof(int), 4 * sizeof(int),
+                               5 * sizeof(int), g_begin - sizeof(int), g_begin, rho_begin - sizeof(int),
+                               rho_begin, end - sizeof(int)})
+    {
+        SCOPED_TRACE(offset);
+        std::string damaged = bytes;
+        if (pw_world.rank() == 0 && damaged.size() == end)
+        {
+            const int bad = std::numeric_limits<int>::max();
+            std::memcpy(&damaged[offset], &bad, sizeof(bad));
+        }
+        reject(damaged);
+    }
+    for (std::size_t length : {std::size_t(0), g_begin - 1, rho_begin - 1, end - 1})
+    {
+        SCOPED_TRACE(length);
+        reject(bytes.substr(0, length));
+    }
+    reject(bytes + 'x');
+    if (pw_world.rank() == 0)
+    {
+        std::remove(path.c_str());
+    }
+}
+
+TEST_F(ReadRhogTest, ReadRhogRejectsBadSpinDuplicateGAndInvalidRank)
+{
+    setup_pw_basis();
+    fill_rhog(2);
+    const auto original = rhog_data;
+    const std::string path = "test_rhog_bad_layout.dat";
+    const std::array<int, 3> zero = {{0, 0, 0}};
+    const auto reject = [&]()
+    {
+        EXPECT_FALSE(module_charge::read_rhog(path, &rhopw, 2, rhog.data(), pw_world, nullptr));
+        EXPECT_EQ(original, rhog_data);
+    };
+    write_binary_by_hand(path, 0, 4, {zero}, {{1.}, {2.}, {3.}, {4.}});
+    reject();
+    write_binary_by_hand(path, 0, 3, {zero}, {{1.}, {2.}, {3.}});
+    reject();
+    write_binary_by_hand(path, 0, 2, {zero, zero}, {{1., 2.}, {3., 4.}});
+    reject();
+    write_binary_by_hand(path, 0, 2, {zero}, {{1.}, {std::numeric_limits<double>::infinity()}});
+    reject();
+    write_binary_by_hand(path, 0, 2, {zero}, {{1.}, {2.}});
+    // Only the last rank fails. Its peers must also return before reading
+    // components, without committing any charge or hanging in a broadcast.
+    if (pw_world.rank() == pw_world.size() - 1)
+    {
+        rhog[1] = nullptr;
+    }
+    reject();
+    rhog[1] = rhog_data[1].data();
+    if (pw_world.rank() == 0)
+    {
+        std::remove(path.c_str());
+    }
 }
 
 int main(int argc, char** argv)

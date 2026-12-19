@@ -6,6 +6,11 @@
 #include "source_base/matrix.h"
 
 // mohan add 2010-09-09
+namespace ModuleBase
+{
+template <class T> class Vector3;
+}
+
 namespace ModuleIO
 {
 /**
@@ -51,6 +56,23 @@ bool read_wfc_nao(
     const bool binary,
     const int skip_band = 0,
     const int istep = -1);
+
+/// For native binary TD checkpoints compare the saved Cartesian k order
+/// with the live solver before scattering coefficients.
+template <typename T>
+bool read_wfc_nao(
+    const std::string& global_readin_dir,
+    const Parallel_Orbitals& ParaV,
+    psi::Psi<T>& psid,
+    ModuleBase::matrix& ekb,
+    ModuleBase::matrix& wg,
+    const std::vector<int> &ik2iktot,
+    const int nkstot,
+    const int nspin,
+    const bool binary,
+    const int skip_band,
+    const int istep,
+    const std::vector<ModuleBase::Vector3<double>>* expected_k);
 
 } // namespace ModuleIO
 

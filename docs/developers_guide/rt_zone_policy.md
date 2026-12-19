@@ -479,3 +479,45 @@ synchronous boundaries. An I/O failure on the single-pool TD path is
 reported even if the next electronic step is ready to replace the data.
 Check the density file, per-k currents and per-band records after moving
 ions with both one and several electronic steps per force.
+
+### Restart identity and consistent charge reads
+
+For ordinary binary, single-pool hybrid-gauge TD restarts, compare each
+saved Cartesian k vector with the current k vector before scattering
+coefficients. All readers agree on success. The old overload remains
+available for ordinary initial-state readers. A change in task ownership
+does not change k order. The fixed-sewing and representative paths have
+their own mapping conventions and do not opt in to this comparison.
+Ordinary moving-basis restarts additionally check that the electronic
+clock equals the ionic step multiplied by estep_per_md. The comparison
+uses the actual two files, independent of how often they are written.
+
+The binary density reader validates the record markers, component count,
+finite values and length before publishing the new state. File-order G
+indices are translated through their physical Miller labels. All ranks
+receive the same label array before building their local lookup. The
+intersection with a different valid cutoff is retained. Missing modes
+are zero, as are missing spin components. The collinear-to-spinor
+conversion transfers the second component to the z channel. Truncated
+input, duplicate in-grid labels, excess spin channels and invalid
+destinations report failure collectively. The caller retains standard
+cube-file fallback. A structurally valid density cannot establish that
+all other files come from the same physical state.
+
+### SCF energy criterion and forces
+
+With a positive scf_ene_thr, evaluating the energy of the output density
+can already update the effective potential before the final convergence
+decision. Preserve the potential entering this iteration. After the
+usual update and synchronization, a converged iteration exposes the
+final minus input potential to the SCC force. Rejected energy probes do
+not leave a valid SCC correction. Predictor stages keep their own
+contract. With the energy criterion disabled no potential grid is
+copied for this purpose. A saved correction from an older program is
+not retroactively recomputed.
+
+Exercise ReadWfcNaoTest against an ordered, permuted, shifted and short
+list, ReadRhogTest with more than one MPI rank, and the two
+PotentialNewTest.EnergyProbe regressions. A restart trial should compare
+per-atom forces before and after changing the distribution and verify
+all occupied and empty band records, not only the integrated charge.

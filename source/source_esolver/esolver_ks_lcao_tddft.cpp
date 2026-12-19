@@ -337,6 +337,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     else if (inp.mdp.md_restart)
     {
         td_field_manager_->read_restart(read_dir);
+        if (this->use_td_moving_gauge)
+        {
+            // Ordinary mobile checkpoints keep the two clocks separately.
+            std::ifstream marker(read_dir + "Restart_md.txt");
+            int md_step = 0;
+            int mismatch = !(marker >> md_step) || md_step < 0
+                || td_field_manager_->current_step() != 1LL * md_step * inp.estep_per_md;
+            Parallel_Reduce::reduce_max(mismatch);
+            if (mismatch)
+            {
+                throw std::invalid_argument("Moving-basis restart needs electronic and ionic files from the same step");
+            }
+        }
     }
     const bool is_world_root = GlobalV::MY_RANK == 0;
     const std::string& output_dir = PARAM.globalv.global_out_dir;
@@ -626,6 +639,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 
     if (this->inp_->init_wfc == "file")
     {
+        const bool check_k = inp.mdp.md_restart && inp.td_stype == 2 && inp.kpar == 1
+            && inp.init_wfc_file_format == "binary" && !inp.td_fixed_sewing_frame && !inp.td_kpoint_symmetry;
         if (!ModuleIO::read_wfc_nao(read_dir,
                                     this->pv,
                                     *(this->psi),
@@ -636,7 +651,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
                                     this->inp_->nspin,
                                     this->inp_->init_wfc_file_format == "binary",
                                     0,
-                                    TD_info::estep_shift))
+                                    TD_info::estep_shift,
+                                    check_k ? &this->kv.kvec_c : nullptr))
         {
             ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Read electronic wavefunction from file failed!");
         }

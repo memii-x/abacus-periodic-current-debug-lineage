@@ -77,6 +77,12 @@ class Potential : public PotBase
     // interface for SCF-converged, etxc vtxc for Energy, vnew for force_scc
     void get_vnew(const Charge* chg, ModuleBase::matrix& vnew);
 
+    /// Resolve the SCC potential difference after the final synchronized update.
+    void finish_energy_probe(const ModuleBase::matrix& input_potential,
+                             bool converged,
+                             ModuleBase::matrix& vnew,
+                             bool& vnew_exist) const;
+
     PotBase* get_pot_type(const std::string& pot_type);
 
     /**

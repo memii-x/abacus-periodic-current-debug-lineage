@@ -3,11 +3,13 @@
 #include <cstdlib>
 #include <cstring>
 #include "esolver_ks.h"
+#include "source_base/matrix.h"
 #include "source_base/timer_wrapper.h"
 
 // for jason output information
 #include "source_io/module_json/output_info.h"
 
+#include "source_estate/module_pot/potential_new.h"
 #include "source_estate/update_pot.h" // mohan add 20251016
 #include "source_estate/module_charge/chg_routine.h" // mohan add 20251018
 #include "source_estate/module_charge/chg_drho.h" // module_charge::cal_drho/cal_dkin
@@ -334,6 +336,14 @@ void ESolver_KS::finish_ks_trial(UnitCell& ucell, int istep, int& iter,
     ctx.oscillate_esolver = this->oscillate_esolver;
     ctx.conv_esolver = conv_esolver;
     const DensityStage stage = this->density_stage(istep, iter);
+    // The energy check updates V_eff before the band groups agree on convergence.
+    // Keep the same input reference on both probing and receiving ranks.
+    const bool check_energy = stage != DensityStage::predictor && ctx.scf_ene_thr > 0.0;
+    ModuleBase::matrix input_potential;
+    if (check_energy)
+    {
+        input_potential = this->pelec->pot->get_eff_v();
+    }
     if (stage == DensityStage::predictor)
     {
         // Build the endpoint potential from the full predicted density, including tau.
@@ -353,6 +363,11 @@ void ESolver_KS::finish_ks_trial(UnitCell& ucell, int istep, int& iter,
     const auto mixed_at = stamp();
     // 2.3) Update potentials (should be done every SF iter)
     elecstate::update_pot(ucell, this->pelec, this->chr, conv_esolver);
+    if (check_energy)
+    {
+        this->pelec->pot->finish_energy_probe(input_potential, conv_esolver,
+                                              this->pelec->vnew, this->pelec->vnew_exist);
+    }
 
     const auto potential_at = stamp();
     // 3.1) calculate energies

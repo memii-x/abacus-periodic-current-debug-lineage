@@ -349,6 +349,58 @@ TEST_F(PotentialNewTest, PublicUpdateFlowsScheduleComponents)
     }
 }
 
+TEST_F(PotentialNewTest, EnergyProbeUsesIterationInputForScc)
+{
+    smooth_basis->nrxx = 8;
+    create_potential(smooth_basis.get(), smooth_basis.get());
+    potential->pot_register({"ramp"});
+    Charge charge;
+    ModuleBase::matrix vnew;
+    potential->get_eff_v().zero_out();
+    const ModuleBase::matrix input_potential = potential->get_eff_v();
+
+    potential->get_vnew(&charge, vnew);
+    EXPECT_DOUBLE_EQ(vnew(0, 3), 3.0);
+    potential->get_vnew(&charge, vnew);
+    EXPECT_DOUBLE_EQ(vnew(0, 3), 0.0);
+    bool vnew_exist = true;
+    potential->finish_energy_probe(input_potential, true, vnew, vnew_exist);
+
+    EXPECT_TRUE(vnew_exist);
+    EXPECT_EQ(elecstate::MockPotComponent::dynamic_calls, 2);
+    for (int ir = 0; ir < smooth_basis->nrxx; ++ir)
+    {
+        EXPECT_DOUBLE_EQ(vnew(0, ir), ir);
+        EXPECT_DOUBLE_EQ(potential->get_eff_v()(0, ir), ir);
+    }
+}
+
+TEST_F(PotentialNewTest, EnergyProbeRejectionDoesNotLeakIntoNextScc)
+{
+    smooth_basis->nrxx = 8;
+    create_potential(smooth_basis.get(), smooth_basis.get());
+    potential->pot_register({"dynamic"});
+    Charge charge;
+    ModuleBase::matrix vnew;
+    potential->init_pot(&charge);
+    const ModuleBase::matrix rejected_input = potential->get_eff_v();
+    potential->get_vnew(&charge, vnew);
+    bool vnew_exist = true;
+    potential->update_from_charge(&charge, ucell.get());
+    potential->finish_energy_probe(rejected_input, false, vnew, vnew_exist);
+    EXPECT_FALSE(vnew_exist);
+    EXPECT_DOUBLE_EQ(potential->get_eff_v()(0, 0), 3.0);
+
+    const ModuleBase::matrix next_input = potential->get_eff_v();
+    potential->get_vnew(&charge, vnew);
+    potential->get_vnew(&charge, vnew);
+    potential->finish_energy_probe(next_input, true, vnew, vnew_exist);
+    EXPECT_TRUE(vnew_exist);
+    EXPECT_DOUBLE_EQ(vnew(0, 0), 2.0);
+    EXPECT_DOUBLE_EQ(potential->get_eff_v()(0, 0), 5.0);
+    EXPECT_EQ(elecstate::MockPotComponent::dynamic_calls, 5);
+}
+
 TEST_F(PotentialNewTest, DifferentBasisObjectsTriggerInterpolation)
 {
     XC_Functional::set_xc_type("meta");

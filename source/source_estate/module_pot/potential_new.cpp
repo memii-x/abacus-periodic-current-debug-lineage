@@ -280,6 +280,22 @@ void Potential::get_vnew(const Charge* chg, ModuleBase::matrix& vnew)
     return;
 }
 
+void Potential::finish_energy_probe(const ModuleBase::matrix& input_potential,
+                                    const bool converged,
+                                    ModuleBase::matrix& vnew,
+                                    bool& vnew_exist) const
+{
+    // A density-converged probe may still fail the energy criterion.
+    vnew_exist = converged;
+    if (converged)
+    {
+        // get_vnew used the probe potential as its reference on the second update.
+        // SCC needs V(final) - V(input) for this iteration, in every spin channel.
+        vnew = this->v_eff;
+        vnew -= input_potential;
+    }
+}
+
 void Potential::interpolate_vrs(void)
 {
     ModuleBase::TITLE("Potential", "interpolate_vrs");

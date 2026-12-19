@@ -9,6 +9,9 @@
 #include "source_base/tool_title.h" // use title
 #include "source_base/global_function.h" // use READ_VALUE
 
+#include "source_base/vector3.h"
+
+#include <cmath>
 #include <type_traits>
 
 namespace
@@ -114,6 +117,25 @@ bool ModuleIO::read_wfc_nao(
     const bool binary,
     const int skip_band,
     const int istep)
+{
+    return read_wfc_nao(global_readin_dir, ParaV, psid, ekb, wg, ik2iktot,
+                        nkstot, nspin, binary, skip_band, istep, nullptr);
+}
+
+template <typename T>
+bool ModuleIO::read_wfc_nao(
+    const std::string& global_readin_dir,
+    const Parallel_Orbitals& ParaV,
+    psi::Psi<T>& psid,
+    ModuleBase::matrix& ekb,
+    ModuleBase::matrix& wg,
+    const std::vector<int> &ik2iktot,
+    const int nkstot,
+    const int nspin,
+    const bool binary,
+    const int skip_band,
+    const int istep,
+    const std::vector<ModuleBase::Vector3<double>>* expected_k)
 {
     ModuleBase::TITLE("ModuleIO", "read_wfc_nao");
     ModuleBase::timer::start("ModuleIO", "read_wfc_nao");
@@ -242,6 +264,28 @@ bool ModuleIO::read_wfc_nao(
                 if (!ifs)
                 {
                     return incomplete_file("the k-point vector");
+                }
+            }
+            if (expected_k && binary)
+            {
+                if (static_cast<std::size_t>(ik) >= expected_k->size())
+                {
+                    error_message << "Missing live k vector at index " << ik + 1 << std::endl;
+                    return false;
+                }
+                const auto& k = (*expected_k)[ik];
+                // The vector is in units of 2*pi/lat0 in both the loose
+                // and archived records. Allow roundoff in a restored cell.
+                const auto matches = [](double stored, double live)
+                {
+                    return std::isfinite(stored) && std::isfinite(live)
+                        && std::abs(stored - live) <= 1.e-9 * (1.0 + std::abs(live));
+                };
+                if (!matches(kx, k.x) || !matches(ky, k.y) || !matches(kz, k.z))
+                {
+                    error_message << "Restart k vector mismatch at index " << ik + 1
+                                  << ". Use the original cell and ordered k points." << std::endl;
+                    return false;
                 }
             }
             if (ik_file != ik + 1)

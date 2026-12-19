@@ -397,6 +397,20 @@ TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
         return ModuleIO::read_wfc_nao(binary_test_dir, para, restored, ekb, wg, mapping, nk, 1, true, 0, step);
     };
     ASSERT_TRUE(load());
+    const auto check_k = [&](const std::vector<ModuleBase::Vector3<double>>& expected)
+    {
+        return ModuleIO::read_wfc_nao(binary_test_dir, para, restored, ekb, wg, mapping, nk, 1, true, 0, step, &expected);
+    };
+    auto changed = points;
+    std::swap(changed[1], changed[2]);
+    EXPECT_FALSE(check_k(changed));
+    changed = points;
+    changed[0].z += 0.01;
+    EXPECT_FALSE(check_k(changed));
+    changed = points;
+    changed.pop_back();
+    EXPECT_FALSE(check_k(changed));
+    ASSERT_TRUE(check_k(points));
     for (int k = 0; k < nk; ++k)
     {
         for (int b = 0; b < nbands; ++b)
