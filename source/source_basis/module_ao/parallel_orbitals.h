@@ -39,6 +39,11 @@ public:
     int desc_Eij[9] = {}; // for Eij in TDDFT, nbands*nbands
     int desc_wfc1[9] = {}; // for wfc^T in TDDFT, nbands*nlocal
 
+    /// Select a common block size for LCAO matrices and wavefunctions.
+    /// Return false if even the smallest orbital block cannot fill the grid.
+    bool init_lcao_grid(int basis_size, int bands, int requested, int nspin, MPI_Comm comm,
+                        std::ofstream& running, std::ofstream& warning);
+
     /// set the local size of wavefunction and Eij
     int set_nloc_wfc_Eij(const int& N_A/**< global row size*/,
         std::ofstream& ofs_running,

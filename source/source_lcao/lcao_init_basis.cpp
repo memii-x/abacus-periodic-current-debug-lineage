@@ -21,23 +21,6 @@ void init_basis_lcao(Parallel_Orbitals& pv,
     ModuleBase::TITLE("ESolver_KS_LCAO", "init_basis_lcao");
 
     const int nlocal = PARAM.globalv.nlocal;
-    int nb2d = PARAM.inp.nb2d;
-    // autoset NB2D first
-    if (nb2d == 0)
-    {
-        if (nlocal > 0)
-        {
-            nb2d = (PARAM.inp.nspin == 4) ? 2 : 1;
-        }
-        if (nlocal > 500)
-        {
-            nb2d = 32;
-        }
-        if (nlocal > 1000)
-        {
-            nb2d = 64;
-        }
-    }
 
     // * reading the localized orbitals/projectors
     // * construct the interpolation tables.
@@ -71,22 +54,12 @@ void init_basis_lcao(Parallel_Orbitals& pv,
 
     // setup_2d_division
 #ifdef __MPI
-    // storage form of H and S matrices on each processor
-    // is determined in 'divide_HS_2d' subroutine
-
-    int try_nb = pv.init(nlocal, nlocal, nb2d, DIAG_WORLD);
-    try_nb += pv.set_nloc_wfc_Eij(PARAM.inp.nbands, GlobalV::ofs_running, GlobalV::ofs_warning);
-    if (try_nb != 0)
+    if (!pv.init_lcao_grid(nlocal, PARAM.inp.nbands, PARAM.inp.nb2d, PARAM.inp.nspin,
+                           DIAG_WORLD, GlobalV::ofs_running, GlobalV::ofs_warning))
     {
-        // fall back to the minimum size, 1 or 2 (nspin=4)
-        const int min_size = (PARAM.inp.nspin == 4) ? 2 : 1;
-        pv.set(nlocal, nlocal, min_size, pv.blacs_ctxt);
-        try_nb = pv.set_nloc_wfc_Eij(PARAM.inp.nbands, GlobalV::ofs_running, GlobalV::ofs_warning);
+        ModuleBase::WARNING_QUIT("init_basis_lcao",
+            "Too few orbital or band blocks for the LCAO process grid. Use fewer MPI processes.");
     }
-
-    // init blacs context for genelpa
-    pv.set_desc_wfc_Eij(nlocal, PARAM.inp.nbands, pv.nrow);
-
 #else
     pv.set_serial(nlocal, nlocal);
     pv.nrow_bands = nlocal;

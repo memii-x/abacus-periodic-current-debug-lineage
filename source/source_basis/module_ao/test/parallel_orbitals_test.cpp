@@ -39,6 +39,76 @@ protected:
 };
 
 #ifdef __MPI
+TEST_F(TestParaO, LcaoSpinPartnersStayLocal)
+{
+    std::ofstream running;
+    std::ofstream warning;
+    const int first[] = {0, 26};
+    for (const int requested : {0, 1, 2, 3, 5, 8})
+    {
+        Parallel_Orbitals po;
+        ASSERT_TRUE(po.init_lcao_grid(52, 16, requested, 4, MPI_COMM_WORLD, running, warning));
+        po.set_atomic_trace(first, 2, 52);
+        const int width = po.get_block_size();
+        if (dsize == 1 && requested > 0) { EXPECT_EQ(requested, width); }
+        if (dsize > 1) { EXPECT_EQ(0, width % 2); }
+        if (requested == 0 || requested == 2) { EXPECT_EQ(2, width); }
+        if (requested == 5 && dsize == 4) { EXPECT_EQ(4, width); }
+        EXPECT_EQ(width, po.desc[4]);
+        EXPECT_EQ(width, po.desc_wfc[5]);
+        for (int atom = 0; atom < 2; ++atom)
+        {
+            for (const auto& indices : {po.get_indexes_row(atom), po.get_indexes_col(atom)})
+            {
+                ASSERT_EQ(0u, indices.size() % 2);
+                for (size_t i = 0; i < indices.size(); i += 2)
+                {
+                    EXPECT_EQ(0, indices[i] % 2);
+                    EXPECT_EQ(indices[i] + 1, indices[i + 1]);
+                }
+            }
+        }
+    }
+}
+
+TEST_F(TestParaO, LcaoUsesDiagonalCommunicator)
+{
+    std::ofstream running;
+    std::ofstream warning;
+    Parallel_Orbitals isolated;
+    ASSERT_TRUE(isolated.init_lcao_grid(52, 16, 3, 4, MPI_COMM_SELF, running, warning));
+    EXPECT_EQ(3, isolated.get_block_size());
+    for (const int basis : {500, 502, 1000, 1002})
+    {
+        Parallel_Orbitals po;
+        ASSERT_TRUE(po.init_lcao_grid(basis, 256, 0, 4, MPI_COMM_WORLD, running, warning));
+        const int expected = basis > 1000 ? 64 : (basis > 500 ? 32 : 2);
+        EXPECT_EQ(expected, po.get_block_size());
+    }
+}
+
+TEST_F(TestParaO, LcaoBlockFallback)
+{
+    std::ofstream running;
+    std::ofstream warning;
+    for (const int nspin : {1, 2})
+    {
+        Parallel_Orbitals po;
+        ASSERT_TRUE(po.init_lcao_grid(52, 16, 3, nspin, MPI_COMM_WORLD, running, warning));
+        EXPECT_EQ(3, po.get_block_size());
+    }
+    Parallel_Orbitals small;
+    ASSERT_TRUE(small.init_lcao_grid(52, 16, 32, 4, MPI_COMM_WORLD, running, warning));
+    const int expected = dsize == 1 ? 32 : 2;
+    EXPECT_EQ(expected, small.get_block_size());
+    EXPECT_EQ(expected, small.desc_wfc[4]);
+    if (dsize > 1)
+    {
+        Parallel_Orbitals insufficient;
+        EXPECT_FALSE(insufficient.init_lcao_grid(52, 2, 1, 4, MPI_COMM_WORLD, running, warning));
+    }
+}
+
 TEST_F(TestParaO, Divide2D)
 {
     for (auto& size : sizes)

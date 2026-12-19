@@ -611,3 +611,27 @@ Compact panels store the selected columns once in the precision of the
 residual products. Full evaluations still use the original double
 columns. Prefix counts map support intervals to selected rows, including
 empty intersections. Buffers expire at the electronic step boundary.
+
+## LCAO block ownership for spinors
+
+Spinor atomic orbitals use adjacent components (2i, 2i+1). The overlap,
+kinetic energy and overlap-gradient kernels address these components
+together. With more than one rank in the diagonalization communicator,
+a block boundary between the two components can cause an incorrect
+matrix element or an out-of-bounds write.
+
+The LCAO grid initializer keeps the automatic block sizes. For a positive
+odd explicit nb2d in a distributed nspin=4 run, one becomes two and a
+larger odd request uses the adjacent lower even width. A single-rank
+communicator retains the requested width. The input file remains unchanged.
+The running log reports an adjusted explicit width.
+
+Before allocating wavefunction descriptors, every rank uses the same
+global counts of basis blocks and band blocks to decide on the existing
+minimum-width fallback. When even that width leaves a process column
+empty, use fewer MPI ranks and more threads per rank. A smaller block
+cannot keep spin partners together.
+
+The parallel orbital tests check the actual atom-local indices, including
+13 spatial orbitals per atom, odd and even requests, an isolated communicator,
+automatic thresholds and too few bands for the minimum block.

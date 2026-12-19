@@ -3,6 +3,7 @@
 #include "source_base/module_external/blacs_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_base/global_function.h"
+#include "source_base/parallel_comm.h"
 
 Parallel_Orbitals::Parallel_Orbitals()
 {
@@ -206,6 +207,50 @@ std::vector<int> Parallel_Orbitals::get_indexes_col(int iat) const
 }
 
 #ifdef __MPI
+bool Parallel_Orbitals::init_lcao_grid(int basis_size, int bands, int requested, int nspin, MPI_Comm comm,
+                                       std::ofstream& running, std::ofstream& warning)
+{
+    const int minimum = nspin == 4 ? 2 : 1;
+    int block = requested;
+    if (block == 0)
+    {
+        block = minimum;
+        if (basis_size > 500) { block = 32; }
+        if (basis_size > 1000) { block = 64; }
+    }
+    else if (nspin == 4 && block % 2 != 0)
+    {
+        // Each atom starts on a spin pair. An odd block can split partners
+        // between ranks even when every local dimension happens to be even.
+        const MPICommGroup diagonal(comm);
+        if (diagonal.gsize > 1) { block = block == 1 ? 2 : block - 1; }
+    }
+
+    init(basis_size, basis_size, block, comm);
+    // Use the global shape on every rank. A local empty row alone would
+    // make only part of the grid switch its ScaLAPACK descriptors.
+    const auto fits = [this, basis_size, bands](int width)
+    {
+        const int orbital_blocks = basis_size / width + (basis_size % width != 0);
+        const int band_blocks = bands / width + (bands % width != 0);
+        return orbital_blocks >= dim0 && orbital_blocks >= dim1 && band_blocks >= dim1;
+    };
+    if (!fits(block))
+    {
+        if (block == minimum || !fits(minimum)) { return false; }
+        block = minimum;
+        set(basis_size, basis_size, block, blacs_ctxt);
+    }
+    if (requested > 0 && requested != block)
+    {
+        running << "LCAO matrix block adjusted: nb2d=" << requested << " effective=" << block
+                << " nspin=" << nspin << " process grid=" << dim0 << 'x' << dim1 << '\n';
+    }
+    if (set_nloc_wfc_Eij(bands, running, warning) != 0) { return false; }
+    set_desc_wfc_Eij(basis_size, bands, nrow);
+    return true;
+}
+
 void Parallel_Orbitals::set_desc_wfc_Eij(const int& nbasis, const int& nbands, const int& lld)
 {
     ModuleBase::TITLE("Parallel_2D", "set_desc_wfc_Eij");
