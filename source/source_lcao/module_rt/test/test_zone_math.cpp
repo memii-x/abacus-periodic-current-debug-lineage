@@ -192,6 +192,43 @@ TEST(PositionPairs, StableOrderAndSeparateDirectedImages)
     EXPECT_TRUE(pairs.take().empty());
 }
 
+TEST(ZoneMath, ScalarDensityOverwritesFirstTileAndAccumulatesTail)
+{
+    using namespace module_rt;
+    const std::vector<int> records{3,1, 0,0,1,1,3, 0,0, 0,0,0, -1,0,0, 1,0,0};
+    const ZoneMap graph(1, records, 0, ZoneBasis::Scalar);
+    const ZoneGeometry geometry{graph, graph, graph, graph, graph};
+    const ZonePhases phases{{1,0,0}, {0,1,0}, {0,0,1}, 1, {0,0,0}, {0,0,0}};
+    ZoneBlocks s;
+    graph.unpack({1, 0, 0}, s);
+    const ZoneBlocks h(3);
+    const ZoneOperators op{h, s, h, s};
+    ZoneTrial trial;
+    trial.pauli.assign(3, 42.0);
+    for (int nk : {17, 33, 0})
+    {
+        ZoneDimensions size{1, 1, 0, 0.1, {}, {}};
+        double origin = 0.0;
+        double image = 0.0;
+        for (int k = 0; k < nk; ++k)
+        {
+            const double x = k % 2 == 0 ? 0.0 : 0.5;
+            const double w = 0.001 * (k + 1);
+            size.points.emplace_back(x, 0.0, 0.0);
+            size.weights.push_back(w);
+            origin += w;
+            image += k % 2 == 0 ? w : -w;
+        }
+        const ZoneBlocks previous(nk, 1.0);
+        ZoneMath solver(size, geometry, phases);
+        solver.propose(op, previous, trial);
+        ASSERT_EQ(trial.pauli.size(), 3u);
+        EXPECT_NEAR(trial.pauli[0], image, 1.e-13);
+        EXPECT_NEAR(trial.pauli[1], origin, 1.e-13);
+        EXPECT_NEAR(trial.pauli[2], image, 1.e-13);
+    }
+}
+
 TEST(ZoneMath, ScalarFourPointMatchesDirectWithShiftsAndRepeatedResidues)
 {
     using namespace module_rt;

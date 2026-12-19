@@ -67,11 +67,17 @@ struct PanelResponse
         PanelResponse* prior;
     };
 
+    // Only the solver can opt in after matching the native FFT slab
+    // to the current geometry on every process in the pool.
+    bool native_slab = false;
     bool sampled = false;
     bool mapped = false;
     PeriodicTrial mesh;
     std::vector<unsigned char> selected;
     std::vector<PanelTile> compact;
+    // Only residual products use these columns. The full grid and
+    // both input and output references remain in double precision.
+    std::vector<std::vector<float>> sampled_orbitals;
     bool predict = false;
     bool residual_products = false;
     bool narrow() const { return residual_products && predict && sampled; }

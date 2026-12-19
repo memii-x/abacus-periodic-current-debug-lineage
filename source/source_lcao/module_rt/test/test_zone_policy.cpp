@@ -216,6 +216,9 @@ int main()
     assert(!host_trial(8.e-6, 1.e-6));
     assert(host_trial(9.e-6, 1.e-6));
     assert(!host_trial(1.0, 0.0));
+    assert(!early_residual_trial(1.0, 0.0));
+    assert(!early_residual_trial(9.e-6, 1.e-8));
+    assert(early_residual_trial(1.1e-5, 1.e-8));
     assert(!drift_fit(false, "drift", "motion", false));
     assert(!drift_fit(true, "contracting", nullptr, false));
     assert(!drift_fit(true, "off", "motion", false));

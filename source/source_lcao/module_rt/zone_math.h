@@ -102,7 +102,7 @@ class ZoneMath
                ZoneTrial& out, bool form_density);
     double retry_point(int local, const ZoneBlocks& current_h, DenseKWorkspace& point, double* energy) const;
     void solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlocks* current_h, bool form_density);
-    void add_density(ZoneBlocks& total, const int* ids);
+    void add_density(ZoneBlocks& total, const int* ids, double* scalar);
     ZoneDimensions shape_;
     ZoneGeometry graphs_;
     ZonePhases fields_;

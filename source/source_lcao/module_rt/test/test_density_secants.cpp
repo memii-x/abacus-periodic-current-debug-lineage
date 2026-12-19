@@ -364,6 +364,36 @@ TEST_F(DensitySecantsTest, RecycleOnlyUnmeasuredDirectionsFromOneAcceptedStep)
     EXPECT_EQ(history.recycled_rank(), 0);
 }
 
+TEST_F(DensitySecantsTest, SampledDirectionNeverEntersNextFullHistory)
+{
+    using module_rt::DensitySecants;
+    DensitySecants full;
+    DensitySecants saved;
+    const std::vector<int> layout{7};
+    const double zero[] = {0., 0.};
+    const double first[] = {1., 0.};
+    const double second[] = {.9, 0.};
+    const double perturbed[] = {0., 1.};
+    const double sampled[] = {1., .05};
+    const double orthogonal[] = {0., 1.};
+    full.begin(1, 2, 4, false);
+    history.begin(1, 2, 4, false);
+    full.record_full(zero, first);
+    history.observe_channels(zero, first, true, delta);
+    history.observe_channels(perturbed, sampled, true, delta);
+    full.record_full(first, second);
+    history.observe_channels(first, second, false, delta);
+    ASSERT_EQ(full.rank(), 1);
+    ASSERT_EQ(history.rank(), 2);
+    full.publish(saved, 1, layout);
+    history.begin(2, 2, 4, false);
+    history.recycle(&saved, 1, layout);
+    history.observe_channels(zero, orthogonal, true, delta);
+    ASSERT_EQ(delta.size(), 2u);
+    EXPECT_NEAR(delta[0], 0., 1.e-13);
+    EXPECT_NEAR(delta[1], 0., 1.e-13);
+}
+
 TEST_F(DensitySecantsTest, RecycleChannelsRetiresTheOldDirection)
 {
     const double zero[] = {0., 0.};
@@ -837,6 +867,18 @@ TEST(PeriodicTrialTest, PairIntervalsAndBothPanelOrders)
         if (!points) { src.orbitals = {0, 1, 2, 3, 10, 20, 11, 21, 12, 22, 13, 23}; }
         ModuleGint::compact_panel(src, dst, points, [](int k) { return k % 2 == 0; });
         EXPECT_EQ((std::vector<double>{0, 2, 10, 20, 12, 22}), dst.orbitals);
+        ModuleGint::PanelTile preview{};
+        std::vector<float> columns;
+        const auto even = [](int k) { return k % 2 == 0; };
+        ModuleGint::compact_panel(src, preview, points, even, columns);
+        EXPECT_TRUE(preview.orbitals.empty());
+        EXPECT_EQ((std::vector<float>{0, 2, 10, 20, 12, 22}), columns);
+        EXPECT_EQ(preview.index, dst.index);
+        ASSERT_EQ(preview.density.size(), 1u);
+        EXPECT_EQ(preview.density.front().first, 1);
+        EXPECT_EQ(preview.density.front().rows, 1);
+        ASSERT_EQ(preview.potential.size(), 1u);
+        EXPECT_EQ(preview.potential.front().rows, 2);
         ASSERT_EQ(1, dst.density.size());
         EXPECT_EQ(1, dst.density[0].first);
         EXPECT_EQ(1, dst.density[0].rows);

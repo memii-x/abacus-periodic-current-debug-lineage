@@ -183,6 +183,14 @@ class DensitySecants
         if (!(norms[0] < norms[1])) { delta.clear(); }
     }
 
+    // This independent sequence is only for the next step. A skipped
+    // trial must not become either endpoint of a published direction.
+    void record_full(const double* x, const double* y)
+    {
+        Grid unused;
+        observe_impl(x, y, false, unused, false, false);
+    }
+
     void observe_channels(const double* x, const double* y, bool propose, Grid& delta)
     {
         if (first_)

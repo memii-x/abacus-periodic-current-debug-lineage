@@ -571,3 +571,43 @@ output tree. Use a complete matched generation and verify the clocks,
 ordered k coordinates, density state and restart seam. Ignore failed
 runs until the source of the failure has been established. Timings
 include the final wait inside the MD driver.
+
+## Scalar inverse transform
+
+In the scalar workspace path, direct inverse transforms keep the original
+complex products, phase factors and local k order. The first tile owns
+all entries of the real feedback buffer and replaces old contents. Later
+tiles accumulate real parts in order. Empty owners contribute zeros.
+Plane transforms, spinor Pauli conversion and sampled probe transforms
+keep the full complex accumulator. No derivative of a moving orbital,
+connection or matrix from a previous geometry is reused by this change.
+
+## One early residual on an aligned slab
+
+Ordinary scalar motion with one electronic step per ionic step can use
+an interlaced trial with the automatic recycled secant solver. The current
+geometry must have an unchanged, complete xy slab whose global mesh,
+local z start, depth and element count match the density FFT on every
+rank. An explicit grid, fit or sampling schedule retains its own policy.
+The existing loose-threshold and other spin routes keep their selection.
+
+The first iteration computes a double-precision reference. Only if that
+residual exceeds 1000 times the input threshold and a third iteration is
+available may the second iteration use an increment on the all-even and
+all-odd sites. The factor reserves three decades of potential rapid
+contraction. It changes neither the threshold nor the convergence test.
+The sampled result can suggest an input even when its reported residual
+is small. Only a full iteration may finish the step. The third and any
+later iterations run on the original full grid.
+
+The within-step fit can use the trial to guide its next input. A separate
+history stores differences between consecutive full measurements for a
+later step. For example, when iteration 2 is sampled, the first exported
+difference spans iterations 1 and 3. Only this history can be recycled.
+The trial works with a fresh full reference even after a restart with no
+past secants. No predictor state is added to the checkpoint format.
+
+Compact panels store the selected columns once in the precision of the
+residual products. Full evaluations still use the original double
+columns. Prefix counts map support intervals to selected rows, including
+empty intersections. Buffers expire at the electronic step boundary.

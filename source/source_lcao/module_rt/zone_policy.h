@@ -138,6 +138,13 @@ inline bool prefer_grid_response(int orbitals, int points)
 
 // Schedule another low-cost proposal only while the preceding residual
 // is well outside the convergence region. Acceptance itself uses scf_thr.
+inline bool early_residual_trial(double residual, double threshold)
+{
+    // Reserve three orders of magnitude for a possible rapid reduction
+    // on trial two. This affects the choice of work, never acceptance.
+    return threshold > 0.0 && residual > 1000.0 * threshold;
+}
+
 inline bool host_trial(double residual, double threshold)
 {
     return threshold > 0.0 && residual > 8.0 * threshold;

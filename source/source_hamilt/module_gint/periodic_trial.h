@@ -173,14 +173,21 @@ class PeriodicTrial
 
 // Copy selected rows once per geometry. Local addresses are kept for
 // scattering, but parity must come from the global mesh coordinates.
-template <class Selected>
-void compact_panel(const PanelTile& src, PanelTile& dst, bool points, Selected selected)
+template <class Selected, class Real>
+void compact_panel(const PanelTile& src, PanelTile& dst, bool points, Selected selected,
+                   std::vector<Real>& columns)
 {
     if (src.orbitals.empty()) { return; }
+    // Prefix counts project any half-open support interval directly
+    // into the selected row order, including an empty intersection.
     std::vector<int> rows;
+    const int boundaries = src.rows + 1;
+    std::vector<int> prefix(boundaries, 0);
     for (int i = 0; i < src.rows; ++i)
     {
-        if (selected(src.index[i]))
+        const bool keep = selected(src.index[i]);
+        prefix[i + 1] = prefix[i] + int(keep);
+        if (keep)
         {
             rows.push_back(i);
             dst.index.push_back(src.index[i]);
@@ -190,17 +197,18 @@ void compact_panel(const PanelTile& src, PanelTile& dst, bool points, Selected s
     dst.rows = static_cast<int>(rows.size());
     dst.cols = src.cols;
     dst.atoms = src.atoms;
-    dst.orbitals.resize(std::size_t(dst.rows) * dst.cols);
+    const std::size_t count = std::size_t(dst.rows) * dst.cols;
+    columns.resize(count);
     for (const auto& a : src.atoms)
     {
-        double* out = dst.orbitals.data() + a.start * dst.rows;
+        Real* out = columns.data() + a.start * dst.rows;
         for (int i : rows)
         {
             for (int u = 0; u < a.width; ++u)
             {
                 const int offset = points ? (a.start + u) * src.rows + i
                                           : a.start * src.rows + i * a.width + u;
-                *out++ = src.orbitals[offset];
+                *out++ = static_cast<Real>(src.orbitals[offset]);
             }
         }
     }
@@ -208,15 +216,21 @@ void compact_panel(const PanelTile& src, PanelTile& dst, bool points, Selected s
         dest.reserve(pairs.size());
         for (auto pair : pairs)
         {
-            const auto first = std::lower_bound(rows.begin(), rows.end(), pair.first);
-            const auto last = std::lower_bound(first, rows.end(), pair.first + pair.rows);
+            const int first = prefix[pair.first];
+            const int last = prefix[pair.first + pair.rows];
             if (first == last) { continue; }
-            pair.first = static_cast<int>(first - rows.begin());
-            pair.rows = static_cast<int>(last - first);
+            pair.first = first;
+            pair.rows = last - first;
             dest.push_back(pair);
         }
     };
     copy_pairs(src.density, dst.density);
     copy_pairs(src.potential, dst.potential);
+}
+
+template <class Selected>
+void compact_panel(const PanelTile& src, PanelTile& dst, bool points, Selected selected)
+{
+    compact_panel(src, dst, points, selected, dst.orbitals);
 }
 } // namespace ModuleGint

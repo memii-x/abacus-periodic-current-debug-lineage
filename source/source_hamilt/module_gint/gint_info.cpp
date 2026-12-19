@@ -85,11 +85,27 @@ const DivideInfo* GintInfo::paired_grid() const
 
 // An unchanged FFT slab is already a valid interpolation domain. Only
 // an actual redistribution needs import/export or a second density buffer.
-const DivideInfo* GintInfo::trial_layout() const
+bool GintInfo::matches_native_slab(int nx, int ny, int nz, int first, int planes, int points) const
+{
+    if (!automatic_scalar_ || !divide_info_ || paired_grid() || planes <= 0 || points <= 0)
+    {
+        return false;
+    }
+    const auto& cell = *unitcell_info_;
+    const auto& local = *localcell_info_;
+    const int depth = cell.get_bgrid_info()->get_nmz();
+    return nx == cell.get_nmx() && ny == cell.get_nmy() && nz == cell.get_nmz()
+        && first == local.get_startidx_bz() * depth && planes == divide_info_->fft_planes()
+        && local.get_startidx_bx() == 0 && local.get_startidx_by() == 0
+        && local.get_nbx() == cell.get_nbx() && local.get_nby() == cell.get_nby()
+        && points == local.get_mgrids_num() && 1LL * nx * ny * planes == points;
+}
+
+const DivideInfo* GintInfo::trial_layout(bool native) const
 {
     if (paired_grid()) { return paired_grid(); }
     const char* mode = std::getenv("ABACUS_RT_SLAB");
-    if (!divide_info_ || !PeriodicTrial::use_native_slab(mode, recovered_ranks_)) { return nullptr; }
+    if (!divide_info_ || (!native && !PeriodicTrial::use_native_slab(mode, recovered_ranks_))) { return nullptr; }
     const auto& local = *localcell_info_;
     if (local.get_startidx_bx() || local.get_startidx_by()
         || local.get_nbx() != unitcell_info_->get_nbx() || local.get_nby() != unitcell_info_->get_nby())

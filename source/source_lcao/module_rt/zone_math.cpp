@@ -474,7 +474,7 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlock
     }
 }
 
-void ZoneMath::add_density(ZoneBlocks& total,const int* ids)
+void ZoneMath::add_density(ZoneBlocks& total, const int* ids, double* scalar)
 {
     const int size = static_cast<int>(graphs_.density.pairs().size());
 #ifdef _OPENMP
@@ -507,9 +507,29 @@ void ZoneMath::add_density(ZoneBlocks& total,const int* ids)
             z=sub.data();
         }
         multiply(area, nr, count_, work.packed.data(), z, work.output.data(), true);
-        for (int i = 0; i < area * nr; ++i)
+        // Each pair owns disjoint image blocks. Keep the same complex
+        // product and k tile order, but accumulate only the requested part.
+        const int length = area * nr;
+        if (!scalar)
         {
-            total[p.offset + i] += work.output[i];
+            for (int i = 0; i < length; ++i)
+            {
+                total[p.offset + i] += work.output[i];
+            }
+        }
+        else if (start_ == 0)
+        {
+            for (int i = 0; i < length; ++i)
+            {
+                scalar[p.offset + i] = 0.0 + work.output[i].real();
+            }
+        }
+        else
+        {
+            for (int i = 0; i < length; ++i)
+            {
+                scalar[p.offset + i] += work.output[i].real();
+            }
         }
     }
 }
@@ -552,7 +572,7 @@ void ZoneMath::probe(const ZoneBlocks& h, const ZoneBlocks& anchor, std::vector<
             });
         }
         for(int k=0;k<count_;++k) if(errors[k]) std::rethrow_exception(errors[k]);
-        add_density(total,ids);
+        add_density(total, ids, nullptr);
     }
     pauli(graphs_.density,total,out);
 }
@@ -662,20 +682,27 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
     const bool arena = form_density && graphs_.density.kind() == ZoneBasis::Scalar
         && zone_policy::selected(mode, "arena", zone_policy::automatic());
 
-    // Only [0, threads_) belong to workers. Reserve one more slot for the
-    // whole sweep, including all k tiles. No worker references are live here.
+    out.plane_points = plane_ && !full ? plane_->size() : 0;
+    // Plane transforms still need a complex workspace. Empty owners
+    // must explicitly contribute zeros, including after a previous call.
+    const bool direct_real = arena && !out.plane_points && nk > 0 && size > 0;
+    double* scalar = nullptr;
+    if (direct_real)
+    {
+        out.pauli.resize(size);
+        scalar = out.pauli.data();
+    }
+    const bool shared_workspace = arena && !direct_real;
     const std::size_t shared_slot = threads_;
-    if (arena && scratch_.size() == shared_slot)
+    if (shared_workspace && scratch_.size() == shared_slot)
     {
         scratch_.emplace_back();
     }
     const std::size_t transient = arena ? 0 : size;
     ZoneBlocks temporary(transient);
-    ZoneBlocks& total = arena ? scratch_[shared_slot].output : temporary;
-    if (arena)
+    ZoneBlocks& total = shared_workspace ? scratch_[shared_slot].output : temporary;
+    if (shared_workspace)
     {
-        // Both the plane and direct inverse transforms accumulate with +=.
-        // Reset every element, also on ranks whose local k count is zero.
         if (total.size() != size)
         {
             total.assign(size, Scalar{});
@@ -694,7 +721,6 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
     out.series_hits = 0;
     out.recovered_k = 0;
     out.max_defect_squared = 0.0;
-    out.plane_points = plane_ && !full ? plane_->size() : 0;
     for (start_ = 0; start_ < nk; start_ += count_)
     {
         count_ = std::min(tile_width, nk - start_);
@@ -730,8 +756,12 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
         }
         else
         {
-            add_density(total, nullptr);
+            add_density(total, nullptr, scalar);
         }
+    }
+    if (direct_real)
+    {
+        return;
     }
     if (!form_density)
     {

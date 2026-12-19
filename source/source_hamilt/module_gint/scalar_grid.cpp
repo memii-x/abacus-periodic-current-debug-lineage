@@ -748,7 +748,7 @@ void potential(const PanelTile& t, const double* v, double dr3, double* weighted
 }
 
 // Only increments enter the float products. The reference and its inputs
-// remain double. Each worker converts one tile into private scratch.
+// remain double. Only full-grid refreshes need a private conversion.
 struct ResidualPanel
 {
     alignas(64) float buffer[limit * widest];
@@ -837,6 +837,8 @@ void prepare_masks(const std::vector<PanelTile>& tiles, PanelResponse& response,
     {
         response.compact.clear();
         response.compact.resize(tiles.size());
+        response.sampled_orbitals.clear();
+        if (response.residual_products) { response.sampled_orbitals.resize(tiles.size()); }
         std::size_t full = 0;
         std::size_t sampled = 0;
         const auto select = [&](int index) { return response.selected[index] != 0; };
@@ -851,7 +853,11 @@ void prepare_masks(const std::vector<PanelTile>& tiles, PanelResponse& response,
 #pragma omp parallel for schedule(dynamic) reduction(+:full,sampled)
         for (int i = 0; i < static_cast<int>(tiles.size()); ++i)
         {
-            compact_panel(tiles[i], response.compact[i], points, select);
+            if (response.residual_products)
+            {
+                compact_panel(tiles[i], response.compact[i], points, select, response.sampled_orbitals[i]);
+            }
+            else { compact_panel(tiles[i], response.compact[i], points, select); }
             full += cost(tiles[i]);
             sampled += cost(response.compact[i]);
         }
@@ -1587,21 +1593,22 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     {
         const auto& ops = mixed::kernels<false, float>();
         const bool full = response->mesh.refreshing();
-        const auto width = max_tile(full ? tiles_ : response->compact);
-        std::unique_ptr<float[]> phi(new float[workers*width]);
+        const auto width = full ? max_tile(tiles_) : 0;
+        std::unique_ptr<float[]> phi(full ? new float[workers * width] : nullptr);
         std::unique_ptr<float[]> matrix(new float[PanelLayout::offset(size_, extended_) + 15]);
         mixed::pack(dm, PanelLayout::start(matrix.get()), workers, false, response->work.data(), extended_);
         if (full) { std::copy_n(dm.get_wrapper(), size_, response->density.input.begin()); }
 #pragma omp parallel num_threads(workers)
         {
             mixed::ResidualPanel worker;
-            float* columns = phi.get() + width*worker_id();
+            float* scratch_tile = full ? phi.get() + width * worker_id() : nullptr;
 #pragma omp for schedule(dynamic)
             for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
             {
                 const auto& t = response->trial_tile(tiles_[i], i);
-                if (t.orbitals.empty()) { continue; }
-                worker.convert(t, full && points_, columns);
+                if (t.atoms.empty()) { continue; }
+                if (full) { worker.convert(t, points_ != nullptr, scratch_tile); }
+                const float* columns = full ? scratch_tile : response->sampled_orbitals[i].data();
                 worker.deposit(t, columns, PanelLayout::start(matrix.get()), rho, ops, extended_);
             }
         }
@@ -1765,9 +1772,9 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
     }
     const bool narrow = sampled && response->narrow();
     const bool full = narrow && response->mesh.refreshing();
-    const auto width = narrow ? max_tile(full ? tiles_ : response->compact) : 0;
+    const auto width = full ? max_tile(tiles_) : 0;
     const auto* ops = narrow ? &mixed::kernels<true, float>() : nullptr;
-    std::unique_ptr<float[]> phi(narrow ? new float[width*workers] : nullptr);
+    std::unique_ptr<float[]> phi(full ? new float[width * workers] : nullptr);
     std::unique_ptr<float[]> contributions(narrow ? new float[span*workers + 15] : nullptr);
     double* const totals = PanelLayout::start(partial.get());
     float* const increments = narrow ? PanelLayout::start(contributions.get()) : nullptr;
@@ -1791,9 +1798,10 @@ bool PauliGrid::scalar_potential(const double* vl, double dr3, Bank& hr) const
             if (narrow)
             {
                 const auto& t = response->trial_tile(tiles_[i], i);
-                if (t.orbitals.empty()) { continue; }
-                float* columns = phi.get() + me*width;
-                worker.convert(t, full && points_, columns);
+                if (t.atoms.empty()) { continue; }
+                float* scratch_tile = full ? phi.get() + me * width : nullptr;
+                if (full) { worker.convert(t, points_ != nullptr, scratch_tile); }
+                const float* columns = full ? scratch_tile : response->sampled_orbitals[i].data();
                 worker.project(t, columns, vl, dr3, change, *ops, extended_);
             }
             else if (jit_) shape->potential(tiles_[i], vl, dr3, work, out);

@@ -1157,6 +1157,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool drift_fit = false;
     ModuleGint::PanelResponse panel_response;
     bool response_ready = false;
+    std::unique_ptr<module_rt::DensitySecants> full_history;
     bool host_trials = false;
     bool blocked_fit = false;
     bool reciprocal_fit = false;
@@ -1192,8 +1193,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const bool fresh = ordinary && !input.fixed_atoms && this->chr.nrxx > 0;
         const bool mobile = eligible && secants && fresh && input.estep_per_md == 1
             && input.mdp.md_type == "nve" && !ucell.cell_parameter_updated;
-        // Build secants from full trials after arrival at this geometry.
-        // No panel approximation or cross-geometry response on this path.
+        // All directions published to a later geometry come from
+        // differences of full trials at a single geometry.
         bool local_drift = false;
         bool local_host = false;
 #ifdef __MPI
@@ -1273,6 +1274,36 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             scf_log << "RT_SCF_RECYCLE q=" << this->totstep << " rank=" << secants->recycled_rank() << '\n';
         }
         enabled = fit || missing[0] == 0;
+#ifdef __MPI
+        if (recycle && drift_fit)
+        {
+            // The original geometry, charge and FFT arrays must cover
+            // the same slab. A local refusal keeps the full map everywhere.
+            const auto& pw = *this->pw_rhod;
+            const int local_points = this->chr.nrxx;
+            int use_native = choose_fit && !prefer_grid && !input.scf_os_stop
+                && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
+                && !std::getenv("ABACUS_RT_SLAB") && !std::getenv("ABACUS_RT_CHECK")
+                && !std::getenv("ABACUS_RT_GRID") && input.out_freq_elec > 4
+                && this->maxniter >= 3 && !pw.gamma_only && pw.npw > 0
+                && pw.nx >= 4 && pw.ny >= 4 && pw.nz >= 4
+                && pw.nx % 2 == 0 && pw.ny % 2 == 0 && pw.nz % 2 == 0
+                && this->gint_info_ && this->gint_info_->matches_native_slab(
+                    pw.nx, pw.ny, pw.nz, pw.startz_current, pw.nplane, local_points);
+            Parallel_Reduce::reduce_min(use_native);
+            if (use_native)
+            {
+                full_history.reset(new module_rt::DensitySecants);
+                full_history->begin(this->totstep, local_points, input.mixing_ndim, false);
+                panel_response.native_slab = true;
+                panel_response.mesh.interlace(pw);
+                panel_response.sampled = true;
+                panel_response.residual_products = true;
+                mesh_sequence = true;
+                response_ready = true;
+            }
+        }
+#endif
         if (fit_start && !recycle && (!drift_fit || single_fit))
         {
             const char* request = std::getenv("ABACUS_RT_RESPONSE");
@@ -1330,7 +1361,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     module_rt::ScfCheckHistory checks;
     checks.step = this->totstep;
     const auto* prior_checks = previous_response ? &previous_response->checks : nullptr;
-    if (panel_response.residual_products)
+    if (full_history)
+    {
+        // Only the second iteration may use the interlaced residual.
+        full_at = 3;
+    }
+    else if (panel_response.residual_products)
     {
         const char* value = std::getenv("ABACUS_RT_CHECK");
         const std::string policy = value ? value : "";
@@ -1441,8 +1477,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (preview)
         {
             const bool early = adaptive && checks.check_next(iter, this->scf_thr, prior_checks, price);
-            const bool more = host_trials ? module_rt::zone_policy::host_trial(this->drho, this->scf_thr)
-                                          : this->drho > this->scf_thr;
+            bool more = host_trials ? module_rt::zone_policy::host_trial(this->drho, this->scf_thr)
+                                    : this->drho > this->scf_thr;
+            if (full_history)
+            {
+                more = iter == 1 && module_rt::zone_policy::early_residual_trial(this->drho, this->scf_thr);
+            }
             int status[] = {!panel_response.complete() || !more, !early};
             Parallel_Reduce::reduce_all(status, 2);
             response_ready = !status[0] && status[1] != 0;
@@ -1487,7 +1527,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (fit && !direct_step.fallback())
         {
             const auto fit_start_time = ac::now();
-            const bool propose = this->drho >= this->scf_thr;
+            if (full_history && !proposal)
+            {
+                full_history->record_full(this->chr.rho_save[0], this->chr.rho[0]);
+            }
+            // A small sampled residual may still suggest the next input.
+            // Only the independent full-resolution map is carried forward.
+            const bool propose = this->drho >= this->scf_thr || (full_history && proposal);
             if (drift_fit && input.nspin > 1)
             {
                 secants->observe_spin(this->chr.rho_save, this->chr.rho, input.nspin, propose, correction);
@@ -1725,7 +1771,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (recycle && conv_esolver && secants->rank() > 0)
     {
         this->accepted_response_.reset(new module_rt::DensitySecants());
-        secants->publish(*this->accepted_response_, this->accepted_source_version_, std::move(response_layout));
+        auto& source = full_history ? *full_history : *secants;
+        if (full_history)
+        {
+            scf_log << "RT_SCF_FULL_HISTORY q=" << this->totstep << " rank=" << source.rank() << '\n';
+        }
+        source.publish(*this->accepted_response_, this->accepted_source_version_, std::move(response_layout));
     }
     return conv_esolver;
 }

@@ -41,7 +41,7 @@ void cal_gint_vl(
 #ifdef __MPI
         const auto* split = Gint::get_gint_info().paired_grid();
         auto* trial = PanelResponse::active();
-        const auto* layout = trial && trial->sampled ? Gint::get_gint_info().trial_layout() : nullptr;
+        const auto* layout = trial && trial->sampled ? Gint::get_gint_info().trial_layout(trial->native_slab) : nullptr;
         if (layout)
         {
             if (!trial->mapped)
