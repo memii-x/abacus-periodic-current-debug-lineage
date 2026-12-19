@@ -7,6 +7,9 @@
 #include "source_base/global_function.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
 
 /************************************************
  *  unit test of functions in read_wfc_nao.cpp
@@ -321,6 +324,143 @@ TEST_F(ReadWfcNaoTest, ReadBinaryComplex)
         EXPECT_DOUBLE_EQ(psi_read(0, 0, 0).imag(), coefficients[0].imag());
     }
 }
+
+
+#ifndef _WIN32
+TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
+{
+    const int nk = 3;
+    const int nbands = 2;
+    const int nlocal = 3;
+    const int step = 6;
+    Parallel_Orbitals para;
+    initialize_parallel_orbitals(para, nlocal, nbands);
+    const std::vector<int> mapping = {0, 1, 2};
+    std::vector<ModuleBase::Vector3<double>> points(nk);
+    ModuleBase::matrix energies(nk, nbands);
+    ModuleBase::matrix weights(nk, nbands);
+    psi::Psi<std::complex<double>> original;
+    original.resize(nk, para.ncol_bands, para.nrow_bands);
+    for (int k = 0; k < nk; ++k)
+    {
+        points[k].x = k * 0.125;
+        for (int b = 0; b < nbands; ++b)
+        {
+            energies(k, b) = k + 0.1 * b;
+            weights(k, b) = 1.0 / (k + b + 1);
+        }
+        for (int b = 0; b < para.ncol_bands; ++b)
+        {
+            for (int i = 0; i < para.nrow_bands; ++i)
+            {
+                const double value = 10.0 * my_rank + k + 0.1 * b + 0.01 * i;
+                original(k, b, i) = {value, -value};
+            }
+        }
+    }
+    const std::string directory = binary_test_dir + "WFC/";
+    const std::string tar = directory + "wfg7_nao.tar";
+    ModuleBase::GlobalFunc::MAKE_DIR(directory);
+    const char* zone = std::getenv("ABACUS_RT_ZONE");
+    const char* option = std::getenv("ABACUS_RT_WFC");
+    const std::string old_zone = zone ? zone : "";
+    const std::string old_option = option ? option : "";
+    const bool had_zone = zone != nullptr;
+    const bool had_option = option != nullptr;
+    setenv("ABACUS_RT_ZONE", "auto", 1);
+    setenv("ABACUS_RT_WFC", "tar", 1);
+    ModuleIO::write_wfc_nao_to_dir(binary_test_dir, 2, false, original, energies, weights, points,
+                                    mapping, nk, para, 1, step);
+    ModuleIO::write_wfc_nao_to_dir(directory, 2, false, original, energies, weights, points,
+                                    mapping, nk, para, 1, step, true);
+    if (had_zone)
+    {
+        setenv("ABACUS_RT_ZONE", old_zone.c_str(), 1);
+    }
+    else
+    {
+        unsetenv("ABACUS_RT_ZONE");
+    }
+    if (had_option)
+    {
+        setenv("ABACUS_RT_WFC", old_option.c_str(), 1);
+    }
+    else
+    {
+        unsetenv("ABACUS_RT_WFC");
+    }
+
+    ModuleBase::matrix ekb(nk, nbands);
+    ModuleBase::matrix wg(nk, nbands);
+    psi::Psi<std::complex<double>> restored;
+    const auto load = [&]() {
+        return ModuleIO::read_wfc_nao(binary_test_dir, para, restored, ekb, wg, mapping, nk, 1, true, 0, step);
+    };
+    ASSERT_TRUE(load());
+    for (int k = 0; k < nk; ++k)
+    {
+        for (int b = 0; b < nbands; ++b)
+        {
+            EXPECT_EQ(energies(k, b), ekb(k, b));
+            EXPECT_EQ(weights(k, b), wg(k, b));
+        }
+        for (int b = 0; b < para.ncol_bands; ++b)
+        {
+            for (int i = 0; i < para.nrow_bands; ++i)
+            {
+                EXPECT_EQ(original(k, b, i), restored(k, b, i));
+            }
+        }
+    }
+
+    const std::string conflict = directory + "wfk3g7_nao.dat";
+    if (my_rank == 0)
+    {
+        std::ifstream packed(tar, std::ios::binary);
+        for (int k = 1; k <= nk; ++k)
+        {
+            const auto file = binary_test_dir + "wfk" + std::to_string(k) + "g7_nao.dat";
+            std::ifstream loose(file, std::ios::binary);
+            const std::string bytes((std::istreambuf_iterator<char>(loose)), std::istreambuf_iterator<char>());
+            EXPECT_FALSE(bytes.empty());
+            std::string data(bytes.size(), 0);
+            packed.seekg(512, std::ios::cur);
+            if (!data.empty())
+            {
+                packed.read(&data[0], data.size());
+            }
+            EXPECT_EQ(data, bytes);
+            const auto padding = (512 - bytes.size() % 512) % 512;
+            packed.seekg(padding, std::ios::cur);
+            loose.close();
+            std::remove(file.c_str());
+        }
+        std::ofstream stale(conflict, std::ios::binary);
+        stale << "stale";
+    }
+    EXPECT_FALSE(load());
+    if (my_rank == 0)
+    {
+        std::remove(conflict.c_str());
+        std::ofstream partial(tar + ".part", std::ios::binary);
+        partial << "interrupted";
+    }
+    EXPECT_FALSE(load());
+    if (my_rank == 0)
+    {
+        const std::string partial = tar + ".part";
+        std::remove(partial.c_str());
+        std::ofstream damaged(tar, std::ios::binary | std::ios::app);
+        damaged << 'x';
+    }
+    EXPECT_FALSE(load());
+    if (my_rank == 0)
+    {
+        std::remove(tar.c_str());
+        std::remove(directory.c_str());
+    }
+}
+#endif
 
 TEST_F(ReadWfcNaoTest, ReadBinaryPart)
 {

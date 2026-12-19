@@ -225,6 +225,13 @@ void transferSerials2Parallels(const hamilt::HContainer<TR>& hR_s, hamilt::HCont
     int my_rank, size;
     MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
+    // A singleton has just one serial grid. Use the single-grid exchange
+    // to preserve the orbital mapping without an all-to-all with self.
+    if (size == 1)
+    {
+        transferSerial2Parallels(hR_s, hR_p, 0);
+        return;
+    }
 
     hamilt::HTransSerial<TR> trans_s(size, const_cast<hamilt::HContainer<TR>*>(&hR_s));
     hamilt::HTransPara<TR> trans_p(size, hR_p);
@@ -409,6 +416,13 @@ void transferParallels2Serials(const hamilt::HContainer<TR>& hR_p, hamilt::HCont
     int my_rank, size;
     MPI_Comm_rank(MPI_COMM_WORLD, &my_rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
+    // A singleton has just one serial grid. Use the single-grid exchange
+    // to preserve the orbital mapping without an all-to-all with self.
+    if (size == 1)
+    {
+        transferParallels2Serial(hR_p, hR_s, 0);
+        return;
+    }
 
     hamilt::HTransPara<TR> trans_p(size, const_cast<hamilt::HContainer<TR>*>(&hR_p));
     hamilt::HTransSerial<TR> trans_s(size, hR_s);

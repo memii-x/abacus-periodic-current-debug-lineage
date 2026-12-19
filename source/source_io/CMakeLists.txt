@@ -73,6 +73,7 @@ if(ENABLE_LCAO)
       module_wf/get_wf_lcao.cpp
       module_wf/read_wfc_nao.cpp
       module_wf/write_wfc_nao.cpp
+      module_wf/wfc_nao_tar.cpp
       module_dm/write_dmk.cpp
       module_dm/write_dmr.cpp
       module_qo/to_qo_kernel.cpp

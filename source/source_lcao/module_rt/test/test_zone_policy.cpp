@@ -196,6 +196,12 @@ int main()
     assert(!Scope::covers(16 * 32 * 32 - 1, 32, 16));
     assert(Scope::covers(16 * 32 * 32, 32, 16));
     assert(Scope::covers(5000, 25, 8));
+    assert(conservative_fit(false, 1, 1.e-6));
+    assert(!conservative_fit(false, 1, 1.e-8));
+    assert(conservative_fit(true, 1, 1.e-10));
+    assert(!conservative_fit(false, 4, 1.e-6));
+    assert(!prefer_grid_response(208, 96 * 96 * 96));
+    assert(prefer_grid_response(372, 100 * 100 * 50));
     assert(drift_fit(true, nullptr, nullptr, false));
     assert(!drift_fit(true, nullptr, nullptr, true));
     assert(drift_fit(true, "drift", nullptr, true));

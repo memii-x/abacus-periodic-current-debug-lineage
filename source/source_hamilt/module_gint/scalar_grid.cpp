@@ -1469,7 +1469,7 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
     // Every admitted block contains at least minimum_block AO pairs,
     // so integer division maps distinct starts to distinct slots.
     const char* compact = std::getenv("ABACUS_RT_GRID_COMPACT");
-    if (plan->extended_ && !plan->blocks_.empty()
+    if (variable && !plan->blocks_.empty()
         && (compact ? std::strcmp(compact, "on") == 0 : automatic))
     {
         try
@@ -1482,7 +1482,7 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
                 span += block.rows * mixed::pitch(block.cols);
             }
             span = (span + 7) & ~std::size_t(7);
-            if (span < PanelLayout::offset(plan->size_, true))
+            if (span < PanelLayout::offset(plan->size_, plan->extended_))
             {
                 plan->potential_offsets_.swap(offsets);
                 plan->potential_span_ = span;

@@ -122,9 +122,23 @@ inline bool share_position(const char* request, bool moving, bool prepared, bool
                    : automatic_mode && (!moving || prepared);
 }
 Motion motion(bool moving, bool automatic_mode, const char* prediction);
-inline bool drift_fit(bool prepared, const char* scf, const char* prediction, bool gaussian_seed)
+// In a loose scalar SCF the force correction can still resolve the
+// residual. Keep the original mixer unless the user explicitly selects a fit.
+inline bool conservative_fit(bool gaussian_seed, int spin, double threshold)
 {
-    return prepared && selected(scf, "drift", !gaussian_seed) && motion(true, true, prediction) == Motion::Predict;
+    return gaussian_seed || (spin == 1 && threshold > 1.e-8);
+}
+
+// Compare one dense complex AO block with one real grid field. This is a
+// performance crossover only. Actual grid coverage is checked collectively.
+inline bool prefer_grid_response(int orbitals, int points)
+{
+    return points > 0 && 8LL * orbitals * orbitals >= points;
+}
+
+inline bool drift_fit(bool prepared, const char* scf, const char* prediction, bool conservative)
+{
+    return prepared && selected(scf, "drift", !conservative) && motion(true, true, prediction) == Motion::Predict;
 }
 const char* description(Reason reason);
 } // namespace zone_policy

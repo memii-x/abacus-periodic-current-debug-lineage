@@ -73,6 +73,7 @@
 #include "source_lcao/module_rt/native_restart_contract.h"
 #include "source_lcao/module_rt/imag_time_native_seed.h"
 #include "source_lcao/module_rt/native_endpoint_hs.h"
+#include "source_lcao/module_rt/scalar_restart.h"
 #include "source_lcao/module_rt/native_endpoint_dftu.h"
 #include "source_pw/module_pwdft/dftu_base.h"
 #include "source_pw/module_pwdft/dftu_base_io.h"
@@ -91,11 +92,48 @@
 #include "source_lcao/module_ri/rt_unitary_density.h"
 #endif
 
+#if defined(__MKL) && defined(_OPENMP)
+#include <mkl_service.h>
+#endif
+
 namespace ModuleESolver
 {
 using ModuleSymmetry::select_rt_field_operations;
 namespace
 {
+// The outer OpenMP team distributes independent contractions and solves.
+// A forced inner team can invalidate a batched solve even in the initial readout.
+class ZoneBlasScope
+{
+  public:
+    ZoneBlasScope(const ZoneBlasScope&) = delete;
+    ZoneBlasScope& operator=(const ZoneBlasScope&) = delete;
+
+    ZoneBlasScope()
+    {
+#if defined(__MKL) && defined(_OPENMP)
+        if (module_rt::zone_policy::automatic() && mkl_get_max_threads() > 1)
+        {
+            previous_ = mkl_get_max_threads();
+            mkl_set_num_threads(1);
+        }
+#endif
+    }
+
+    ~ZoneBlasScope()
+    {
+#if defined(__MKL) && defined(_OPENMP)
+        if (previous_ > 0)
+        {
+            mkl_set_num_threads(previous_);
+        }
+#endif
+    }
+
+  private:
+    int previous_ = 0;
+};
+
 std::array<int, 3> rt_candidate_grid_blocks(const std::array<int, 3>& dimensions,
     const std::array<int, 3>& configured_blocks, const int pool_processes)
 {
@@ -1078,11 +1116,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         && !position_mode && module_rt::zone_policy::automatic() && this->pv.get_block_size() % 2 == 0
         && (ModuleRT::ordinary_soc_layout(input)
             || (ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)));
+    const bool current_geometry = prepared_drift
+        || (scalar_positions && use_td_moving_gauge && istep > 0 && input.estep_per_md == 1);
     const bool share_positions = ordinary && (scalar_positions || spinor_positions)
         && input.td_stype == 2 && TD_info::out_current == 2
         && input.device == "cpu" && input.calculation == "md"
         && this->response_phase_ == ResponseWorkerPhase::Unprepared
-        && module_rt::zone_policy::share_position(position_mode, this->use_td_moving_gauge, prepared_drift,
+        && module_rt::zone_policy::share_position(position_mode, this->use_td_moving_gauge, current_geometry,
             module_rt::zone_policy::automatic() && !input.td_orthonormalize_diagnostics
             && !input.td_sewing_diagnostics && input.kpar == 1 && input.bndpar == 1);
     const TD_info* position_owner = share_positions ? this->td_p : nullptr;
@@ -1139,12 +1179,24 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         bool local_drift = false;
 #ifdef __MPI
         const char* prediction = std::getenv("ABACUS_RT_PREDICT");
+        // A single electronic step prepares its geometry in runner, outside
+        // the split-interval loop. Only fit trials at this same geometry.
+        const bool single_step = use_td_moving_gauge && istep > 0 && input.estep_per_md == 1
+            && input.nspin == 1 && input.smearing_method == "fixed";
+        const bool at_geometry = prepared_drift || single_step;
+        const bool conservative = module_rt::zone_policy::conservative_fit(frozen_drift, input.nspin, this->scf_thr);
         local_drift = secants && fresh && !predictor && !ucell.cell_parameter_updated && input.symmetry == "-1"
             && this->chr.nspin == input.nspin && this->chr.nrxx <= std::numeric_limits<int>::max() / input.nspin
             && (module_rt::zone_policy::spatial_layout(input) || (spinor_drift && module_rt::zone_policy::automatic()))
-            && module_rt::zone_policy::drift_fit(prepared_drift, mode, prediction, frozen_drift);
+            && module_rt::zone_policy::drift_fit(at_geometry, mode, prediction, conservative);
 #endif
         const char* history = std::getenv("ABACUS_RT_DRIFT_HISTORY");
+        const bool single_fit = local_drift && use_td_moving_gauge && input.estep_per_md == 1 && input.nspin == 1;
+        const bool has_override = std::getenv("ABACUS_RT_FIT") || std::getenv("ABACUS_RT_RESPONSE") || history || mode;
+        const bool choose_fit = single_fit && !has_override;
+        const bool prefer_grid = choose_fit && module_rt::zone_policy::prefer_grid_response(
+            this->pv.get_global_row_size(), this->pw_rhod->nxyz);
+        const bool reuse_fit = module_rt::zone_policy::selected(history, "secants", choose_fit && !prefer_grid);
         int missing[11] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
@@ -1156,7 +1208,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                           !(mobile && mode && std::string(mode) == "contracting"),
                           !local_drift,
                           !(local_drift && !input.shg_imag_time && !input.dft_plus_u
-                            && history && std::string(history) == "secants")};
+                            && reuse_fit)};
         Parallel_Reduce::reduce_all(missing, 11);
         drift_fit = missing[9] == 0;
         contracting = drift_fit || missing[8] == 0;
@@ -1184,14 +1236,16 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             scf_log << "RT_SCF_RECYCLE q=" << this->totstep << " rank=" << secants->recycled_rank() << '\n';
         }
         enabled = fit || missing[0] == 0;
-        if (fit_start && !recycle && !drift_fit)
+        if (fit_start && !recycle && (!drift_fit || single_fit))
         {
             const char* request = std::getenv("ABACUS_RT_RESPONSE");
-            const bool allow = mobile && !input.scf_os_stop && input.symmetry == "-1"
+            if (prefer_grid) { request = "residual"; }
+            const bool allow = (mobile || single_fit) && !input.scf_os_stop && input.symmetry == "-1"
                 && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
                 && input.out_freq_elec > 4 && !predictor && request;
             const char* study = std::getenv("ABACUS_RT_FIT");
-            const bool blocking = mobile && density_channels && study;
+            if (prefer_grid) { study = "field_reuse"; }
+            const bool blocking = (mobile || single_fit) && density_channels && study;
             int unavailable[] = {!(allow && std::string(request) == "pair"),
                                  !(allow && std::string(request) == "wide"),
                                  !(blocking && std::string(study) == "blocks"),
@@ -1275,6 +1329,32 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             trace.write(reinterpret_cast<const char*>(header), sizeof(header));
         }
     }
+#ifdef __MPI
+    const bool restart_state = this->totstep > 0 && ordinary && use_td_moving_gauge
+        && module_rt::zone_policy::spatial_defaults(input) && input.cal_force
+        && input.symmetry == "-1" && input.smearing_method == "fixed"
+        && !input.mixing_dmr && !input.mixing_tau && !input.ocp && !this->exx_info_.info_global.cal_exx
+        && this->response_phase_ == ResponseWorkerPhase::Unprepared;
+    const bool at_join = input.mdp.md_restart && this->totstep == TD_info::estep_shift;
+    const bool join = restart_state && at_join;
+    const bool save_input = restart_state && !at_join && input.out_freq_td > 0 && this->totstep % input.out_freq_td == 0
+        && input.out_wfc_lcao == 2 && !input.out_app_flag && input.mdp.md_restartfreq > 0
+        && this->totstep % input.estep_per_md == 0
+        && (this->totstep / input.estep_per_md) % input.mdp.md_restartfreq == 0;
+    int state_actions[] = {join, save_input};
+    Parallel_Reduce::reduce_comm_in_place(state_actions, 2, MPI_MIN, this->pw_rhod->pool_world);
+    const auto& state_field = this->td_field_manager_->A_state_ha();
+    const module_rt::ScalarEndpoint endpoint{this->totstep, input.estep_per_md, input.td_dt, ucell, state_field};
+    const bool restored = state_actions[0] && module_rt::load_scalar_input(
+        input.read_file_dir, endpoint, *this->pw_rhod, this->chr.rho[0], this->CE);
+    if (restored)
+    {
+        // iter_init must see the original SCF input for both the Harris
+        // energy and the saved density used to test this trial.
+        this->pelec->pot->update_from_charge(&this->chr, &ucell);
+        scf_log << "RT_INPUT_RESTORED step=" << this->totstep << '\n';
+    }
+#endif
     for (int iter = 1; iter <= this->maxniter; ++iter)
     {
 
@@ -1286,6 +1366,15 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         this->iter_init(ucell, totstep, iter); // From ESolver_KS_LCAO
 
 
+#ifdef __MPI
+        if (restored)
+        {
+            // A file replay keeps the coefficients fixed. Rebuild the
+            // original input Hamiltonian before forming its output density.
+            this->p_hamilt->refresh(true);
+            this->p_hamilt->updateHk(0);
+        }
+#endif
         const bool take = micro_enabled && iter <= 2;
         if(take)spatial_probe::dual().start(this->chr.rho,this->chr.nrxx);
 
@@ -1402,6 +1491,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                                   defer_endpoint, direct);
         }
         route.mark(10);
+#ifdef __MPI
+        if (state_actions[1] && conv_esolver)
+        {
+            module_rt::save_scalar_input(endpoint_directory, endpoint, *this->pw_rhod, this->Pgrid,
+                                         this->chr.rho_save[0], this->CE);
+        }
+#endif
 
         if(predictor && conv_esolver)
         {
@@ -1973,6 +2069,7 @@ ModuleBase::Vector3<double> ESolver_KS_LCAO_TDDFT<TR, Device>::response_vector_p
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int istep)
 {
+    ZoneBlasScope threads;
     basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
     UnitCell& ucell = static_cast<UnitCell&>(basecell);
 
@@ -4109,6 +4206,7 @@ template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     BaseCell& basecell, ModuleBase::matrix& force, ModuleBase::matrix* raw_force)
 {
+    ZoneBlasScope threads;
     int skip_edm = 0;
     if (this->inp_->td_stype == 2 && this->inp_->esolver_type == "tddft")
     {

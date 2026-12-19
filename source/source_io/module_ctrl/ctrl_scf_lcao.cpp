@@ -26,7 +26,7 @@
 #include "../module_dm/write_dmk.h"                           // use ModuleIO::write_dmk()
 #include "../module_dm/write_dmr.h"                           // use ModuleIO::write_dmr()
 #include "../module_dos/write_dos_lcao.h"                      // use ModuleIO::write_dos_lcao()
-#include "../module_wf/write_wfc_nao.h"                       // use ModuleIO::write_wfc_nao()
+#include "../module_wf/write_wfc_nao.h"                       // use ModuleIO::write_wfc_nao_to_dir()
 #include "source_lcao/module_deltaspin/lambda_loop_helper.h"   // print_Mi / print_Mag_Force free functions
 #include "source_lcao/module_deltaspin/spin_constrain.h"   // use spinconstrain::SpinConstrain<TK>
 #include "source_lcao/module_operator_lcao/ekinetic.h" // use hamilt::EKinetic
@@ -151,7 +151,8 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     const bool out_app_flag = inp.out_app_flag;
     const bool gamma_only = PARAM.globalv.gamma_only_local;
     const int nspin = inp.nspin;
-    const std::string global_out_dir = PARAM.globalv.global_out_dir;
+    const auto& paths = PARAM.globalv;
+    const std::string global_out_dir = paths.global_out_dir;
 
     //------------------------------------------------------------------
     //! 1) print out density of states (DOS)
@@ -241,17 +242,24 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     //------------------------------------------------------------------
     if (elecstate::ElecStateLCAO<TK>::out_wfc_lcao)
     {
-        ModuleIO::write_wfc_nao(elecstate::ElecStateLCAO<TK>::out_wfc_lcao,
-                                out_app_flag,
-                                psi[0],
-                                pelec->ekb,
-                                pelec->wg,
-                                kv.kvec_c,
-                                kv.ik2iktot,
-                                kv.get_nkstot(),
-                                pv,
-                                nspin,
-                                istep);
+        const bool ordinary_grid = inp.esolver_type == "tddft" && inp.device == "cpu"
+                                   && inp.symmetry == "-1" && !inp.td_kpoint_symmetry
+                                   && !inp.td_fixed_sewing_frame && inp.kpar == 1 && inp.bndpar == 1
+                                   && inp.diago_proc == paths.nproc;
+        const auto& directory = out_app_flag ? paths.global_out_dir : paths.global_wfc_dir;
+        ModuleIO::write_wfc_nao_to_dir(directory,
+                                       elecstate::ElecStateLCAO<TK>::out_wfc_lcao,
+                                       out_app_flag,
+                                       psi[0],
+                                       pelec->ekb,
+                                       pelec->wg,
+                                       kv.kvec_c,
+                                       kv.ik2iktot,
+                                       kv.get_nkstot(),
+                                       pv,
+                                       nspin,
+                                       istep,
+                                       ordinary_grid);
     }
 
     //------------------------------------------------------------------

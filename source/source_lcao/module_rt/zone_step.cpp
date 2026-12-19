@@ -717,13 +717,14 @@ void ZoneStep::emit(State& t, Density& target, int iteration, std::ostream& log)
         for (int k = 0; k < t.nk; ++k)
         {
             log << "RT_OCCUPIED_LOWDIN step=" << step_ << " k=" << t.offset + k << " selected=" << t.occupied
-                << " bands=" << t.bands << " apply=1 metric=endpoint" << std::endl;
+                << " bands=" << t.bands << " apply=1 metric=endpoint" << '\n';
             if (t.occupied != t.bands)
             {
                 log << "RT_OCCUPIED_PROPAGATION rhs=" << t.occupied << " total=" << t.bands
-                    << " backend=CPU" << std::endl;
+                    << " backend=CPU" << '\n';
             }
         }
+        log.flush();
     }
     if (representatives_)
     {

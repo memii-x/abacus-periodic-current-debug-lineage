@@ -70,6 +70,31 @@ Unordered indices, repeated names, append mode and real wavefunctions
 use the serial path. ABACUS_RT_WFC=off disables batching, and batch
 requests it independently of propagation.
 
+For ordinary full-grid CPU TDDFT with symmetry disabled, one k pool,
+one band group and spin 1, set both `ABACUS_RT_ZONE=auto` and
+`ABACUS_RT_WFC=tar` on all ranks to pack numbered, non-appended
+complex binary wavefunctions. At least two k points in canonical order
+are required. Records larger than the ustar size limit use loose files.
+The regular output controller selects this path. Explicit plateau,
+response and seed writers retain the existing layout.
+
+For electronic step q the root publishes `WFC/wfg<q+1>_nao.tar` by
+renaming a closed sibling .part file. Each regular member retains its
+native name and bytes. The root uses the same gather batches, a shared
+512 KiB serializer and a 2 MiB file buffer. This changes storage only.
+Field and MD restart files still need to match q. Keep a single writer
+per directory and never mix loose binary files and an archive at the
+same step. A stale .part blocks a new archive write until the owner
+has checked its provenance. Only the final name is read.
+
+The binary restart reader recognizes the canonical archive regardless
+of the write setting. It rejects a conflicting layout, an invalid
+member sequence, a bad header, inconsistent dimensions or a missing
+trailer. Tar checksums cover headers only. For older binaries, extract
+the archive into an empty WFC directory under a separate restart root
+and retain the matching companion files. Do not repack the archive
+with an external tool for direct reading.
+
 Extended full-grid potential products use private buffers for the
 stored upper-image blocks. The original native offsets still select
 both Hamiltonian destinations. Use `ABACUS_RT_GRID_COMPACT=off` for
@@ -300,3 +325,72 @@ only the next grid trial. The full trial DMR, endpoint U projection,
 occupations, force and convergence test retain the host path.
 RT_SCF reports drift_soc. PREDICT=off disables the fit independently of
 the moving-basis connection and k-point column handoff.
+
+## Ordinary moving scalar CPU runs
+
+The automatic CPU runner owns the outer OpenMP team. On MKL builds it
+limits the inner BLAS team for the duration of the runner and the
+accepted force calculation and restores the previous limit on return.
+This assumes a single simulation in a process. A separate one-rank
+container transfer uses the existing single-destination operation.
+It avoids a self-directed Alltoallv in the one-process BLACS grid.
+Multi-rank redistribution is unchanged.
+
+An M=1 geometry is prepared by the runner, while the M>1 drift is
+prepared in the interval loop. Both can share position integrals among
+trials at the same geometry only. Variable-width scalar grid blocks
+use compact thread-private buffers when they reduce allocated space.
+The active block descriptors and the contraction order are unchanged.
+
+For automatic scalar moving fits, loose SCF thresholds above 1e-8
+retain the host mixer. A small density residual at a loose threshold
+does not bound the force difference between two mixers. This policy
+does not tighten the input threshold or disable the moving connection.
+For eligible fixed-occupation M=1 runs the automatic policy uses a
+recycled secant basis if 8 times the squared AO dimension is smaller
+than the grid size. Otherwise it requests field reuse and a sampled
+residual proposal when the collective eligibility checks permit it.
+This size crossover is a tuning heuristic, not an accuracy criterion.
+Explicit fit settings take priority. Only a complete trial can converge.
+ABACUS_RT_PREDICT=off disables the moving fit.
+
+### Restart state for the force and the next extrapolation
+
+The binary charge from the final orbitals is an output density.
+The Hamiltonian that produced those orbitals used the input of the
+last SCF iteration. At a finite residual the two can give different
+forces, particularly at a loose threshold. For an automatic scalar,
+ordinary full-grid PBE moving NVE trajectory with fixed occupations,
+forces, no symmetry, and a joint MD and numbered binary WFC checkpoint,
+the solver also writes `Restart_density_<q>.bin` for the positive
+electronic step q. This is independent of the WFC container choice.
+It supplements the existing charge, wavefunctions, atom order,
+velocities and MD/field clocks. Copy all files from one generation.
+
+The companion stores native integers and doubles. Its RTD2 header
+identifies the step, FFT grid, spin, extrapolation order, atom counts,
+history age and stride. It records the time step, lattice, field,
+type indices, masses and periodic direct coordinates, then displacement
+history and one to three global real fields in x/y/z order (z fastest).
+The fields are the last SCF input and the old charge differences needed
+after the next history shift. The pool redistributes the fields at
+restart, so rank count need not be preserved. This is not a portable
+encoding across byte orders. Identity checks are not a substitute for
+matching the original basis, pseudopotentials, input and field history.
+
+A replay restores the potential before SCF initialization, refreshes the
+Hamiltonian before reading out the stored orbitals, and does not replace
+the companion at the join. Absent companions allow old seeds to retain
+their original behavior. An incompatible, nonfinite or truncated
+companion triggers a collective error. Restarting without the companion
+does not provide the improved force continuity. The history of trial
+accelerators is not part of the physical checkpoint. It may change the
+next iteration count and last-place differences after restart.
+
+For a regression check, compare an uninterrupted trajectory with an
+otherwise identical run split at one MD and WFC checkpoint. Check the
+join and at least the next complete MD interval separately, including
+forces, positions, velocities, vector potential, occupations, coefficients
+and the requested dipole or total and k-resolved currents. Repeat with
+the unpacked native WFC files and a changed rank count. Test the WFC
+reader with one and two ranks and the policy test under C++11.
