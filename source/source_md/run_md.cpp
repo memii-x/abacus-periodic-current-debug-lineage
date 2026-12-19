@@ -228,6 +228,7 @@ void md_line(MDCell& mdcell,
             if (!hold) { mdrun->first_half(GlobalV::ofs_running); }
 
             /// update force and virial due to the update of atom positions
+            const bool finish_current = stream_auto && istep_print == param_in.mdp.md_nstep;
             MD_func::force_virial(p_esolver,
                                   mdrun->step_,
                                   mdcell,
@@ -235,7 +236,8 @@ void md_line(MDCell& mdcell,
                                   mdrun->potential,
                                   param_in.inp.cal_stress,
                                   mdrun->virial,
-                                  param_in.mdp.md_out_force);
+                                  param_in.mdp.md_out_force,
+                                  finish_current ? &current_streams : nullptr);
 
             if (!hold) { mdrun->second_half(); }
 

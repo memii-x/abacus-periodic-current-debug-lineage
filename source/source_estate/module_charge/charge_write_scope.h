@@ -41,6 +41,13 @@ class ChargeWriteScope
         return active && active == owner() && !active->join_ ? active : nullptr;
     }
 
+    // A force can span multiple electronic steps. A new write can
+    // replace the previous backup even outside a Permit.
+    static bool before_backup()
+    {
+        return !owner() || owner()->finish();
+    }
+
     void accept(std::function<bool()> join) { join_ = std::move(join); }
 
     bool finish()

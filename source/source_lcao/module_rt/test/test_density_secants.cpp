@@ -101,6 +101,49 @@ TEST(CurrentStreamsTest, FinishAllFilesAfterOneStreamFails)
     EXPECT_EQ(0, std::remove(second.c_str()));
 }
 
+TEST(CurrentStreamsTest, DeferredCloseReportsFailureAndAllowsFreshFiles)
+{
+    ModuleIO::CurrentStreams files;
+    int rank = 0;
+#ifdef __MPI
+    int size = 0;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, size, rank);
+#endif
+    const auto prefix = testing::TempDir() + "td10-final-" + std::to_string(rank) + "-";
+    files.prepare(12);
+    for (int i = 0; i < 12; ++i)
+    {
+        files.stream(i, prefix + std::to_string(i)) << i << std::endl;
+    }
+    auto& bad = files.stream(1, prefix + "1");
+    bad.exceptions(std::ios::goodbit);
+    bad.setstate(std::ios::badbit);
+    files.start_close();
+    files.start_close();
+    EXPECT_FALSE(files.close());
+    EXPECT_TRUE(files.close());
+    files.prepare(12);
+    files.stream(0, prefix + "0") << 20 << std::endl;
+    files.start_close();
+    files.prepare(12);
+    EXPECT_TRUE(files.close());
+    for (int i = 0; i < 12; ++i)
+    {
+        const auto name = prefix + std::to_string(i);
+        std::ifstream input(name);
+        int value = -1;
+        EXPECT_TRUE(input >> value);
+        EXPECT_EQ(i, value);
+        if (i == 0)
+        {
+            EXPECT_TRUE(input >> value);
+            EXPECT_EQ(20, value);
+        }
+        input.close();
+        EXPECT_EQ(0, std::remove(name.c_str()));
+    }
+}
+
 TEST(RtEigStreamTest, TruncateAppendFlushAndRestart)
 {
     using ModuleIO::RtEigStream;
@@ -1186,6 +1229,27 @@ TEST_F(DensitySecantsTest, RecoverFieldFromSuccessiveProjections)
     }
 }
 #endif
+
+TEST(ChargeWriteTest, JoinBeforeAnotherStepReplacesTheBackup)
+{
+    using Scope = module_charge::ChargeWriteScope;
+    EXPECT_TRUE(Scope::before_backup());
+    Scope force(true);
+    int joined = 0;
+    for (int step = 0; step < 4; ++step)
+    {
+        Scope::Permit permit(true);
+        EXPECT_TRUE(Scope::before_backup());
+        EXPECT_EQ(joined, step);
+        ASSERT_EQ(Scope::available(), &force);
+        force.accept([&joined]() { ++joined; return joined < 4; });
+    }
+    Scope::Permit endpoint(false);
+    EXPECT_FALSE(Scope::available());
+    EXPECT_FALSE(Scope::before_backup());
+    EXPECT_EQ(4, joined);
+    EXPECT_TRUE(force.finish());
+}
 
 TEST(ChargeWriteTest, OnlyOneInteriorWriteAndJoinWithinForce)
 {

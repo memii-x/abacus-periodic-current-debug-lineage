@@ -223,6 +223,11 @@ int open_rhog(std::ofstream& ofs, std::ifstream& previous, const std::string& fc
     if (world.rank() == 0)
     {
         const char* mode = std::getenv("ABACUS_RT_RHOG");
+        if (!mode && nspin == 1 && module_charge::ChargeWriteScope::available()
+            && module_charge::ChargeWriteScope::gather(nspin, world.size(), count))
+        {
+            mode = "overlap";
+        }
         if (mode ? std::strcmp(mode, "single") == 0
                  : module_charge::ChargeWriteScope::gather(nspin, world.size(), count))
         {
@@ -265,6 +270,14 @@ bool append_rank_records(const std::string& fchg, const ModulePW::PW_Basis* pw_r
     const int nrank = pw_world.size();
     const int ngm_g = pw_rho->npwtot;
     std::ofstream ofs;
+    // Keep failures across opens, but never leave the rank-ordered
+    // sequence early. All peers must visit every barrier.
+    int failed = 0;
+    const auto finish_record = [&]()
+    {
+        ofs.close();
+        if (!ofs) { failed = 1; }
+    };
     Parallel::barrier(pw_world);
 
     // write the G-vectors in Miller indices
@@ -273,7 +286,7 @@ bool append_rank_records(const std::string& fchg, const ModulePW::PW_Basis* pw_r
     {
         ofs.open(fchg, std::ios::binary | std::ios::app);
         ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        ofs.close();
+        finish_record();
     }
     Parallel::barrier(pw_world);
 
@@ -290,7 +303,7 @@ bool append_rank_records(const std::string& fchg, const ModulePW::PW_Basis* pw_r
                 ofs.write(reinterpret_cast<char*>(&miller[1]), sizeof(miller[1]));
                 ofs.write(reinterpret_cast<char*>(&miller[2]), sizeof(miller[2]));
             }
-            ofs.close();
+            finish_record();
         }
         Parallel::barrier(pw_world);
     }
@@ -299,7 +312,7 @@ bool append_rank_records(const std::string& fchg, const ModulePW::PW_Basis* pw_r
     {
         ofs.open(fchg, std::ios::binary | std::ios::app);
         ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-        ofs.close();
+        finish_record();
     }
     Parallel::barrier(pw_world);
 
@@ -312,7 +325,7 @@ bool append_rank_records(const std::string& fchg, const ModulePW::PW_Basis* pw_r
         {
             ofs.open(fchg, std::ios::binary | std::ios::app);
             ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-            ofs.close();
+            finish_record();
         }
         Parallel::barrier(pw_world);
 
@@ -327,7 +340,7 @@ bool append_rank_records(const std::string& fchg, const ModulePW::PW_Basis* pw_r
                     sum_check += rhog[ispin][ig];
                     ofs.write(reinterpret_cast<char*>(&rhog[ispin][ig]), sizeof(rhog[ispin][ig]));
                 }
-                ofs.close();
+                finish_record();
             }
             Parallel::barrier(pw_world);
         }
@@ -336,11 +349,12 @@ bool append_rank_records(const std::string& fchg, const ModulePW::PW_Basis* pw_r
         {
             ofs.open(fchg, std::ios::binary | std::ios::app);
             ofs.write(reinterpret_cast<char*>(&size), sizeof(size));
-            ofs.close();
+            finish_record();
         }
         Parallel::barrier(pw_world);
     }
-    return true;
+    Parallel::reduce_all(failed, pw_world);
+    return failed == 0;
 }
 } // namespace
 
@@ -558,6 +572,11 @@ bool module_charge::write_rhog(const std::string& fchg,
         return false;
     }
 
+    if (!module_charge::ChargeWriteScope::before_backup())
+    {
+        warn(os_warning, pw_world, "module_charge::write_rhog", "Previous density backup failed");
+        return false;
+    }
     std::ofstream ofs;
     const auto* option = std::getenv("ABACUS_RT_FINAL_TRACE");
     const bool detail = option && std::strcmp(option, "1") == 0;

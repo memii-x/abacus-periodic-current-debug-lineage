@@ -1,6 +1,7 @@
 #include "source_estate/module_charge/charge_write_scope.h"
 #include "source_lcao/module_rt/zone_policy.h"
 #include "md_func.h"
+#include "source_io/module_current/current_streams.h"
 #include "source_estate/module_charge/xc_grid_share.h"
 #include "source_cell/domain_decomposition.h"
 
@@ -351,6 +352,19 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
                   ModuleBase::matrix& virial,
                   const bool& md_out_force)
 {
+    force_virial(p_esolver, istep, mdcell, decomp, potential, cal_stress, virial, md_out_force, nullptr);
+}
+
+void force_virial(ModuleESolver::ESolver* p_esolver,
+                  const int& istep,
+                  MDCell& mdcell,
+                  DomainDecomposition& decomp,
+                  double& potential,
+                  const bool& cal_stress,
+                  ModuleBase::matrix& virial,
+                  const bool& md_out_force,
+                  ModuleIO::CurrentStreams* final_streams)
+{
     ModuleBase::TITLE("MD_func", "force_virial");
     ModuleBase::timer::start("MD_func", "force_virial");
     if (!mdcell.has_backing_unitcell())
@@ -388,6 +402,7 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
         module_charge::ChargeWriteScope charge_output(automatic_output);
         module_charge::XCGridScope xc_scope;
         p_esolver->runner(ucell, istep); potential = 0.5 * p_esolver->cal_energy();
+        if (final_streams) { final_streams->start_close(); }
         ModuleBase::matrix full_force(ucell.nat, 3); p_esolver->cal_force(ucell, full_force); full_force *= 0.5;
         if (!charge_output.finish()) { throw std::runtime_error("Error writing RT charge density backup"); }
         if (cal_stress) { p_esolver->cal_stress(ucell, virial); virial *= 0.5; }

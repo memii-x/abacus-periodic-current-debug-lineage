@@ -1507,7 +1507,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // 5) Finish SCF iterations
         {
             // Never defer an endpoint, a replay, or periodic SCF output.
-            const bool interior = contracting && !proposal && this->drho < this->scf_thr
+            const bool interior = (contracting || host_trials) && !proposal && this->drho < this->scf_thr
                 && input.out_freq_td > 0 && totstep % input.out_freq_td != 0
                 && input.out_freq_elec >= this->maxniter;
             module_charge::ChargeWriteScope::Permit permit(interior);

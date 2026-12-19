@@ -341,14 +341,20 @@ void ESolver_FP::iter_finish(UnitCell& ucell, const int istep, int& iter, bool& 
             // Only pool 0 writes the rhog file (rhog is identical across pools).
             if (GlobalV::MY_POOL == 0)
             {
-                module_charge::write_rhog(PARAM.globalv.global_out_dir + this->inp_->suffix + "-CHARGE-DENSITY.restart",
-                                     PARAM.globalv.gamma_only_pw,
-                                     this->pw_rhod,
-                                     this->inp_->nspin,
-                                     ucell.GT,
-                                     this->chr.rhog_save,
-                                     pw_world,
-                                     &GlobalV::ofs_warning);
+                const std::string path = PARAM.globalv.global_out_dir + this->inp_->suffix + "-CHARGE-DENSITY.restart";
+                const bool saved = module_charge::write_rhog(path,
+                                                              PARAM.globalv.gamma_only_pw,
+                                                              this->pw_rhod,
+                                                              this->inp_->nspin,
+                                                              ucell.GT,
+                                                              this->chr.rhog_save,
+                                                              pw_world,
+                                                              &GlobalV::ofs_warning);
+                // With one pool the writer reports the same status on all ranks.
+                if (!saved && this->inp_->kpar == 1 && this->inp_->esolver_type == "tddft")
+                {
+                    throw std::runtime_error("Cannot save the RT density backup " + path);
+                }
             }
 
             if (XC_Functional::get_ked_flag())

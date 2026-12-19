@@ -461,3 +461,21 @@ Check both the initial force and the force after moving the atoms. Compare
 individual components, including the nonlocal projector contribution.
 The ProjectorBlas regression checks the two observed shapes, an alternate
 row partition and nested restoration on OpenMP workers.
+
+### Output lifetime across electronic and ionic steps
+
+On the automatic single-pool MD path the last runner finishes all current
+records before force evaluation. A helper can close the per-k streams
+during the last force. It performs no MPI operations. The owner assists
+with outstanding slots, waits for the helper and checks all ranks inside
+the original MD timer. Early termination keeps the ordinary close path.
+
+For scalar automatic runs, accepted interior steps with contracting or
+host-mixed trials can hand off a private copy of a gathered density backup.
+A later write, including a synchronous endpoint, must first join the prior
+write before opening the same restart path. The force scope joins any
+remaining work. Trial, replay and scheduled checkpoint writes keep their
+synchronous boundaries. An I/O failure on the single-pool TD path is
+reported even if the next electronic step is ready to replace the data.
+Check the density file, per-k currents and per-band records after moving
+ions with both one and several electronic steps per force.

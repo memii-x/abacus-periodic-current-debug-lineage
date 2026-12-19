@@ -9,6 +9,10 @@
 
 class Parameter;
 class DomainDecomposition;
+namespace ModuleIO
+{
+class CurrentStreams;
+}
 
 #ifdef __MPI
 #include <mpi.h> // MPI functions
@@ -100,6 +104,17 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
                   const bool& cal_stress,
                   ModuleBase::matrix& virial,
                   const bool& md_out_force);
+
+/// With optional writers to close during the last force.
+void force_virial(ModuleESolver::ESolver* p_esolver,
+                  const int& istep,
+                  MDCell& mdcell,
+                  DomainDecomposition& decomp,
+                  double& potential,
+                  const bool& cal_stress,
+                  ModuleBase::matrix& virial,
+                  const bool& md_out_force,
+                  ModuleIO::CurrentStreams* final_streams);
 /**
  * @brief calculate the ionic kinetic energy
  *
