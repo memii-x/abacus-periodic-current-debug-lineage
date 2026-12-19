@@ -1,12 +1,70 @@
 #include "source_hamilt/module_gint/pauli_panel.h"
 #include "source_hamilt/module_gint/periodic_trial.h"
 #include <gtest/gtest.h>
+#include "source_base/ylm.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace
 {
 using ModuleGint::PauliPanel;
 using ModuleGint::PanelTile;
+
+TEST(PauliPanel, SpdContractionMatchesIndividualSolidHarmonicGradients)
+{
+    // Include an exact origin, the radial clamp, a point on either side,
+    // a generic direction and an axis. Use smooth radial data f_l ~ r^l.
+    const double points[][3] = {{0., 0., 0.}, {3.e-10, -4.e-10, 0.}, {0., 1.e-9, 0.},
+                                 {0., 0., 2.e-9}, {1.2, -0.73, 2.15}, {0., 0., -6.}};
+    for (const auto& point : points)
+    {
+        const double x = point[0];
+        const double y = point[1];
+        const double z = point[2];
+        const double r = std::max(1.e-9, std::sqrt(x * x + y * y + z * z));
+        double value[9];
+        double gradient[27];
+        ModuleBase::Ylm::grad_rl_sph_harm(2, x, y, z, value, gradient);
+        double f[5];
+        double df[5];
+        for (int shell = 0; shell < 5; ++shell)
+        {
+            const int l = shell / 2;
+            const double power = std::pow(r, l);
+            f[shell] = power * (shell + 1.0 + r);
+            df[shell] = l * f[shell] / r + power;
+        }
+        for (double weight : {0.0, -0.73})
+        {
+            double phi[13];
+            ModuleGint::SpdGradient compact;
+            compact.prepare(x, y, z, r, f, df, weight, phi);
+            int orbital = 0;
+            for (int shell = 0; shell < 5; ++shell)
+            {
+                const int l = shell / 2;
+                const double power = std::pow(r, l);
+                const double scale = f[shell] / power;
+                const double slope = (df[shell] - f[shell] * l / r) / power;
+                for (int m = 0; m < 2 * l + 1; ++m, ++orbital)
+                {
+                    const int lm = l * l + m;
+                    double unit[13] = {};
+                    unit[orbital] = 1.0;
+                    double result[3] = {};
+                    compact.add(unit, result[0], result[1], result[2]);
+                    EXPECT_NEAR(weight * scale * value[lm], phi[orbital], 1.e-12);
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        const double expected = slope * value[lm] / r * point[d] + scale * gradient[3 * lm + d];
+                        EXPECT_NEAR(expected, result[d], 1.e-12);
+                    }
+                }
+            }
+        }
+    }
+}
 
 PanelTile tile()
 {

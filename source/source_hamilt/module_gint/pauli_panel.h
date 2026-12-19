@@ -6,6 +6,20 @@
 
 namespace ModuleGint
 {
+// Compact workspace for the gradient of a 2s2p1d numerical orbital set.
+struct SpdGradient
+{
+    double x;
+    double y;
+    double z;
+    double radial[5];
+    double angular[3];
+
+    void prepare(double px, double py, double pz, double r,
+                 const double* f, const double* df, double weight, double* phi);
+    void add(const double* v, double& fx, double& fy, double& fz) const;
+};
+
 struct PanelAtom
 {
     int start;

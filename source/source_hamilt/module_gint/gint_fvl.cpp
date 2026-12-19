@@ -120,11 +120,13 @@ struct Worker
     bool trace = false;
     double orbitals = 0.0;
     double contraction = 0.0;
+    std::vector<SpdGradient> gradients;
     std::vector<const PanelPair*> links;
     std::vector<Vec3d> coords;
     std::vector<double> work;
 
     void contract(const PanelTile& tile, const BigGrid& grid, const Products& ops, const PointProducts* points,
+                  bool compact,
                   const double* dm, bool extended,
                   const std::vector<std::size_t>& opposite, const double* vl, double dr3, double* result)
     {
@@ -133,13 +135,21 @@ struct Worker
         const int atoms = grid.get_atoms_num();
         const int rows = tile.rows;
         const std::size_t area = tile.orbitals.size();
-        const std::size_t needed = 4 * area + rows * (points ? 64 : 40) + 15;
+        for (int i = 0; compact && i < atoms; ++i)
+        {
+            compact = tile.atoms[i].width == 13 && grid.get_atom(i)->has_spd_force_shells();
+        }
+        if (compact && gradients.size() < std::size_t(atoms) * rows)
+        {
+            gradients.resize(std::size_t(atoms) * rows);
+        }
+        const std::size_t needed = (compact ? 1 : 4) * area + rows * (points ? 64 : 40) + 15;
         if (work.size() < needed) { work.resize(needed); }
         double* phi = work.data();
-        double* dx = phi + area;
-        double* dy = dx + area;
-        double* dz = dy + area;
-        double* y = PanelLayout::start(dz + area);
+        double* dx = compact ? nullptr : phi + area;
+        double* dy = compact ? nullptr : dx + area;
+        double* dz = compact ? nullptr : dy + area;
+        double* y = PanelLayout::start(compact ? phi + area : dz + area);
         double weight[max_rows];
         for (int m = 0; m < rows; ++m) { weight[m] = vl[tile.index[m]] * dr3; }
 
@@ -151,6 +161,11 @@ struct Worker
             const auto& a = tile.atoms[i];
             const std::size_t offset = std::size_t(a.start) * rows;
             grid.set_atom_relative_coords(image, coords);
+            if (compact)
+            {
+                image->set_spd_force(coords, weight, phi + offset, gradients.data() + i * rows);
+                continue;
+            }
             double* values = points ? y + rows * 32 : phi + offset;
             image->set_phi_dphi_shells(coords, a.width, values, dx + offset, dy + offset, dz + offset);
             if (points)
@@ -206,6 +221,11 @@ struct Worker
             double z = 0.0;
             for (int m = 0; m < rows; ++m)
             {
+                if (compact)
+                {
+                    gradients[j * rows + m].add(y + m * ld, x, ysum, z);
+                    continue;
+                }
                 const std::size_t start = std::size_t(b.start) * rows + m * b.width;
                 for (int u = 0; u < b.width; ++u)
                 {
@@ -370,6 +390,8 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
         if (!points_ && !ops.material) { ops.prepare(rows, variable_); }
     }
     const bool by_shell = shell_mode(mode);
+    // Explicit derivative overrides retain their original implementation.
+    const bool compact = !points_ && info.automatic_scalar() && !std::getenv("ABACUS_RT_DPHI");
     int failed = 0;
     double orbital_seconds = 0.0;
     double product_seconds = 0.0;
@@ -391,7 +413,8 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
                 const auto& grid = *info.get_biggrids()[i];
                 if (by_window)
                 {
-                    worker.contract(tiles_[i], grid, ops, points_, PanelLayout::start(packed.data()), extended_, opposite, vl, dr3, result);
+                    worker.contract(tiles_[i], grid, ops, points_, compact, PanelLayout::start(packed.data()),
+                                    extended_, opposite, vl, dr3, result);
                 }
                 else
                 {

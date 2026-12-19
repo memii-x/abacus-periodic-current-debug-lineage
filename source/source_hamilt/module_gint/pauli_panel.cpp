@@ -1,4 +1,5 @@
 #include "pauli_panel.h"
+#include "source_base/ylmcoef.h"
 #include <algorithm>
 #ifdef ABACUS_GINT_XSMM
 #include <libxsmm.h>
@@ -36,6 +37,73 @@ bool multiply(bool transpose, int m, int n, int k, const double* a, const double
     return false;
 }
 } // namespace
+
+// Two s, two p and one d shell in the same order as Atom::set_index.
+// Save three coefficients for the angular gradient and one radial derivative
+// per shell. In particular a zero quadrature weight does not require division.
+void SpdGradient::prepare(double px, double py, double pz, double r,
+                          const double* f, const double* df, double weight, double* phi)
+{
+    using ModuleBase::ylmcoef;
+    x = px;
+    y = py;
+    z = pz;
+    const double inv = 1.0 / r;
+    const double powers[5] = {1.0, 1.0, inv, inv, inv * inv};
+    double scale[5];
+    for (int h = 0; h < 5; ++h)
+    {
+        const int l = h / 2;
+        scale[h] = f[h] * powers[h];
+        radial[h] = (df[h] - l * f[h] * inv) * powers[h] * inv;
+    }
+    angular[0] = scale[2];
+    angular[1] = scale[3];
+    angular[2] = scale[4];
+
+    // Solid harmonics use the true coordinates even when the radial
+    // interpolation clamps the distance at the origin.
+    const double rx = -ylmcoef[1] * x;
+    const double ry = -ylmcoef[1] * y;
+    const double rz = ylmcoef[1] * z;
+    const double rr = ylmcoef[0] * (x * x + y * y + z * z);
+    const double d0 = ylmcoef[2] * z * rz - ylmcoef[3] * rr;
+    phi[0] = weight * scale[0] * ylmcoef[0];
+    phi[1] = weight * scale[1] * ylmcoef[0];
+    phi[2] = weight * scale[2] * rz;
+    phi[3] = weight * scale[2] * rx;
+    phi[4] = weight * scale[2] * ry;
+    phi[5] = weight * scale[3] * rz;
+    phi[6] = weight * scale[3] * rx;
+    phi[7] = weight * scale[3] * ry;
+    phi[8] = weight * scale[4] * d0;
+    phi[9] = weight * scale[4] * ylmcoef[4] * z * rx;
+    phi[10] = weight * scale[4] * ylmcoef[4] * z * ry;
+    phi[11] = weight * scale[4] * (ylmcoef[5] * d0 - ylmcoef[6] * rr - ylmcoef[4] * x * rx);
+    phi[12] = -weight * scale[4] * ylmcoef[4] * x * ry;
+}
+
+// For Q = sum_m v_m R_2m, homogeneity gives Q = r . grad(Q) / 2.
+// Reconstruct this one contracted polynomial instead of 5 gradient triples.
+void SpdGradient::add(const double* v, double& fx, double& fy, double& fz) const
+{
+    using ModuleBase::ylmcoef;
+    const double p = ylmcoef[1];
+    const double h = p * ylmcoef[4];
+    const double d0 = v[8] + ylmcoef[5] * v[11];
+    const double iso = -2.0 * ylmcoef[0] * (ylmcoef[3] * d0 + ylmcoef[6] * v[11]);
+    const double qx = iso * x + h * (2 * x * v[11] + y * v[12] - z * v[9]);
+    const double qy = iso * y + h * (x * v[12] - z * v[10]);
+    const double qz = iso * z + 2 * p * ylmcoef[2] * z * d0 - h * (x * v[9] + y * v[10]);
+    const double dp1 = z * v[2] - x * v[3] - y * v[4];
+    const double dp2 = z * v[5] - x * v[6] - y * v[7];
+    const double dr = ylmcoef[0] * (v[0] * radial[0] + v[1] * radial[1])
+        + p * (radial[2] * dp1 + radial[3] * dp2)
+        + 0.5 * radial[4] * (x * qx + y * qy + z * qz);
+    fx += x * dr - p * (angular[0] * v[3] + angular[1] * v[6]) + angular[2] * qx;
+    fy += y * dr - p * (angular[0] * v[4] + angular[1] * v[7]) + angular[2] * qy;
+    fz += z * dr + p * (angular[0] * v[2] + angular[1] * v[5]) + angular[2] * qz;
+}
 
 void PauliPanel::pack(PanelTile& tile, const double* phi)
 {

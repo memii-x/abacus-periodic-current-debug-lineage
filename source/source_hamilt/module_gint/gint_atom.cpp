@@ -1,5 +1,6 @@
 #include "source_base/ylm.h"
 #include "gint_atom.h"
+#include "pauli_panel.h"
 #include "source_cell/unitcell.h"
 #include "gint_helper.h"
 #include <algorithm>
@@ -157,6 +158,11 @@ struct ForcePoint
     void prepare(const Vec3d& point, double distance, double dr)
     {
         ModuleBase::Ylm::grad_rl_sph_harm(Lmax, point.x, point.y, point.z, y, grad);
+        set_stencil(distance, dr);
+    }
+
+    void set_stencil(double distance, double dr)
+    {
         r = distance;
         const double position = r / dr;
         ip = static_cast<int>(position);
@@ -245,6 +251,42 @@ void force_rows(const std::vector<Vec3d>& coords, int stride, const GintAtom::Ra
     }
 }
 } // namespace
+
+bool GintAtom::has_spd_force_shells() const
+{
+    const auto& n = atom_->l_nchi;
+    return atom_->nwl == 2 && atom_->nw == 13 && n[0] == 2 && n[1] == 2 && n[2] == 1
+        && !orb_->PhiLN(0, 0).has_spline_grid();
+}
+
+void GintAtom::set_spd_force(const std::vector<Vec3d>& coords, const double* weights,
+                             double* phi, SpdGradient* gradients) const
+{
+    const double dr = orb_->PhiLN(0, 0).dr_uniform;
+    const double cutoff = orb_->getRcut();
+    ForcePoint<2> point;
+    for (std::size_t m = 0; m < coords.size(); ++m)
+    {
+        const auto& coord = coords[m];
+        const double r = std::max(coord.norm(), 1.e-9);
+        double* row = phi + 13 * m;
+        if (r > cutoff)
+        {
+            std::fill_n(row, 13, 0.0);
+            gradients[m] = SpdGradient{};
+            continue;
+        }
+        point.set_stencil(r, dr);
+        double f[5];
+        double df[5];
+        for (int h = 0; h < 5; ++h)
+        {
+            f[h] = point.interpolate(radial_blocks_[h].psi_uniform);
+            df[h] = point.interpolate(radial_blocks_[h].dpsi_uniform);
+        }
+        gradients[m].prepare(coord.x, coord.y, coord.z, r, f, df, weights[m], row);
+    }
+}
 
 void GintAtom::set_phi_dphi_shells(const std::vector<Vec3d>& coords, int stride,
                                     double* phi, double* dx, double* dy, double* dz) const

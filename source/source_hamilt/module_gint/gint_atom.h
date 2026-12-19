@@ -7,6 +7,8 @@
 namespace ModuleGint
 {
 
+struct SpdGradient;
+
 class GintAtom
 {
     public:
@@ -76,6 +78,10 @@ class GintAtom
         void set_phi_dphi(
             const std::vector<Vec3d>& coords, const int stride,
             T* phi, T* dphi_x, T* dphi_y, T* dphi_z) const;
+
+        bool has_spd_force_shells() const;
+        void set_spd_force(const std::vector<Vec3d>& coords, const double* weights,
+                           double* phi, SpdGradient* gradients) const;
 
         // The dense scalar force uses all magnetic components of each shell.
         void set_phi_dphi_shells(const std::vector<Vec3d>& coords, int stride,

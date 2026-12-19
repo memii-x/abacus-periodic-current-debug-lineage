@@ -521,3 +521,26 @@ list, ReadRhogTest with more than one MPI rank, and the two
 PotentialNewTest.EnergyProbe regressions. A restart trial should compare
 per-atom forces before and after changing the distribution and verify
 all occupied and empty band records, not only the integrated charge.
+
+### Contracting s, p and d force gradients
+
+For an ordinary scalar force tile whose images all carry two s shells,
+two p shells and one d shell, keep the three coordinates, five radial
+derivatives and three nonconstant angular scales per point. The original
+four-point value and derivative stencil and the cutoff test are shared.
+For a solid harmonic R of degree l, the gradient of f(r)R/r^l is
+
+    (f' - l f/r) R r_vec / r^(l+1) + f grad(R) / r^l.
+
+The directed density product supplies the orbital coefficients. Apply
+them to the solid harmonics before expanding the three components. For
+the contracted quadratic Q, Euler's identity gives 2Q = r_vec . grad(Q).
+The weight appears in the input orbitals exactly once. Neither the
+potential nor the value of an orbital enters a denominator. Use actual
+coordinates for the angular part and the original lower bound for the
+radial distance.
+
+Tiles with other shells, spline interpolation, point-major layouts and
+explicit derivative overrides keep their existing implementations. The
+summation order may differ in the last bits. Compare all force components
+and use the native local-force check when adding another shell shape.
