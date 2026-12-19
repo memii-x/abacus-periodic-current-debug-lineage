@@ -438,3 +438,26 @@ kernel from the density plan at the same geometry. The product inputs
 are always the current force-specific orbitals, potential and density.
 Automatic evaluation uses fixed local gradient arrays for compatible
 non-spline shells. The explicit gradient choice retains precedence.
+
+### Worker-local BLAS in batched scalar projectors
+
+A force block contributes the same magnitude with opposite signs to its
+left atom and projector center. An error can cancel in the cell total.
+With a threaded oneMKL build, nested 8 by 34 contractions with an inner
+dimension of 702 or 713 have produced finite but incorrect elements.
+The comparison used the actual ket and packed density from one call,
+with a direct contraction as the independent reference.
+
+The batched scalar projector code sets the local oneMKL thread count to
+one on the worker doing the contraction. Row and center parallelism is
+preserved. Both the Hamiltonian and the derivative use the same scope,
+independently of the automatic TD driver. On exit it restores the previous
+local setting, including zero for inheritance. No dimensions, materials,
+or input parameters select this safeguard. Other BLAS backends keep their
+existing behavior. The separate solver guard for dense propagation remains
+in effect.
+
+Check both the initial force and the force after moving the atoms. Compare
+individual components, including the nonlocal projector contribution.
+The ProjectorBlas regression checks the two observed shapes, an alternate
+row partition and nested restoration on OpenMP workers.

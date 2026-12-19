@@ -1,3 +1,4 @@
+#include "projector_blas.h"
 #include "real_projectors.h"
 #include "source_base/spatial_kernel_scope.h"
 #include "source_base/module_external/blas_connector.h"
@@ -157,6 +158,7 @@ bool real_projector_h(const UnitCell& cell, const TwoCenterIntegrator& integrato
     // Each target atom row has a single writer, including repeated images.
 #pragma omp parallel
     {
+        ProjectorBlasScope worker;
         std::vector<double> tmp;
 #pragma omp for schedule(dynamic)
         for (int atom = 0; atom < cell.nat; ++atom)
@@ -182,6 +184,7 @@ bool real_projector_force(const UnitCell& cell, const TwoCenterIntegrator& integ
     if (dm.is_gamma_only()) { return false; }
     ProjectorBatch batch;
     if (!batch.prepare(cell, integrator, *dm.get_paraV(), adj, center, true)) { return false; }
+    ProjectorBlasScope worker;
     const int cols = batch.columns;
     if (!cols) { return true; }
     std::vector<double> packed;
