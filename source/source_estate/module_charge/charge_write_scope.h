@@ -7,7 +7,7 @@
 namespace module_charge
 {
 // One force evaluation owns at most one pending backup. The solver
-// grants permission only at an interior accepted electronic step.
+// grants permission at an accepted interior step or a paired checkpoint.
 class ChargeWriteScope
 {
   public:
@@ -27,13 +27,30 @@ class ChargeWriteScope
     class Permit
     {
       public:
-        explicit Permit(bool enabled) : saved_(allowed()) { allowed() = enabled ? owner() : nullptr; }
-        ~Permit() { allowed() = saved_; }
+        explicit Permit(bool enabled) : Permit(enabled, false) {}
+        Permit(bool enabled, bool paired) : saved_(allowed()), scope_(owner())
+        {
+            allowed() = enabled ? scope_ : nullptr;
+            if (scope_)
+            {
+                previous_ = scope_->checkpoint_;
+                scope_->checkpoint_ = paired;
+            }
+        }
+        ~Permit()
+        {
+            if (scope_) { scope_->checkpoint_ = previous_; }
+            allowed() = saved_;
+        }
         Permit(const Permit&) = delete;
         Permit& operator=(const Permit&) = delete;
       private:
         ChargeWriteScope* saved_;
+        ChargeWriteScope* scope_;
+        bool previous_ = false;
     };
+
+    bool checkpoint() const { return checkpoint_; }
 
     static ChargeWriteScope* available()
     {
@@ -70,6 +87,7 @@ class ChargeWriteScope
     }
     ChargeWriteScope* previous_;
     const bool automatic_;
+    bool checkpoint_ = false;
     std::function<bool()> join_;
 };
 }

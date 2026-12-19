@@ -474,7 +474,7 @@ For scalar automatic runs, accepted interior steps with contracting or
 host-mixed trials can hand off a private copy of a gathered density backup.
 A later write, including a synchronous endpoint, must first join the prior
 write before opening the same restart path. The force scope joins any
-remaining work. Trial, replay and scheduled checkpoint writes keep their
+remaining work. Trial and replay writes keep their
 synchronous boundaries. An I/O failure on the single-pool TD path is
 reported even if the next electronic step is ready to replace the data.
 Check the density file, per-k currents and per-band records after moving
@@ -544,3 +544,30 @@ Tiles with other shells, spline interpolation, point-major layouts and
 explicit derivative overrides keep their existing implementations. The
 summation order may differ in the last bits. Compare all force components
 and use the native local-force check when adding another shell shape.
+
+### Publishing paired checkpoints
+
+For an accepted final substep that saves both the ordinary scalar
+moving-basis state and the ionic checkpoint, the master rank can close
+the packed wavefunction temporary file during observations and force
+evaluation. MPI gathers and file publication stay on the calling
+thread. The background worker owns the writer and its buffers. It never
+calls MPI. Rank agreement on eligibility uses the archive layout vote.
+A failed thread launch closes the same temporary file synchronously.
+
+For eligible PBE runs the gathered scalar charge uses a separate file
+in the target directory. Only the main thread replaces the checkpoint
+after a successful close. Without a pending archive this join precedes
+the usual field marker. With a pending archive the force scope first
+joins the charge, then publishes the archive, then replaces the field
+clock. All ranks check the result between publications and before
+the integrator writes ionic state. The archive and field roots need
+not be the same. The field manager must still be at the recorded step.
+Startup, replay, intermediate wavefunctions and loose files keep their
+existing synchronous wavefunction path.
+
+Individual replacements do not provide a transaction across the entire
+output tree. Use a complete matched generation and verify the clocks,
+ordered k coordinates, density state and restart seam. Ignore failed
+runs until the source of the failure has been established. Timings
+include the final wait inside the MD driver.

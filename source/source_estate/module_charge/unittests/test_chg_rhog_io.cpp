@@ -1,6 +1,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "source_estate/module_charge/chg_rhog_io.h"
+#include "source_estate/module_charge/charge_write_scope.h"
 #include "source_base/module_parallel/para_world.h"
 #include "source_base/module_parallel/para_mpi_func.h"
 #include "source_base/module_parallel/para_tag.h"
@@ -317,6 +318,59 @@ TEST_F(ReadRhogTest, WriteFileFail)
     // try to write to a directory path (not a file) — should fail
     bool result = module_charge::write_rhog("/tmp", rhopw.gamma_only, &rhopw, 1, latvec(), rhog.data(), pw_world, nullptr);
     EXPECT_FALSE(result);
+}
+
+TEST_F(ReadRhogTest, PairedCheckpointReplacesOnlyOnSuccessfulJoin)
+{
+    if (pw_world.size() == 1) { return; }
+    setup_pw_basis();
+    fill_rhog(1);
+    const std::string complete = "test_rhog_complete.dat";
+    const std::string next = "test_rhog_next.dat";
+    const char* key = "ABACUS_RT_RHOG";
+    const char* previous = std::getenv(key);
+    const std::string saved = previous ? previous : "";
+    const bool had_setting = previous != nullptr;
+    EXPECT_EQ(0, unsetenv(key));
+    const auto write = [&](const std::string& path) {
+        return module_charge::write_rhog(path, rhopw.gamma_only, &rhopw, 1,
+                                         latvec(), rhog.data(), pw_world, nullptr);
+    };
+    const auto bytes = [](const std::string& path) {
+        std::ifstream in(path, std::ios::binary);
+        using Iterator = std::istreambuf_iterator<char>;
+        return std::string(Iterator(in), Iterator());
+    };
+    EXPECT_TRUE(write(complete));
+    if (pw_world.rank() == 0)
+    {
+        std::ofstream old(next);
+        old << "previous";
+    }
+    Parallel::barrier(pw_world);
+    using Scope = module_charge::ChargeWriteScope;
+    Scope force(true);
+    {
+        Scope::Permit ending(true, true);
+        EXPECT_TRUE(write(next));
+    }
+    if (pw_world.rank() == 0) { EXPECT_EQ("previous", bytes(next)); }
+    EXPECT_TRUE(force.finish());
+    if (pw_world.rank() == 0)
+    {
+        EXPECT_FALSE(bytes(complete).empty());
+        EXPECT_TRUE(bytes(complete) == bytes(next));
+        std::remove(complete.c_str());
+        std::remove(next.c_str());
+    }
+    // A directory cannot be replaced by a regular file. All ranks must
+    // receive the same failure even though only one calls rename.
+    {
+        Scope::Permit ending(true, true);
+        EXPECT_TRUE(write("."));
+    }
+    EXPECT_FALSE(force.finish());
+    if (had_setting) { EXPECT_EQ(0, setenv(key, saved.c_str(), 1)); }
 }
 
 TEST_F(ReadRhogTest, SingleWriterMatchesRankOrderAndReportsOpenFailure)

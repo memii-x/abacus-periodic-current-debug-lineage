@@ -87,6 +87,31 @@ struct ScalarRecords
     std::vector<std::complex<double>> rho;
     bool reused = false;
     double seconds = 0.0;
+    std::string target;
+    std::string temporary;
+
+    ~ScalarRecords()
+    {
+        if (!temporary.empty()) { std::remove(temporary.c_str()); }
+    }
+
+    bool stage(const std::string& filename)
+    {
+        target = filename;
+        std::string pattern = target + ".part.XXXXXX";
+        const int fd = mkstemp(&pattern[0]);
+        if (fd < 0) { return false; }
+        temporary.swap(pattern);
+        return ::close(fd) == 0;
+    }
+
+    bool publish()
+    {
+        if (temporary.empty()) { return true; }
+        if (std::rename(temporary.c_str(), target.c_str()) != 0) { return false; }
+        temporary.clear();
+        return true;
+    }
 
     bool write()
     {
@@ -122,7 +147,7 @@ void schedule_records(const Parallel::ParaWorld& world, const std::shared_ptr<Sc
         bool success = true;
         if (world.rank() == 0)
         {
-            try { success = pending->get(); }
+            try { success = pending->get() && data->publish(); }
             catch (const std::exception&) { success = false; }
         }
         Parallel::bcast_bool(success, world);
@@ -665,7 +690,32 @@ bool module_charge::write_rhog(const std::string& fchg,
     const bool detail = option && std::strcmp(option, "1") == 0;
     const auto begin = std::chrono::steady_clock::now();
     std::ifstream previous;
-    const int writer = open_rhog(ofs, previous, fchg, gamma_only, pw_rho->npwtot, nspin, GT, pw_world);
+    auto* scope = module_charge::ChargeWriteScope::available();
+    // A final backup may overlap observation and force evaluation. Only
+    // replace the public path after the private stream has closed cleanly.
+    int paired = 0;
+    std::shared_ptr<ScalarRecords> data;
+    if (pw_world.rank() == 0 && scope && scope->checkpoint() && nspin == 1
+        && !std::getenv("ABACUS_RT_RHOG")
+        && module_charge::ChargeWriteScope::gather(nspin, pw_world.size(), pw_rho->npwtot))
+    {
+        paired = 1;
+    }
+    Parallel::bcast_int(paired, pw_world);
+    if (paired)
+    {
+        int missing = !scope || !scope->checkpoint();
+        Parallel::reduce_all(missing, pw_world);
+        if (!missing)
+        {
+            data = std::make_shared<ScalarRecords>();
+            bool ready = pw_world.rank() != 0 || data->stage(fchg);
+            Parallel::bcast_bool(ready, pw_world);
+            if (!ready) { return false; }
+        }
+    }
+    const std::string& path = data && pw_world.rank() == 0 ? data->temporary : fchg;
+    const int writer = open_rhog(ofs, previous, path, gamma_only, pw_rho->npwtot, nspin, GT, pw_world);
     if (writer == header_error)
     {
         warn(os_warning, pw_world, "module_charge::write_rhog", "File I/O failure: cannot open file " + fchg);
@@ -675,9 +725,7 @@ bool module_charge::write_rhog(const std::string& fchg,
     {
         const auto opened = std::chrono::steady_clock::now();
         bool reused = false;
-        auto* scope = module_charge::ChargeWriteScope::available();
-        std::shared_ptr<ScalarRecords> data;
-        if (writer == overlap)
+        if (!data && writer == overlap)
         {
             int missing = !scope;
             Parallel::reduce_all(missing, pw_world);

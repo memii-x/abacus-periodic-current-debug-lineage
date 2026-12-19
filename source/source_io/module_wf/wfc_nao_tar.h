@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <iosfwd>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,61 @@ std::uint64_t record_size(int orbitals, int bands);
 std::string path(const std::string& directory, int step);
 Storage inspect(const std::string& directory, int step, bool creating);
 
+// A force evaluation can overlap closing the temporary archive with the
+// observables. Only its last, accepted, paired MD/TD checkpoint is eligible.
+// A nested evaluation never inherits permission to use the outer slot.
+class FrameOutput
+{
+  public:
+    FrameOutput() : previous_(current()) { owner() = this; }
+    ~FrameOutput() { owner() = previous_; }
+    FrameOutput(const FrameOutput&) = delete;
+    FrameOutput& operator=(const FrameOutput&) = delete;
+
+    static FrameOutput* current()
+    {
+        return owner();
+    }
+
+    void allow(bool enable) { allowed_ = enable; }
+    bool available() const { return allowed_ && !archive_; }
+    bool pending() const { return bool(archive_); }
+
+    void on_archive(const std::function<bool()>& commit) { archive_ = commit; }
+    template<class Clock>
+    void on_clock(const Clock& action) noexcept
+    {
+        try { clock_ = action; }
+        catch (...) { clock_failed_ = true; }
+    }
+
+    // The archive and the field marker may have different root ranks.
+    // The integrator shares the status between these two calls.
+    bool finish_archive() { return !clock_failed_ && run(archive_); }
+    bool finish_clock() { return !clock_failed_ && run(clock_); }
+
+  private:
+    static bool run(std::function<bool()>& task)
+    {
+        std::function<bool()> work;
+        work.swap(task);
+        try { return !work || work(); }
+        catch (...) { return false; }
+    }
+
+    static FrameOutput*& owner()
+    {
+        static thread_local FrameOutput* instance = nullptr;
+        return instance;
+    }
+
+    FrameOutput* previous_;
+    bool allowed_ = false;
+    bool clock_failed_ = false;
+    std::function<bool()> archive_;
+    std::function<bool()> clock_;
+};
+
 class Writer
 {
   public:
@@ -30,6 +86,8 @@ class Writer
     bool begin(const std::string& member, std::uint64_t size);
     void write(const char* data, std::size_t length);
     bool end();
+    bool close_part();
+    bool commit();
     bool publish();
 
   private:
@@ -40,6 +98,7 @@ class Writer
     std::uint64_t remaining_ = 0;
     std::size_t padding_ = 0;
     bool valid_ = false;
+    bool staged_ = false;
 };
 
 bool read_header(std::ifstream& stream, const std::string& member, std::uint64_t& size);

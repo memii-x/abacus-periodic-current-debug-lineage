@@ -60,6 +60,8 @@ class TDFieldManager
     void read_restart(std::istream& file);
     /** @brief Save three annotated data rows describing the interval state in Hartree units. */
     void write_restart(const std::string& file_dir) const;
+    /** Return status for collective error handling at a paired checkpoint. */
+    bool try_write_restart(const std::string& file_dir) const;
 
     /** @brief Return the spatial-gauge selector supplied by `td_stype`. */
     int gauge() const;
@@ -89,6 +91,7 @@ class TDFieldManager
     const ModuleBase::Vector3<double>& efield_ha() const;
 
   private:
+    void restart_rows_to(std::ostream& file) const;
     TDFieldManager(bool enabled,
                    int gauge,
                    int start_step,

@@ -206,12 +206,18 @@ void Writer::cancel()
     {
         std::fclose(file_);
         file_ = nullptr;
+        staged_ = true;
+    }
+    if (staged_)
+    {
         std::remove(partial_.c_str());
+        staged_ = false;
     }
 }
 
 bool Writer::open(const std::string& archive)
 {
+    if (file_ || staged_) { return false; }
     target_ = archive;
     partial_ = archive + ".part";
     buffer_.resize(2 * 1024 * 1024);
@@ -245,7 +251,7 @@ bool Writer::end()
     return valid_;
 }
 
-bool Writer::publish()
+bool Writer::close_part()
 {
     if (!file_)
     {
@@ -255,12 +261,26 @@ bool Writer::publish()
                           && std::fflush(file_) == 0 && !std::ferror(file_);
     const bool closed = file_ && std::fclose(file_) == 0;
     file_ = nullptr;
-    if (complete && closed && std::rename(partial_.c_str(), target_.c_str()) == 0)
+    staged_ = complete && closed;
+    if (!staged_) { std::remove(partial_.c_str()); }
+    return staged_;
+}
+
+bool Writer::commit()
+{
+    if (!staged_) { return false; }
+    if (std::rename(partial_.c_str(), target_.c_str()) != 0)
     {
-        return true;
+        cancel();
+        return false;
     }
-    std::remove(partial_.c_str());
-    return false;
+    staged_ = false;
+    return true;
+}
+
+bool Writer::publish()
+{
+    return close_part() && commit();
 }
 
 bool read_header(std::ifstream& stream, const std::string& member, std::uint64_t& size)

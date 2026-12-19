@@ -1,6 +1,7 @@
 #include "write_wfc_nao.h"
 #include "wfc_nao_tar.h"
 #include <memory>
+#include <future>
 
 #include "source_io/module_parameter/parameter.h"
 #include "source_base/memory_recorder.h"
@@ -388,7 +389,9 @@ void write_wfc_nao_to_dir(const std::string& dir,
 #endif
 #endif
     int failed = 0;
-    wfc_tar::Writer output;
+    auto* frame = wfc_tar::FrameOutput::current();
+    bool overlap = archive && frame && frame->available();
+    std::shared_ptr<wfc_tar::Writer> output;
     std::unique_ptr<ComplexWfcBuffer> buffer;
     if (scalar_generation)
     {
@@ -401,9 +404,10 @@ void write_wfc_nao_to_dir(const std::string& dir,
                          || (!archive && existing == wfc_tar::Storage::Archive);
                 if (archive && !failed)
                 {
+                    output = std::make_shared<wfc_tar::Writer>();
                     buffer.reset(new ComplexWfcBuffer());
                     const std::string filename = wfc_tar::path(dir, istep);
-                    failed = !output.open(filename);
+                    failed = !output->open(filename);
                 }
             }
             catch (...)
@@ -413,13 +417,14 @@ void write_wfc_nao_to_dir(const std::string& dir,
         }
 #ifdef __MPI
         // Prevent mismatched environment settings from splitting the collective sequence.
-        int votes[] = {failed, archive, !archive};
-        Parallel_Reduce::reduce_comm_in_place(votes, 3, MPI_MAX, pv.comm());
+        int votes[] = {failed, archive, !archive, !overlap};
+        Parallel_Reduce::reduce_comm_in_place(votes, 4, MPI_MAX, pv.comm());
+        overlap = votes[3] == 0;
         failed = votes[0] || (votes[1] && votes[2]);
 #endif
         if (failed)
         {
-            output.cancel();
+            if (output) { output->cancel(); }
             ModuleBase::WARNING_QUIT("ModuleIO::write_wfc_nao_to_dir",
                                      "Conflicting layouts or cannot prepare WFC generation in " + dir);
         }
@@ -466,15 +471,15 @@ void write_wfc_nao_to_dir(const std::string& dir,
                 {
                     const auto name = filename_output("", "wf", "nao", k, ik2iktot, nspin, nkstot,
                                                       out_type, false, false, istep);
-                    if (!output.begin(name, bytes))
+                    if (!output->begin(name, bytes))
                     {
                         failed = 1;
                         break;
                     }
                     const auto offset = (k - first) * stride;
                     const auto* block = reinterpret_cast<const std::complex<double>*>(ctot.data() + offset);
-                    write_complex_record(output, *buffer, block, nlocal, k, kvec_c[k], ekb, wg);
-                    failed = !output.end();
+                    write_complex_record(*output, *buffer, block, nlocal, k, kvec_c[k], ekb, wg);
+                    failed = !output->end();
                 }
             }
             catch (...)
@@ -543,9 +548,34 @@ void write_wfc_nao_to_dir(const std::string& dir,
             }
         }
     }
-    if (archive && myid == 0 && !failed)
+    if (overlap && !failed)
     {
-        failed = !output.publish();
+        // Only rank zero owns the archive. Nothing passed to the worker
+        // refers to MPI, the orbitals, the field or the solver.
+        try
+        {
+            if (myid == 0)
+            {
+                auto closed = std::make_shared<std::future<bool>>();
+                try
+                {
+                    *closed = std::async(std::launch::async, [output]() { return output->close_part(); });
+                }
+                catch (const std::system_error&)
+                {
+                    failed = !output->close_part();
+                }
+                frame->on_archive([closed, output]() {
+                    return (!closed->valid() || closed->get()) && output->commit();
+                });
+            }
+            else { frame->on_archive([]() { return true; }); }
+        }
+        catch (...) { failed = 1; }
+    }
+    else if (archive && myid == 0 && !failed)
+    {
+        failed = !output->publish();
     }
     if (archive || batch > 1)
     {
@@ -554,12 +584,12 @@ void write_wfc_nao_to_dir(const std::string& dir,
 #endif
         if (failed)
         {
-            output.cancel();
+            if (output && !overlap) { output->cancel(); }
             ModuleBase::WARNING_QUIT("ModuleIO::write_wfc_nao_to_dir", "Wavefunction write failed in " + dir);
         }
         if (myid == 0 && archive)
         {
-            std::cout << "RT_WFC_TAR k=" << nk << " batch=" << batch << " step=" << istep << '\n';
+            std::cout << "RT_WFC_TAR k=" << nk << " batch=" << batch << " step=" << istep << " overlap=" << overlap << '\n';
         }
         else if (myid == 0)
         {

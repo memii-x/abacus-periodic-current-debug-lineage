@@ -228,7 +228,16 @@ TEST(TDFieldManagerTest, ArrivalGroundStateAndEndpointTimeline)
     manager->prepare_arrival(2);
     EXPECT_NEAR(manager->A_prop_ha()[0], -1.5 * field, 1e-14);
     EXPECT_NEAR(manager->A_state_ha()[0], -2.0 * field, 1e-14);
-    manager->write_restart("td_field_arrival_running_");
+    const std::string part = "td_field_arrival_running_Restart_td.txt.part";
+    {
+        std::ofstream occupied(part);
+        occupied << "incomplete";
+    }
+    EXPECT_FALSE(manager->try_write_restart("td_field_arrival_running_"));
+    EXPECT_TRUE(std::ifstream(part).good());
+    std::remove(part.c_str());
+    EXPECT_TRUE(manager->try_write_restart("td_field_arrival_running_"));
+    EXPECT_FALSE(std::ifstream(part).good());
     auto resumed = elecstate::create_td_field_manager(input);
     resumed->read_restart("td_field_arrival_running_");
     EXPECT_EQ(resumed->current_step(), 2);

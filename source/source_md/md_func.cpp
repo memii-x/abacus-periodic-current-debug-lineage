@@ -1,3 +1,5 @@
+#include "source_io/module_wf/wfc_nao_tar.h"
+#include "source_base/parallel_reduce.h"
 #include "source_estate/module_charge/charge_write_scope.h"
 #include "source_lcao/module_rt/zone_policy.h"
 #include "md_func.h"
@@ -401,10 +403,22 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
         const bool automatic_output = module_rt::zone_policy::automatic();
         module_charge::ChargeWriteScope charge_output(automatic_output);
         module_charge::XCGridScope xc_scope;
+        ModuleIO::wfc_tar::FrameOutput frame;
         p_esolver->runner(ucell, istep); potential = 0.5 * p_esolver->cal_energy();
         if (final_streams) { final_streams->start_close(); }
         ModuleBase::matrix full_force(ucell.nat, 3); p_esolver->cal_force(ucell, full_force); full_force *= 0.5;
         if (!charge_output.finish()) { throw std::runtime_error("Error writing RT charge density backup"); }
+        if (frame.pending())
+        {
+            // Only the ordinary single-pool full grid can have a pending
+            // archive. Publish the clock before the integrator saves ions.
+            int failed = !frame.finish_archive();
+            Parallel_Reduce::reduce_max(failed);
+            if (failed) { throw std::runtime_error("Cannot complete RT wavefunction checkpoint"); }
+            failed = !frame.finish_clock();
+            Parallel_Reduce::reduce_max(failed);
+            if (failed) { throw std::runtime_error("Cannot complete RT field clock checkpoint"); }
+        }
         if (cal_stress) { p_esolver->cal_stress(ucell, virial); virial *= 0.5; }
         std::vector<int> offsets(ucell.ntype + 1, 0); for (int it=0; it<ucell.ntype; ++it) offsets[it+1]=offsets[it]+ucell.atoms[it].na;
         for (LocalAtom& atom : mdcell.owned_atoms()) { const int iat=offsets[atom.type]+atom.type_index; atom.force.set(full_force(iat,0),full_force(iat,1),full_force(iat,2)); }

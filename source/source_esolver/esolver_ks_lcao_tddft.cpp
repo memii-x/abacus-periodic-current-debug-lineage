@@ -40,6 +40,7 @@
 #include "source_io/module_unk/berryphase.h"
 //------LCAO HSolver ElecState-------
 #include "source_estate/elecstate_tools.h"
+#include "source_io/module_wf/wfc_nao_tar.h"
 #include "source_estate/module_charge/charge_write_scope.h"
 #include "source_estate/module_charge/chg_atomic.h"
 #include "source_estate/module_charge/chg_routine.h"
@@ -1522,11 +1523,18 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const auto u_before= predictor ? occupation():std::vector<double>{};
         // 5) Finish SCF iterations
         {
-            // Never defer an endpoint, a replay, or periodic SCF output.
-            const bool interior = (contracting || host_trials) && !proposal && this->drho < this->scf_thr
-                && input.out_freq_td > 0 && totstep % input.out_freq_td != 0
+            // A paired checkpoint writes a private file. Keep replay,
+            // setup and periodic unconverged SCF output synchronous.
+            const bool accepted = !proposal && this->drho < this->scf_thr
                 && input.out_freq_elec >= this->maxniter;
-            module_charge::ChargeWriteScope::Permit permit(interior);
+            const bool interior = (contracting || host_trials) && input.out_freq_td > 0
+                && totstep % input.out_freq_td != 0;
+            bool paired = false;
+#ifdef __MPI
+            paired = state_actions[1] && estep + 1 == estep_max && this->scf_ene_thr <= 0.0
+                && input.dft_functional == "pbe" && !std::getenv("ABACUS_RT_RHOG");
+#endif
+            module_charge::ChargeWriteScope::Permit permit(accepted && (interior || paired), paired);
             auto* trial_update = host_trials && proposal ? &direct_step : direct;
             this->finish_rt_trial(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory,
                                   defer_endpoint, trial_update);
@@ -1656,7 +1664,23 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
     }
     route.mark(11);
+    auto* frame = ModuleIO::wfc_tar::FrameOutput::current();
+#ifdef __MPI
+    // Only a newly accepted paired checkpoint can live until the force.
+    // Keep setup, restart replay and interior electronic steps synchronous.
+    if (frame)
+    {
+        frame->allow(state_actions[1] && conv_esolver && estep + 1 == estep_max);
+    }
+#endif
     this->after_scf(ucell, totstep, conv_esolver);
+    if (frame) { frame->allow(false); }
+#ifdef __MPI
+    if (state_actions[1] && (!frame || !frame->pending()) && !module_charge::ChargeWriteScope::before_backup())
+    {
+        throw std::runtime_error("Cannot save the RT density backup");
+    }
+#endif
     if (predictor && conv_esolver)
     {
         const auto accepted_u = occupation();
@@ -1676,7 +1700,18 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                 this->pv, this->exx_density_frame(), this->pelec->f_en.exx);
         }
 #endif
-        if (GlobalV::MY_RANK == 0) { td_field_manager_->write_restart(endpoint_directory); }
+        if (GlobalV::MY_RANK == 0)
+        {
+            if (frame && frame->pending())
+            {
+                const auto field = td_field_manager_;
+                const int step = this->totstep;
+                frame->on_clock([field, endpoint_directory, step]() {
+                    return field->current_step() == step && field->try_write_restart(endpoint_directory);
+                });
+            }
+            else { td_field_manager_->write_restart(endpoint_directory); }
+        }
     }
     route.mark(19);
     if(route.active)route.report(this->pv.comm());

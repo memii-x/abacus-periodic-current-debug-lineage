@@ -1,6 +1,8 @@
 #include "gtest/gtest.h"
 #include "gmock/gmock.h"
 #include "source_io/module_wf/read_wfc_nao.h"
+#include "source_io/module_wf/wfc_nao_tar.h"
+#include "source_base/parallel_reduce.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include "source_io/module_wf/write_wfc_nao.h"
 #include "source_base/module_out/filename.h"
@@ -327,6 +329,43 @@ TEST_F(ReadWfcNaoTest, ReadBinaryComplex)
 
 
 #ifndef _WIN32
+TEST_F(ReadWfcNaoTest, AbandonedTemporaryAndFailedArchive)
+{
+    using ModuleIO::wfc_tar::FrameOutput;
+    if (my_rank == 0)
+    {
+        const std::string file = binary_test_dir + "abandoned.tar";
+        {
+            ModuleIO::wfc_tar::Writer writer;
+            EXPECT_TRUE(writer.open(file));
+            EXPECT_TRUE(writer.begin("example.dat", 3));
+            writer.write("abc", 3);
+            EXPECT_TRUE(writer.end());
+            EXPECT_TRUE(writer.close_part());
+            EXPECT_FALSE(std::ifstream(file).good());
+            EXPECT_TRUE(std::ifstream(file + ".part").good());
+        }
+        EXPECT_FALSE(std::ifstream(file).good());
+        EXPECT_FALSE(std::ifstream(file + ".part").good());
+    }
+    FrameOutput frame;
+    EXPECT_FALSE(frame.available());
+    frame.allow(true);
+    {
+        FrameOutput nested;
+        EXPECT_FALSE(FrameOutput::current()->available());
+    }
+    EXPECT_TRUE(frame.available());
+    frame.on_archive([this]() { return my_rank != 0; });
+    int failed = !frame.finish_archive();
+    Parallel_Reduce::reduce_max(failed);
+    EXPECT_EQ(1, failed);
+    frame.on_clock([this]() { return my_rank != 0; });
+    failed = !frame.finish_clock();
+    Parallel_Reduce::reduce_max(failed);
+    EXPECT_EQ(1, failed);
+}
+
 TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
 {
     const int nk = 3;
@@ -371,8 +410,24 @@ TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
     setenv("ABACUS_RT_WFC", "tar", 1);
     ModuleIO::write_wfc_nao_to_dir(binary_test_dir, 2, false, original, energies, weights, points,
                                     mapping, nk, para, 1, step);
-    ModuleIO::write_wfc_nao_to_dir(directory, 2, false, original, energies, weights, points,
-                                    mapping, nk, para, 1, step, true);
+    {
+        ModuleIO::wfc_tar::FrameOutput frame;
+        frame.allow(true);
+        ModuleIO::write_wfc_nao_to_dir(directory, 2, false, original, energies, weights, points,
+                                        mapping, nk, para, 1, step, true);
+        EXPECT_TRUE(frame.pending());
+        if (my_rank == 0)
+        {
+            EXPECT_FALSE(std::ifstream(tar).good());
+            EXPECT_TRUE(std::ifstream(tar + ".part").good());
+            frame.on_clock([&tar]() { return std::ifstream(tar).good(); });
+        }
+        int failed = !frame.finish_archive();
+        Parallel_Reduce::reduce_max(failed);
+        EXPECT_EQ(failed, 0);
+        EXPECT_TRUE(frame.finish_clock());
+        EXPECT_FALSE(frame.pending());
+    }
     if (had_zone)
     {
         setenv("ABACUS_RT_ZONE", old_zone.c_str(), 1);
@@ -624,7 +679,8 @@ int main(int argc, char** argv)
     }
 
     int result = RUN_ALL_TESTS();
-    MPI_Bcast(&result, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    // A failure confined to a non-root reader must not be overwritten by rank zero.
+    Parallel_Reduce::reduce_max(result);
 
     if (GlobalV::MY_RANK == 0 && result != 0)
     {

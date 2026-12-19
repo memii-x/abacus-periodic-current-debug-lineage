@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -225,16 +226,39 @@ void TDFieldManager::read_restart(std::istream& file)
 void TDFieldManager::write_restart(const std::string& file_dir) const
 {
     std::ofstream file((file_dir + "Restart_td.txt").c_str());
+    restart_rows_to(file);
+    file.close();
+    if (!file)
+    {
+        ModuleBase::WARNING_QUIT("TDFieldManager::write_restart", "Cannot write field restart.");
+    }
+}
+
+void TDFieldManager::restart_rows_to(std::ostream& file) const
+{
     file << std::setprecision(17) << "# Hartree atomic units; step indices start at 0.\n"
          << "# gauge: 0=length, 1=velocity, 2=hybrid; source: 0=field, 1=file\n"
          << "# step  left_step(-1=none)  gauge  dt  source\n"
          << current_step_ << " " << interval_left_ << " " << gauge_ << " " << dt_ha_ << " " << !A_samples_ha_.empty() << "\n"
          << A_left_ha_.x << " " << A_left_ha_.y << " " << A_left_ha_.z << "  # A_left: x y z\n"
          << A_right_ha_.x << " " << A_right_ha_.y << " " << A_right_ha_.z << "  # A_right: x y z\n";
-    if (!file)
-    {
-        ModuleBase::WARNING_QUIT("TDFieldManager::write_restart", "Cannot write field restart.");
-    }
+}
+
+bool TDFieldManager::try_write_restart(const std::string& file_dir) const
+{
+    std::ostringstream file;
+    restart_rows_to(file);
+    if (!file) { return false; }
+    const std::string bytes = file.str();
+    const std::string path = file_dir + "Restart_td.txt";
+    const std::string part = path + ".part";
+    auto* stream = std::fopen(part.c_str(), "wbx");
+    if (!stream) { return false; }
+    const bool written = std::fwrite(bytes.data(), 1, bytes.size(), stream) == bytes.size();
+    const bool closed = std::fclose(stream) == 0;
+    if (written && closed && std::rename(part.c_str(), path.c_str()) == 0) { return true; }
+    std::remove(part.c_str());
+    return false;
 }
 
 void TDFieldManager::set_A_samples(const std::vector<ModuleBase::Vector3<double>>& samples_ha)
