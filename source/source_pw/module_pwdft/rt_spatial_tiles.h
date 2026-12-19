@@ -9,6 +9,11 @@ namespace spatial
 {
 using Shape = std::array<int, 3>;
 
+inline bool needs_split(int nz, int bz, int ranks)
+{
+    return bz > 0 && ranks > 0 && nz >= ranks && nz % bz == 0 && nz / bz < ranks;
+}
+
 // Estimate work on the busiest z slab. The orbital support box expands
 // with tile span. Both axes of a local pair run over that enlarged support.
 // A tile carries an estimated 16 point-equivalents of pair setup overhead.
@@ -30,6 +35,14 @@ inline Shape choose(const Shape& mesh, const Shape& original, int ranks,
     {
         if (mesh[i] <= 0 || original[i] <= 0 || mesh[i] % original[i]
             || !(spacing_over_diameter[i] > 0.0)) { return original; }
+    }
+    // A vacant FFT slab vetoes the SCF trial on every rank. Keep the
+    // in-plane panels and use the largest z divisor covering the pool.
+    if (needs_split(mesh[2], original[2], ranks))
+    {
+        int depth = mesh[2] / ranks;
+        while (mesh[2] % depth != 0) { --depth; }
+        return {{original[0], original[1], depth}};
     }
     Shape best = original;
     double score = cost(best, mesh[2], ranks, spacing_over_diameter);

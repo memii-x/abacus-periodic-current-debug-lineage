@@ -1374,6 +1374,19 @@ std::size_t max_tile(const std::vector<PanelTile>& tiles)
 }
 } // namespace
 
+// Force uses the same untransposed product as density, but with its own
+// directed DM and weighted force orbitals. A reverse window may not occur
+// in the density triangle. The mixed table also handles those shapes.
+void accumulate_force_window(const MaterialProducts& products, int width, int pitch, int rows,
+                             const double* dm, const double* weighted_phi, double* result)
+{
+    if (!products.apply(false, width, pitch, rows, dm, weighted_phi, result))
+    {
+        const auto& table = mixed::kernels<false>();
+        table.add<false>(width, pitch, rows, dm, weighted_phi, result);
+    }
+}
+
 // Same lifetime as the existing spinor plan. A GintInfo has one immutable spin
 // layout and one ijr_info_; both scalar banks are constructed by get_hr<double>().
 const PauliGrid* GintInfo::scalar_grid(const HContainer<double>& bank)

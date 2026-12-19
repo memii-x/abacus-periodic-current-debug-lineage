@@ -568,6 +568,30 @@ TEST(PeriodicTrialTest, SuccessiveIncrementsKeepFullReference)
     }
 }
 
+TEST(DensitySecantsTestPolicy, SampledBroydenUsesHostAndCannotConverge)
+{
+    struct Charge
+    {
+        int nrxx = 1;
+        int nspin = 1;
+        double** rho = nullptr;
+        void save_rho_before_sum_band() { FAIL(); }
+    } charge;
+    struct Mixer
+    {
+        int calls = 0;
+        void mix_rho(Charge*) { ++calls; }
+    } mixer;
+    using Update = module_charge::DirectDensity;
+    const std::vector<double> unused;
+    Update trial(unused, Update::Progress::HostMixer);
+    trial.set_proposal(true);
+    trial.update(charge, mixer, 1.e-14);
+    EXPECT_EQ(1, mixer.calls);
+    EXPECT_EQ(0, trial.updates());
+    EXPECT_FALSE(trial.permits_acceptance());
+}
+
 TEST(PanelResponseTest, PredictionCannotAccept)
 {
     ModuleGint::PanelResponse::Mask mask;
@@ -867,6 +891,87 @@ TEST_F(DensitySecantsTest, CoarseFieldOnDistributedPeriodicWave)
 #endif
 
 #ifdef __MPI
+TEST_F(DensitySecantsTest, ThinSlabsMatchTheWholePeriodicMesh)
+{
+    struct Slab
+    {
+        int nx = 9;
+        int ny = 11;
+        int nz = 0;
+        int nplane = 0;
+        int startz_current = 0;
+        int poolrank = 0;
+        MPI_Comm pool_world = POOL_WORLD;
+    } pw;
+    int ranks = 0;
+    Parallel_Reduce::communicator_info(POOL_WORLD, ranks, pw.poolrank);
+    module_rt::ResponseStencil stencil;
+    for (int example = 0; example < 3; ++example)
+    {
+        // Odd xy and narrow neighbors, then even xy with empty ranks.
+        // Reconfigure the same stencil once more with all thick slabs.
+        pw.nx = 9 + example;
+        pw.nz = 0;
+        for (int r = 0; r < ranks; ++r)
+        {
+            int layers = example == 2 ? 5 : 1 + r % 3;
+            if (example == 1 && r % 3 == 0) { layers = 0; }
+            if (r == ranks - 1) { layers += 9; }
+            if (r == pw.poolrank)
+            {
+                pw.startz_current = pw.nz;
+                pw.nplane = layers;
+            }
+            pw.nz += layers;
+        }
+        Slab full = pw;
+        full.startz_current = 0;
+        full.nplane = pw.nz;
+        full.poolrank = 0;
+        full.pool_world = MPI_COMM_SELF;
+        const int lines = pw.nx * pw.ny;
+        const int local_size = lines * pw.nplane;
+        const int global_size = lines * pw.nz;
+        module_rt::ResponseStencil reference;
+        ASSERT_TRUE(reference.configure(full, global_size, 4));
+        ASSERT_TRUE(stencil.configure(pw, local_size, 4));
+        std::vector<double> grid(global_size);
+        std::vector<double> slab(local_size);
+        const auto index = [&](int i)
+        {
+            return (i / pw.nplane) * pw.nz + pw.startz_current + i % pw.nplane;
+        };
+        const auto compare = [&](const std::vector<double>& small, const std::vector<double>& all)
+        {
+            ASSERT_EQ(small.size(), slab.size());
+            ASSERT_EQ(all.size(), grid.size());
+            for (int i = 0; i < local_size; ++i)
+            {
+                EXPECT_NEAR(small[i], all[index(i)], 2.e-13);
+            }
+        };
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            for (int i = 0; i < global_size; ++i)
+            {
+                grid[i] = double((i * 37 + pass * 17) % 251 - 125) / 64.;
+            }
+            for (int i = 0; i < local_size; ++i) { slab[i] = grid[index(i)]; }
+            std::vector<double> local[3];
+            std::vector<double> expected[3];
+            reference.average(grid, expected[0]);
+            stencil.average(slab, local[0]);
+            compare(local[0], expected[0]);
+            reference.reference_gradient(grid, pw.nz, expected);
+            stencil.reference_gradient(slab, pw.nz, local);
+            for (int j = 0; j < 3; ++j) { compare(local[j], expected[j]); }
+            reference.smooth(grid, expected[0]);
+            stencil.smooth(slab, local[0]);
+            compare(local[0], expected[0]);
+        }
+    }
+}
+
 TEST_F(DensitySecantsTest, TentAcrossUnevenBoundaries)
 {
     struct Slab

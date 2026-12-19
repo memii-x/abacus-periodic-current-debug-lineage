@@ -27,6 +27,47 @@ TEST(SpatialTiles, KeepsMeshAndUsesAllRanks)
     EXPECT_EQ(0, (72 / b[2]) % 4);
 }
 
+TEST(SpatialTiles, RepairsEmptySlabsBeforeComparingCost)
+{
+    const Shape mesh = {{100, 100, 50}};
+    const Shape bulk = {{5, 5, 5}};
+    const Shape thin = {{5, 5, 2}};
+    const Shape single = {{5, 5, 1}};
+    const std::array<double, 3> ratios = {{0.011, 0.011, 0.011}};
+    EXPECT_EQ(thin, choose(mesh, bulk, 16, ratios));
+    EXPECT_EQ(single, choose(mesh, thin, 32, ratios));
+    EXPECT_EQ(single, choose(mesh, bulk, 50, ratios));
+    EXPECT_EQ(thin, choose(mesh, thin, 51, ratios));
+    EXPECT_FALSE(pw::spatial::needs_split(50, 5, 10));
+    EXPECT_FALSE(pw::spatial::needs_split(50, 2, 25));
+    EXPECT_FALSE(pw::spatial::needs_split(50, 0, 16));
+    EXPECT_FALSE(pw::spatial::needs_split(50, 3, 17));
+    EXPECT_FALSE(pw::spatial::needs_split(50, 2, 51));
+}
+
+TEST(SpatialTiles, SplitOnlyChangesDepthAndPreservesAllPlanes)
+{
+    const std::array<double, 3> ratios = {{0.011, 0.013, 0.017}};
+    for (int nz = 6; nz <= 100; ++nz)
+    {
+        for (int bz = 2; bz <= 5; ++bz)
+        {
+            if (nz % bz) { continue; }
+            const Shape mesh = {{72, 80, nz}};
+            const Shape original = {{3, 4, bz}};
+            for (int ranks = nz / bz + 1; ranks <= nz; ++ranks)
+            {
+                const Shape result = choose(mesh, original, ranks, ratios);
+                ASSERT_EQ(original[0], result[0]);
+                ASSERT_EQ(original[1], result[1]);
+                ASSERT_GT(result[2], 0);
+                ASSERT_EQ(0, nz % result[2]);
+                ASSERT_GE(nz / result[2], ranks);
+            }
+        }
+    }
+}
+
 TEST(SpatialTiles, PreservesUnsupportedGeometry)
 {
     const Shape prime = {{47,53,61}};

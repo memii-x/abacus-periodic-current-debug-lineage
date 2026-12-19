@@ -10,6 +10,7 @@
 #include "gint_type.h"
 #include "pauli_grid.h"
 #ifdef __MPI
+#include "periodic_trial.h"
 #include "source_base/module_parallel/para_world.h"
 #include "source_base/parallel_reduce.h"
 #include <algorithm>
@@ -88,7 +89,7 @@ const DivideInfo* GintInfo::trial_layout() const
 {
     if (paired_grid()) { return paired_grid(); }
     const char* mode = std::getenv("ABACUS_RT_SLAB");
-    if (!mode || std::strcmp(mode, "split") != 0 || !divide_info_) { return nullptr; }
+    if (!divide_info_ || !PeriodicTrial::use_native_slab(mode, recovered_ranks_)) { return nullptr; }
     const auto& local = *localcell_info_;
     if (local.get_startidx_bx() || local.get_startidx_by()
         || local.get_nbx() != unitcell_info_->get_nbx() || local.get_nby() != unitcell_info_->get_nby())

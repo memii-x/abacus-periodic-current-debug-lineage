@@ -5,6 +5,7 @@
 #include <cmath>
 #include <chrono>
 #include <complex>
+#include <cstring>
 #include <functional>
 
 namespace ModuleGint
@@ -15,6 +16,13 @@ namespace ModuleGint
 class PeriodicTrial
 {
   public:
+    // Recovered FFT slabs already cover the grid without a second
+    // redistribution. An explicit slab selection still takes precedence.
+    static bool use_native_slab(const char* mode, int recovered_ranks)
+    {
+        return mode ? std::strcmp(mode, "split") == 0 : recovered_ranks > 0;
+    }
+
     // Sampling all-even and all-odd sites identifies frequencies
     // differing by a half period on any two axes. Keep the closest
     // image in normalized mesh frequency and share exact ties.

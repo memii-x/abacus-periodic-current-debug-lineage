@@ -62,6 +62,7 @@ int pitch(int width)
 
 struct Products
 {
+    const MaterialProducts* material = nullptr;
 #ifdef ABACUS_GINT_XSMM
     libxsmm_gemmfunction kernel[2][2][max_rows + 1] = {};
 #endif
@@ -91,6 +92,11 @@ struct Products
 
     void add(int w, int ld, int n, const double* dm, const double* phi, double* y) const
     {
+        if (material)
+        {
+            accumulate_force_window(*material, w, ld, n, dm, phi, y);
+            return;
+        }
 #ifdef ABACUS_GINT_XSMM
         const auto multiply = (w == 13 || w == 27) && (ld == 16 || ld == 32)
             ? kernel[w == 27][ld == 32][n] : nullptr;
@@ -360,7 +366,8 @@ bool PauliGrid::scalar_force(GintInfo& info, const Bank& dm, const double* vl, d
     {
         const int rows = tiles_.front().rows;
         if (rows < 1 || rows > window::max_rows) { return false; }
-        if (!points_) { ops.prepare(rows, variable_); }
+        ops.material = products_.get();
+        if (!points_ && !ops.material) { ops.prepare(rows, variable_); }
     }
     const bool by_shell = shell_mode(mode);
     int failed = 0;

@@ -394,3 +394,47 @@ forces, positions, velocities, vector potential, occupations, coefficients
 and the requested dipole or total and k-resolved currents. Repeat with
 the unpacked native WFC files and a changed rank count. Test the WFC
 reader with one and two ranks and the policy test under C++11.
+
+## Parallel grids with fewer z tiles than MPI ranks
+
+In a scalar moving run the self-consistent response must be eligible on
+the entire pool. If a native automatic block choice would leave empty
+slabs, reduce its z length to the largest divisor that gives each rank
+at least one layer. Keep x, y, all FFT dimensions and the physical
+quadrature unchanged. This applies only where the FFT depth permits
+such a split. Explicit blocks, explicit grid policies, other spin
+layouts and fixed sewing frames retain their own setup. Retain the
+initial layer count to distinguish this case from already balanced
+grids. A repaired complete xy slab needs no second redistribution to
+supply a sampled trial.
+
+A four-plane stencil may now extend past a direct neighbor. For thin
+slabs, derive both periodic halo lists from global z ownership once per
+layout. Exchange requested planes by the existing variable-count wrapper.
+Pack successive real lines as the two components of a complex transport
+element. Keep the original halo exchange for ordinary thick slabs.
+The sparse exchange does not change the field fit or the 4-point
+stencil radius. Tests compare values at both periodic boundaries to a
+whole-mesh reference.
+
+## Conservative mixing and optional trial work
+
+In a moving scalar run with more than one electronic step per ionic
+interval and a loose threshold, changing the mixer can noticeably change
+the force. Automatic fixed-occupation runs may instead use sampled
+corrections **inside** Broyden. The first trial at the new geometry is
+complete. Use the existing x/y half-mesh on each axis for density and
+potential increments on interior trials only. The host mixer still
+receives a full-length array. The eight-times-threshold rule controls
+whether to request another proposal. It does not replace the threshold.
+There are at most three consecutive proposals. A final full trial is
+mandatory even if the proposal appears converged. Explicit prediction
+disablement, incompatible grids or unavailable trial buffers retain the
+ordinary full update. This is a predictor, not bitwise equivalence.
+
+The force retains its own radial quadrature and both directions of
+each density block. Its small matrix products can reuse a matching
+kernel from the density plan at the same geometry. The product inputs
+are always the current force-specific orbitals, potential and density.
+Automatic evaluation uses fixed local gradient arrays for compatible
+non-spline shells. The explicit gradient choice retains precedence.

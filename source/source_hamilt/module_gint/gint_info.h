@@ -83,7 +83,11 @@ class GintInfo
     const PauliGrid* pauli_grid();
     const PauliGrid* pauli_grid(bool automatic);
     const PauliGrid* scalar_grid(const HContainer<double>& bank);
-    void enable_scalar_planning() { automatic_scalar_ = true; }
+    void enable_scalar_planning(int recovered_ranks)
+    {
+        automatic_scalar_ = true;
+        recovered_ranks_ = recovered_ranks;
+    }
     bool automatic_scalar() const { return automatic_scalar_; }
     bool use_gpu() const { return use_gpu_; }
     void set_exec_precision(const GintPrecision precision) { exec_precision_ = precision; }
@@ -159,6 +163,7 @@ class GintInfo
 
     std::shared_ptr<const PauliGrid> panels_;
     bool automatic_scalar_ = false;
+    int recovered_ranks_ = 0;
     GintPrecision exec_precision_ = GintPrecision::fp64;
     int nspin_ = 1;
     bool gamma_only_ = false;

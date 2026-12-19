@@ -136,6 +136,13 @@ inline bool prefer_grid_response(int orbitals, int points)
     return points > 0 && 8LL * orbitals * orbitals >= points;
 }
 
+// Schedule another low-cost proposal only while the preceding residual
+// is well outside the convergence region. Acceptance itself uses scf_thr.
+inline bool host_trial(double residual, double threshold)
+{
+    return threshold > 0.0 && residual > 8.0 * threshold;
+}
+
 inline bool drift_fit(bool prepared, const char* scf, const char* prediction, bool conservative)
 {
     return prepared && selected(scf, "drift", !conservative) && motion(true, true, prediction) == Motion::Predict;

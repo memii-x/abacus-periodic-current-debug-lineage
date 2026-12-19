@@ -12,6 +12,8 @@ namespace ModuleGint
 class GintInfo;
 struct PointProducts;
 struct MaterialProducts;
+void accumulate_force_window(const MaterialProducts& products, int width, int pitch, int rows,
+                             const double* dm, const double* weighted_phi, double* result);
 void accumulate_points(const PointProducts& ops, int left, int right, const PanelPair& pair,
                        const double* phi, const double* dm, double* y);
 

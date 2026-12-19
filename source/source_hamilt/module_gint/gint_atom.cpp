@@ -132,7 +132,9 @@ namespace
 bool direct_gradients()
 {
     const char* mode = std::getenv("ABACUS_RT_DPHI");
-    return mode && std::strcmp(mode, "direct") == 0;
+    if (mode) { return std::strcmp(mode, "direct") == 0; }
+    const char* zone = std::getenv("ABACUS_RT_ZONE");
+    return zone && std::strcmp(zone, "auto") == 0;
 }
 
 // The force uses the same four-point stencil for the radial value and
@@ -198,14 +200,12 @@ struct ForcePoint
     }
 };
 
-template<int Lmax>
+template<int Lmax, int ns, int np, int nd>
 void force_rows(const std::vector<Vec3d>& coords, int stride, const GintAtom::RadialBlock* shells,
                 double dr, double cutoff, double* phi, double* dx, double* dy, double* dz)
 {
     // Atom::set_index orders complete shells by (L, N, m).
-    constexpr int ns = Lmax == 2 ? 2 : 4;
-    constexpr int nd = Lmax == 2 ? 1 : 2;
-    constexpr int width = Lmax == 2 ? 13 : 27;
+    constexpr int width = ns + 3 * np + 5 * nd + (Lmax == 3 ? 7 : 0);
     ForcePoint<Lmax> sample;
     for (std::size_t row = 0; row < coords.size(); ++row)
     {
@@ -230,17 +230,17 @@ void force_rows(const std::vector<Vec3d>& coords, int stride, const GintAtom::Ra
         {
             sample.template fill<0>(shells[n], p, value, gx, gy, gz);
         }
-        for (int n = 0; n < 2; ++n)
+        for (int n = 0; n < np; ++n)
         {
             sample.template fill<1>(shells[ns + n], p, value, gx, gy, gz);
         }
         for (int n = 0; n < nd; ++n)
         {
-            sample.template fill<2>(shells[ns + 2 + n], p, value, gx, gy, gz);
+            sample.template fill<2>(shells[ns + np + n], p, value, gx, gy, gz);
         }
         if (Lmax == 3)
         {
-            sample.template fill<3>(shells[8], p, value, gx, gy, gz);
+            sample.template fill<3>(shells[ns + np + nd], p, value, gx, gy, gz);
         }
     }
 }
@@ -258,12 +258,22 @@ void GintAtom::set_phi_dphi_shells(const std::vector<Vec3d>& coords, int stride,
         const double cutoff = orb_->getRcut();
         if (atom_->nwl == 2 && n[0] == 2 && n[1] == 2 && n[2] == 1)
         {
-            force_rows<2>(coords, stride, shells, dr, cutoff, phi, dx, dy, dz);
+            force_rows<2, 2, 2, 1>(coords, stride, shells, dr, cutoff, phi, dx, dy, dz);
+            return;
+        }
+        if (atom_->nwl == 2 && n[0] == 3 && n[1] == 3 && n[2] == 2)
+        {
+            force_rows<2, 3, 3, 2>(coords, stride, shells, dr, cutoff, phi, dx, dy, dz);
+            return;
+        }
+        if (atom_->nwl == 2 && n[0] == 6 && n[1] == 6 && n[2] == 2)
+        {
+            force_rows<2, 6, 6, 2>(coords, stride, shells, dr, cutoff, phi, dx, dy, dz);
             return;
         }
         if (atom_->nwl == 3 && n[0] == 4 && n[1] == 2 && n[2] == 2 && n[3] == 1)
         {
-            force_rows<3>(coords, stride, shells, dr, cutoff, phi, dx, dy, dz);
+            force_rows<3, 4, 2, 2>(coords, stride, shells, dr, cutoff, phi, dx, dy, dz);
             return;
         }
     }

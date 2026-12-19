@@ -31,9 +31,19 @@ public:
     int nbx=0;
     int nby=0;
     int nbz=0;
+    int initial_nbz = 0; ///< z tiles before any mesh-preserving repartition
     int nbzp=0;
     int nbxx=0;
     int nbzp_start=0;
+
+    int recovered_ranks() const
+    {
+        if (initial_nbz > 0 && initial_nbz < poolnproc && nbz >= poolnproc)
+        {
+            return poolnproc - initial_nbz;
+        }
+        return 0;
+    }
 
     void autoset_big_cell_size(int& b_size, const int& nc_size, const int nproc = 0)
     {
@@ -254,6 +264,7 @@ public:
     this->nbx = this->nx / bx;
     this->nby = this->ny / by;
     this->nbz = this->nz / bz;
+    this->initial_nbz = this->nbz;
 
     delete[] ibox;    
     return;
@@ -313,6 +324,7 @@ public:
         this->nbx = this->nx / bx;
         this->nby = this->ny / by;
         this->nbz = this->nz / bz;
+        this->initial_nbz = this->nbz;
         this->nxy = this->nx * this->ny;
         this->nxyz = this->nxy * this->nz;
 

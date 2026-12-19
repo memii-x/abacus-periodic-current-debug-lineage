@@ -1140,6 +1140,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool drift_fit = false;
     ModuleGint::PanelResponse panel_response;
     bool response_ready = false;
+    bool host_trials = false;
     bool blocked_fit = false;
     bool reciprocal_fit = false;
     bool spatial_fit = false;
@@ -1177,6 +1178,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // Build secants from full trials after arrival at this geometry.
         // No panel approximation or cross-geometry response on this path.
         bool local_drift = false;
+        bool local_host = false;
 #ifdef __MPI
         const char* prediction = std::getenv("ABACUS_RT_PREDICT");
         // A single electronic step prepares its geometry in runner, outside
@@ -1185,10 +1187,19 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             && input.nspin == 1 && input.smearing_method == "fixed";
         const bool at_geometry = prepared_drift || single_step;
         const bool conservative = module_rt::zone_policy::conservative_fit(frozen_drift, input.nspin, this->scf_thr);
-        local_drift = secants && fresh && !predictor && !ucell.cell_parameter_updated && input.symmetry == "-1"
+        const bool can_fit = secants && fresh && !predictor && !ucell.cell_parameter_updated && input.symmetry == "-1"
             && this->chr.nspin == input.nspin && this->chr.nrxx <= std::numeric_limits<int>::max() / input.nspin
-            && (module_rt::zone_policy::spatial_layout(input) || (spinor_drift && module_rt::zone_policy::automatic()))
-            && module_rt::zone_policy::drift_fit(at_geometry, mode, prediction, conservative);
+            && (module_rt::zone_policy::spatial_layout(input) || (spinor_drift && module_rt::zone_policy::automatic()));
+        local_drift = can_fit && module_rt::zone_policy::drift_fit(at_geometry, mode, prediction, conservative);
+        // Unlike a drift fit these proposals leave the host Broyden
+        // history in control. Do not change explicit predictor choices.
+        local_host = can_fit && prepared_drift && conservative && input.nspin == 1
+            && input.smearing_method == "fixed" && !input.scf_os_stop && input.out_freq_elec > 4
+            && !mode && !std::getenv("ABACUS_RT_FIT") && !std::getenv("ABACUS_RT_RESPONSE")
+            && !std::getenv("ABACUS_RT_DRIFT_HISTORY") && !std::getenv("ABACUS_RT_CHECK")
+            && this->pw_rhod->nx >= 4 && this->pw_rhod->ny >= 4
+            && this->pw_rhod->nx % 2 == 0 && this->pw_rhod->ny % 2 == 0 && this->pw_rhod->nplane > 0
+            && module_rt::zone_policy::motion(true, true, prediction) == module_rt::zone_policy::Motion::Predict;
 #endif
         const char* history = std::getenv("ABACUS_RT_DRIFT_HISTORY");
         const bool single_fit = local_drift && use_td_moving_gauge && input.estep_per_md == 1 && input.nspin == 1;
@@ -1197,7 +1208,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const bool prefer_grid = choose_fit && module_rt::zone_policy::prefer_grid_response(
             this->pv.get_global_row_size(), this->pw_rhod->nxyz);
         const bool reuse_fit = module_rt::zone_policy::selected(history, "secants", choose_fit && !prefer_grid);
-        int missing[11] = {!(eligible && mode && std::string(mode) == "direct"),
+        int missing[12] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
@@ -1208,8 +1219,17 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                           !(mobile && mode && std::string(mode) == "contracting"),
                           !local_drift,
                           !(local_drift && !input.shg_imag_time && !input.dft_plus_u
-                            && reuse_fit)};
-        Parallel_Reduce::reduce_all(missing, 11);
+                            && reuse_fit),
+                          !local_host};
+        Parallel_Reduce::reduce_all(missing, 12);
+        host_trials = missing[11] == 0;
+        if (host_trials)
+        {
+            panel_response.residual_products = true;
+            panel_response.sampled = true;
+            mesh_sequence = true;
+            response_ready = true;
+        }
         drift_fit = missing[9] == 0;
         contracting = drift_fit || missing[8] == 0;
         cumulative = missing[7] == 0;
@@ -1307,7 +1327,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         adaptive = price || !veto[3];
     }
     using Update = module_charge::DirectDensity;
-    Update direct_step = contracting ? Update(correction, Update::Progress::Contracting)
+    Update direct_step = host_trials ? Update(correction, Update::Progress::HostMixer)
+                                    : contracting ? Update(correction, Update::Progress::Contracting)
                                     : cumulative ? Update(correction, Update::Progress::SinceStart)
                                     : Update(correction, fit_start);
     module_charge::DirectDensity* direct = enabled ? &direct_step : nullptr;
@@ -1388,7 +1409,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (mesh_sequence) { direct_step.set_sequence_proposal(proposal); }
         else { direct_step.set_proposal(proposal); }
         panel_response.begin(proposal);
-        panel_response.mesh.refresh(panel_response.narrow() && iter == 3);
+        const bool refresh_anchor = panel_response.narrow() && !host_trials && iter == 3;
+        panel_response.mesh.refresh(refresh_anchor);
         const double check_start = price ? ac::now() : 0.0;
         {
             ModuleGint::PanelResponse::Scope view(preview ? &panel_response : nullptr);
@@ -1402,7 +1424,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (preview)
         {
             const bool early = adaptive && checks.check_next(iter, this->scf_thr, prior_checks, price);
-            int status[] = {!panel_response.complete() || !(this->drho > this->scf_thr), !early};
+            const bool more = host_trials ? module_rt::zone_policy::host_trial(this->drho, this->scf_thr)
+                                          : this->drho > this->scf_thr;
+            int status[] = {!panel_response.complete() || !more, !early};
             Parallel_Reduce::reduce_all(status, 2);
             response_ready = !status[0] && status[1] != 0;
             if (adaptive && !status[0] && !status[1]) { full_at = iter + 1; }
@@ -1487,8 +1511,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                 && input.out_freq_td > 0 && totstep % input.out_freq_td != 0
                 && input.out_freq_elec >= this->maxniter;
             module_charge::ChargeWriteScope::Permit permit(interior);
+            auto* trial_update = host_trials && proposal ? &direct_step : direct;
             this->finish_rt_trial(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory,
-                                  defer_endpoint, direct);
+                                  defer_endpoint, trial_update);
         }
         route.mark(10);
 #ifdef __MPI

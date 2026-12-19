@@ -22,8 +22,8 @@ void select_spatial_tiles(ModulePW::PW_Basis_Big& grid, const UnitCell& cell,
         || in.td_orthonormalize_diagnostics || in.td_fixed_sewing_frame || in.td_kpoint_symmetry
         || in.shg_imag_time || in.bx || in.by || in.bz || cell.ntype <= 0) { return; }
 
-    // Select extended-width panels only. Uniform and 13/27-orbital kernels
-    // have different row specializations and retain the native block shape.
+    // Only tune extended-width panels unless the default z partition leaves
+    // empty ranks. The scalar mixed kernel also handles thin 13/27 panels.
     int eligible = module_rt::zone_policy::automatic() && !std::getenv("ABACUS_RT_GRID")
         && !std::getenv("ABACUS_RT_SLAB");
     bool extended = false;
@@ -35,7 +35,8 @@ void select_spatial_tiles(ModulePW::PW_Basis_Big& grid, const UnitCell& cell,
         extended = extended || (width != 13 && width != 27);
         radius = std::min(radius, cell.atoms[i].Rcut);
     }
-    if (!extended) { eligible = 0; }
+    const bool split = pw::spatial::needs_split(grid.nz, grid.bz, grid.poolnproc);
+    if (!extended && !split) { eligible = 0; }
     Parallel_Reduce::reduce_min(eligible);
     if (!eligible) { return; }
     const pw::spatial::Shape mesh = {{grid.nx,grid.ny,grid.nz}};

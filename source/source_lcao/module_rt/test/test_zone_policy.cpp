@@ -213,6 +213,9 @@ int main()
     assert(!frozen_gaussian("gaussian", 2, true, true, true));
     assert(!frozen_gaussian("mp", 1, true, true, true));
     assert(drift_fit(true, "drift", "motion", false));
+    assert(!host_trial(8.e-6, 1.e-6));
+    assert(host_trial(9.e-6, 1.e-6));
+    assert(!host_trial(1.0, 0.0));
     assert(!drift_fit(false, "drift", "motion", false));
     assert(!drift_fit(true, "contracting", nullptr, false));
     assert(!drift_fit(true, "off", "motion", false));

@@ -1,4 +1,5 @@
 #include "source_hamilt/module_gint/pauli_panel.h"
+#include "source_hamilt/module_gint/periodic_trial.h"
 #include <gtest/gtest.h>
 #include <array>
 
@@ -19,6 +20,29 @@ PanelTile tile()
     const double phi[] = {2, 5, 0, 3, 7, 11, 0, 0, 13};
     PauliPanel::pack(t, phi);
     return t;
+}
+
+TEST(PauliPanel, NativeTrialFollowsRepairedSlabsAndHonorsOverrides)
+{
+    using ModuleGint::PeriodicTrial;
+    EXPECT_FALSE(PeriodicTrial::use_native_slab(nullptr, 0));
+    EXPECT_TRUE(PeriodicTrial::use_native_slab(nullptr, 6));
+    EXPECT_TRUE(PeriodicTrial::use_native_slab(nullptr, 7));
+    EXPECT_TRUE(PeriodicTrial::use_native_slab("split", 0));
+    EXPECT_FALSE(PeriodicTrial::use_native_slab("off", 6));
+    EXPECT_FALSE(PeriodicTrial::use_native_slab("boxes", 7));
+    PeriodicTrial trial;
+    EXPECT_FALSE(trial.init(100, 100, 0));
+    for (int depth : {1, 2, 4})
+    {
+        ASSERT_TRUE(trial.init(100, 100, depth));
+        const int count = 100 * 100 * depth;
+        double* values = trial.increment();
+        values[count - 1] = 3.0;
+        std::vector<double> rho(count);
+        trial.add_density(rho.data(), false);
+        EXPECT_DOUBLE_EQ(3.0, rho.back());
+    }
 }
 
 TEST(PauliPanel, NativeSpinLayoutAndSpatialTriangle)

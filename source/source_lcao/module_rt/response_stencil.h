@@ -2,6 +2,10 @@
 #define MODULE_RT_RESPONSE_STENCIL_H
 
 #include "source_base/parallel_reduce.h"
+#ifdef __MPI
+#include "source_base/module_parallel/para_mpi_func.h"
+#include <complex>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -20,32 +24,57 @@ class ResponseStencil
     bool configure(const Layout& pw, int points, int gap)
     {
         active_ = false;
-        int invalid = gap < 1 || pw.nx <= 2 * gap || pw.ny <= 2 * gap || pw.nz <= 2 * gap
-            || pw.nplane < gap || pw.nx * pw.ny * pw.nplane != points;
+        const int limit = std::numeric_limits<int>::max();
+        int invalid = gap < 1 || gap > limit / 2 || pw.nx <= 2 * gap || pw.ny <= 2 * gap || pw.nz <= 2 * gap
+            || pw.nplane < 0 || pw.nplane > pw.nz || pw.nx > limit / pw.ny / (2 * gap)
+            || 1LL * pw.nx * pw.ny * pw.nplane != points;
 #ifdef __MPI
         Parallel_Reduce::reduce_all(invalid);
+#else
+        if (pw.nplane < gap) { return false; }
 #endif
         if (invalid) { return false; }
         nx_ = pw.nx;
         ny_ = pw.ny;
         z_ = pw.nplane;
         gap_ = gap;
-        previous_ = 0;
-        next_ = 0;
+        low_face_ = 1;
+        high_face_ = 0;
+        thin_ = false;
 #ifdef __MPI
         comm_ = pw.pool_world;
-        const std::vector<int> local{pw.startz_current, z_};
+        const std::vector<int> local{pw.startz_current, z_, nx_, ny_, pw.nz, gap_, pw.poolrank};
         const auto owners = Parallel_Reduce::allgather_comm(local, comm_);
-        int start = 0;
-        const int ranks = static_cast<int>(owners.size()) / 2;
+        const int width = static_cast<int>(local.size());
+        const int ranks = static_cast<int>(owners.size()) / width;
+        std::vector<int> starts(ranks + 1, 0);
         for (int r = 0; r < ranks; ++r)
         {
-            if (owners[2*r] != start) { return false; }
-            start += owners[2*r+1];
+            const int* item = owners.data() + width * r;
+            if (item[0] != starts[r] || item[1] > pw.nz - starts[r] || item[2] != nx_
+                || item[3] != ny_ || item[4] != pw.nz || item[5] != gap_ || item[6] != r)
+            {
+                return false;
+            }
+            starts[r + 1] = starts[r] + item[1];
+            thin_ = thin_ || item[1] < gap_;
         }
-        if (start != pw.nz) { return false; }
-        previous_ = (pw.poolrank + ranks - 1) % ranks;
-        next_ = (pw.poolrank + 1) % ranks;
+        if (starts.back() != pw.nz) { return false; }
+        if (thin_)
+        {
+            low_face_ = 0;
+            high_face_ = 1;
+            first_z_ = pw.startz_current;
+            total_z_ = pw.nz;
+            if (!plan_faces(starts, pw.poolrank)) { return false; }
+        }
+        else
+        {
+            const int previous = (pw.poolrank + ranks - 1) % ranks;
+            const int next = (pw.poolrank + 1) % ranks;
+            low_face_ = 2 * previous + 1;
+            high_face_ = 2 * next;
+        }
 #endif
         active_ = true;
         return true;
@@ -59,8 +88,9 @@ class ResponseStencil
         const int count = xy * gap_;
         result.resize(input.size());
         const auto faces = exchange(input);
-        const double* low = faces.data() + (2 * previous_ + 1) * count;
-        const double* high = faces.data() + 2 * next_ * count;
+        if (z_ == 0) { return; }
+        const double* low = faces.data() + low_face_ * count;
+        const double* high = faces.data() + high_face_ * count;
 #pragma omp parallel for schedule(static)
         for (int line = 0; line < xy; ++line)
         {
@@ -87,9 +117,10 @@ class ResponseStencil
     {
         const int count = nx_*ny_*gap_;
         const auto faces = exchange(rho);
-        const double* low = faces.data() + (2*previous_+1)*count;
-        const double* high = faces.data() + 2*next_*count;
         for (int k = 0; k < 3; ++k) { gradient[k].resize(rho.size()); }
+        if (z_ == 0) { return; }
+        const double* low = faces.data() + low_face_*count;
+        const double* high = faces.data() + high_face_*count;
         const double scale = 0.5/gap_;
 #pragma omp parallel for schedule(static)
         for (int line = 0; line < nx_*ny_; ++line)
@@ -120,6 +151,11 @@ class ResponseStencil
         const int xy = nx_ * ny_;
         const int count = xy * gap_;
         result.resize(input.size());
+        if (z_ == 0)
+        {
+            exchange(input);
+            return;
+        }
         plane_.resize(input.size());
         const int center = gap_ + 1;
         const double scale = 1.0 / (center * center);
@@ -147,8 +183,8 @@ class ResponseStencil
             }
         }
         const auto faces = exchange(plane_);
-        const double* low = faces.data() + (2 * previous_ + 1) * count;
-        const double* high = faces.data() + 2 * next_ * count;
+        const double* low = faces.data() + low_face_ * count;
+        const double* high = faces.data() + high_face_ * count;
 #pragma omp parallel for schedule(static)
         for (int line = 0; line < xy; ++line)
         {
@@ -158,6 +194,21 @@ class ResponseStencil
             for (int h = 1; h <= gap_; ++h)
             {
                 const double weight = center - h;
+                if (thin_)
+                {
+                    // Both neighbors can be remote at once. Match the serial
+                    // accumulation order, including the global upper wrap.
+                    const int base = line * gap_;
+                    for (int i = 0; i < z_; ++i)
+                    {
+                        const double a = i < h ? low[base + gap_ - h + i] : row[i - h];
+                        const double b = i + h < z_ ? row[i + h] : high[base + i + h - z_];
+                        const bool wrap = first_z_ + i >= total_z_ - h;
+                        out[i] += weight * (wrap ? b : a);
+                        out[i] += weight * (wrap ? a : b);
+                    }
+                    continue;
+                }
                 for (int i = 0; i < h; ++i)
                 {
                     out[i] += weight * low[line * gap_ + gap_ - h + i];
@@ -196,8 +247,123 @@ class ResponseStencil
     }
 
   private:
+#ifdef __MPI
+    // Each complex transport element contains two real xy lines of one
+    // z plane. Odd planes use a single padding value, never a type cast.
+    struct Route
+    {
+        std::vector<int> planes;
+        std::vector<int> counts;
+        std::vector<int> offsets;
+        std::vector<std::complex<double>> buffer;
+
+        void reset(int ranks)
+        {
+            planes.clear();
+            counts.assign(ranks, 0);
+            offsets.resize(ranks);
+        }
+
+        void allocate(int stride)
+        {
+            int position = 0;
+            for (std::size_t i = 0; i < counts.size(); ++i)
+            {
+                offsets[i] = position;
+                counts[i] *= stride;
+                position += counts[i];
+            }
+            const int capacity = std::max(1, position);
+            buffer.resize(capacity);
+        }
+    };
+
+    // Both peers enumerate the receiver's low then high face in ascending
+    // order. With thin slabs one peer may contribute to both faces.
+    bool plan_faces(const std::vector<int>& starts, int rank)
+    {
+        const int ranks = static_cast<int>(starts.size()) - 1;
+        const int stride = (nx_ * ny_ + 1) / 2;
+        send_.reset(ranks);
+        receive_.reset(ranks);
+        const auto plane = [&](int r, int slot)
+        {
+            const int edge = slot < gap_ ? starts[r] : starts[r + 1];
+            const long long index = 1LL * edge + slot - gap_ + total_z_;
+            return static_cast<int>(index % total_z_);
+        };
+        for (int peer = 0; peer < ranks; ++peer)
+        {
+            if (starts[peer] == starts[peer + 1]) { continue; }
+            for (int slot = 0; z_ && slot < 2 * gap_; ++slot)
+            {
+                const int source = plane(peer, slot);
+                if (source >= first_z_ && source < starts[rank + 1])
+                {
+                    send_.planes.push_back(source - first_z_);
+                    ++send_.counts[peer];
+                }
+                const int needed = plane(rank, slot);
+                if (needed >= starts[peer] && needed < starts[peer + 1])
+                {
+                    receive_.planes.push_back(slot);
+                    ++receive_.counts[peer];
+                }
+            }
+        }
+        const std::size_t maximum = std::numeric_limits<int>::max() / stride;
+        const std::size_t wanted = z_ ? 2 * gap_ : 0;
+        int invalid = send_.planes.size() > maximum || receive_.planes.size() != wanted;
+        Parallel_Reduce::reduce_comm_in_place(&invalid, 1, MPI_MAX, comm_);
+        if (invalid) { return false; }
+        send_.allocate(stride);
+        receive_.allocate(stride);
+        return true;
+    }
+
+    Grid exchange_faces(const Grid& input)
+    {
+        const int xy = nx_ * ny_;
+        const int stride = (xy + 1) / 2;
+        const int source_count = static_cast<int>(send_.planes.size());
+#pragma omp parallel for schedule(static)
+        for (int i = 0; i < stride; ++i)
+        {
+            for (int p = 0; p < source_count; ++p)
+            {
+                const int t = 2 * i * z_ + send_.planes[p];
+                const double second = 2 * i + 1 < xy ? input[t + z_] : 0.;
+                send_.buffer[p * stride + i] = std::complex<double>(input[t], second);
+            }
+        }
+        const auto pool = Parallel::ParaWorld::make_mpi("rt_stencil", comm_);
+        Parallel::alltoallv_complex(send_.buffer.data(), send_.counts.data(), send_.offsets.data(),
+                                   receive_.buffer.data(), receive_.counts.data(), receive_.offsets.data(), pool);
+        if (z_ == 0) { return {}; }
+        Grid faces(2 * xy * gap_);
+#pragma omp parallel for schedule(static)
+        for (int i = 0; i < stride; ++i)
+        {
+            for (int p = 0; p < 2 * gap_; ++p)
+            {
+                const int slot = receive_.planes[p];
+                const int at = ((slot / gap_) * xy + 2 * i) * gap_ + slot % gap_;
+                const auto value = receive_.buffer[p * stride + i];
+                faces[at] = value.real();
+                if (2 * i + 1 < xy) { faces[at + gap_] = value.imag(); }
+            }
+        }
+        return faces;
+    }
+
+    Route send_;
+    Route receive_;
+#endif
     Grid exchange(const Grid& input)
     {
+#ifdef __MPI
+        if (thin_) { return exchange_faces(input); }
+#endif
         const int xy = nx_ * ny_;
         const int count = xy * gap_;
         edge_.resize(2 * count);
@@ -221,8 +387,11 @@ class ResponseStencil
     int ny_ = 0;
     int z_ = 0;
     int gap_ = 0;
-    int previous_ = 0;
-    int next_ = 0;
+    int low_face_ = 1;
+    int high_face_ = 0;
+    bool thin_ = false;
+    int first_z_ = 0;
+    int total_z_ = 0;
     Grid edge_;
 #ifdef __MPI
     MPI_Comm comm_ = MPI_COMM_NULL;

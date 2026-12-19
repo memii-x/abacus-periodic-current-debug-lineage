@@ -17,13 +17,20 @@ class DirectDensity
     DirectDensity(const std::vector<double>& correction, bool fit_start)
         : correction_(&correction), fit_start_(fit_start) {}
 
-    enum class Progress { PerTrial, SinceStart, Contracting };
+    enum class Progress { PerTrial, SinceStart, Contracting, HostMixer };
     DirectDensity(const std::vector<double>& correction, Progress policy)
         : correction_(&correction), fit_start_(true), progress_(policy) {}
 
     template<class Density, class Mixer>
     void update(Density& charge, Mixer& mixer, double residual)
     {
+        // A sampled output can supply the original mixer, but it
+        // cannot be accepted or replace the mixer by a direct update.
+        if (progress_ == Progress::HostMixer)
+        {
+            mixer.mix_rho(&charge);
+            return;
+        }
         const std::size_t stride = charge.nrxx;
         const bool has_fit = correction_ && (charge.nspin == 1 || charge.nspin == 2 || charge.nspin == 4)
             && correction_->size() == stride * charge.nspin;

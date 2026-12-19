@@ -195,7 +195,8 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
         if (slab.td_stype == 2 && !slab.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic()
             && !std::getenv("ABACUS_RT_GRID"))
         {
-            gint_info_->enable_scalar_planning();
+            const int recovered = this->pw_big->recovered_ranks();
+            gint_info_->enable_scalar_planning(recovered);
         }
         if (slab.nspin == 1)
         {
