@@ -584,7 +584,8 @@ void write_wfc_nao_to_dir(const std::string& dir,
 #endif
         if (failed)
         {
-            if (output && !overlap) { output->cancel(); }
+            // A failed producer may not have handed the writer to a worker.
+            if (output && (!overlap || !frame->pending())) { output->cancel(); }
             ModuleBase::WARNING_QUIT("ModuleIO::write_wfc_nao_to_dir", "Wavefunction write failed in " + dir);
         }
         if (myid == 0 && archive)
