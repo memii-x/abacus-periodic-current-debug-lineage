@@ -635,3 +635,21 @@ cannot keep spin partners together.
 The parallel orbital tests check the actual atom-local indices, including
 13 spatial orbitals per atom, odd and even requests, an isolated communicator,
 automatic thresholds and too few bands for the minimum block.
+
+## Full spatial density on tiles of 64 points
+
+On AVX-512 builds, the default mixed-width scalar path can regroup a
+64-point tile when each image has 13 spatial orbitals. For each group
+of 16 mesh points, one worker transposes the orbital values into its
+own scratch, then accumulates all contributions to each right image
+before contracting with its orbitals. Each pair uses the original
+row interval. Masked loads clear both partial ends. A diagonal pair
+still uses the original packed triangle and the full mesh. No density
+or orbital values persist across calls.
+
+The scratch holds 16 doubles per local tile column, sized for the
+largest tile on the rank. If unavailable, the existing product handles
+the tile. Mixed atom widths, point-major alternatives, explicit density
+kernel requests, residual trials, and builds without AVX-512 retain
+their original paths. Force and potential integration are unchanged.
+ABACUS_RT_GRID_TRACE reports tile counts and bytes per worker.

@@ -1,4 +1,5 @@
 #include "source_hamilt/module_gint/pauli_panel.h"
+#include "source_hamilt/module_gint/panel_support.h"
 #include "source_hamilt/module_gint/periodic_trial.h"
 #include <gtest/gtest.h>
 #include "source_base/ylm.h"
@@ -10,6 +11,75 @@ namespace
 {
 using ModuleGint::PauliPanel;
 using ModuleGint::PanelTile;
+
+// Windows cross SIMD boundaries and end exactly at a half or full strip.
+// Leave nonzero values outside every window so a missing mask is visible.
+TEST(PauliPanel, SpatialDensityUsesOnlyTheGivenRows)
+{
+    PanelTile tile{};
+    tile.rows = 64;
+    tile.cols = 39;
+    tile.atoms = {{0, 13}, {13, 13}, {26, 13}};
+    tile.density = {{0, 0, 0, 64, 0}, {0, 1, 7, 9, 169}, {1, 1, 15, 34, 338},
+                    {0, 2, 31, 1, 507}, {1, 2, 40, 16, 676}, {2, 2, 63, 1, 845}};
+    for (int m = 0; m < tile.rows; ++m)
+    {
+        tile.index.push_back(1 + (37 * m) % tile.rows);
+    }
+    tile.orbitals.resize(tile.rows * tile.cols);
+    for (int k = 0; k < static_cast<int>(tile.orbitals.size()); ++k)
+    {
+        tile.orbitals[k] = ((k * 17) % 71 - 35) / 32.0;
+    }
+    std::vector<double> matrix(ModuleGint::PanelLayout::offset(6 * 169), 123.0);
+    for (const auto& pair : tile.density)
+    {
+        double* block = matrix.data() + ModuleGint::PanelLayout::offset(pair.offset);
+        for (int i = 0; i < 13; ++i)
+        {
+            for (int j = 0; j < 13; ++j)
+            {
+                block[16 * i + j] = ((7 * i + 3 * j + pair.left) % 19 - 9) / 8.0;
+            }
+        }
+    }
+    std::vector<double> work(tile.cols * 16 + 2, 234.0);
+    std::vector<double> rho(66, 17.0);
+    std::vector<double> expected = rho;
+    const bool applied = ModuleGint::panel_density_13(tile, matrix.data(), work.data() + 1, rho.data());
+#if defined(__AVX512F__)
+    ASSERT_TRUE(applied);
+    for (const auto& pair : tile.density)
+    {
+        const auto* block = matrix.data() + ModuleGint::PanelLayout::offset(pair.offset);
+        for (int m = pair.first; m < pair.first + pair.rows; ++m)
+        {
+            const double* left = tile.orbitals.data() + tile.rows * tile.atoms[pair.left].start + 13 * m;
+            const double* right = tile.orbitals.data() + tile.rows * tile.atoms[pair.right].start + 13 * m;
+            for (int i = 0; i < 13; ++i)
+            {
+                for (int j = 0; j < 13; ++j)
+                {
+                    expected[tile.index[m]] += left[i] * block[16 * i + j] * right[j];
+                }
+            }
+        }
+    }
+#else
+    EXPECT_FALSE(applied);
+#endif
+    EXPECT_EQ(expected, rho);
+    EXPECT_EQ(work.front(), 234.0);
+    EXPECT_EQ(work.back(), 234.0);
+
+    EXPECT_FALSE(ModuleGint::panel_density_13(tile, matrix.data(), nullptr, rho.data()));
+    tile.atoms.back().width = 27;
+    EXPECT_FALSE(ModuleGint::panel_density_13(tile, matrix.data(), work.data(), rho.data()));
+    tile.atoms.back().width = 13;
+    tile.rows = 63;
+    EXPECT_FALSE(ModuleGint::panel_density_13(tile, matrix.data(), work.data(), rho.data()));
+    EXPECT_EQ(expected, rho);
+}
 
 TEST(PauliPanel, SpdContractionMatchesIndividualSolidHarmonicGradients)
 {

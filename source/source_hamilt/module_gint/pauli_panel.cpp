@@ -1,4 +1,8 @@
 #include "pauli_panel.h"
+#include "panel_support.h"
+#if defined(__AVX512F__)
+#include <immintrin.h>
+#endif
 #include "source_base/ylmcoef.h"
 #include <algorithm>
 #ifdef ABACUS_GINT_XSMM
@@ -8,6 +12,170 @@
 
 namespace ModuleGint
 {
+// The product has only thirteen useful columns. Keep the accumulation
+// for sixteen mesh points in registers across all left images instead of
+// writing a padded row of sixteen doubles after each atom pair.
+#if defined(__AVX512F__)
+namespace
+{
+// An 8 by 8 transpose from rows of 13 to rows of 16. Two overlapping
+// windows cover the columns without ever loading an unused 14th value.
+void transpose_eight(const double* src, double* dst)
+{
+    __m512d a[8];
+    __m512d b[8];
+    __m512d c[8];
+#if defined(__INTEL_COMPILER) || defined(__clang__)
+#pragma unroll(8)
+#endif
+    for (int i = 0; i < 8; ++i)
+    {
+        a[i] = _mm512_loadu_pd(src + 13 * i);
+    }
+#if defined(__INTEL_COMPILER) || defined(__clang__)
+#pragma unroll(4)
+#endif
+    for (int i = 0; i < 8; i += 2)
+    {
+        b[i] = _mm512_unpacklo_pd(a[i], a[i + 1]);
+        b[i + 1] = _mm512_unpackhi_pd(a[i], a[i + 1]);
+    }
+#if defined(__INTEL_COMPILER) || defined(__clang__)
+#pragma unroll(2)
+#endif
+    for (int i = 0; i < 8; i += 4)
+    {
+        c[i] = _mm512_shuffle_f64x2(b[i], b[i + 2], 0x88);
+        c[i + 1] = _mm512_shuffle_f64x2(b[i + 1], b[i + 3], 0x88);
+        c[i + 2] = _mm512_shuffle_f64x2(b[i], b[i + 2], 0xdd);
+        c[i + 3] = _mm512_shuffle_f64x2(b[i + 1], b[i + 3], 0xdd);
+    }
+#if defined(__INTEL_COMPILER) || defined(__clang__)
+#pragma unroll(4)
+#endif
+    for (int i = 0; i < 4; ++i)
+    {
+        _mm512_storeu_pd(dst + 16 * i, _mm512_shuffle_f64x2(c[i], c[i + 4], 0x88));
+        _mm512_storeu_pd(dst + 16 * (i + 4), _mm512_shuffle_f64x2(c[i], c[i + 4], 0xdd));
+    }
+}
+
+void deposit_thirteen(const PanelTile& tile, const double* dm, double* work, double* rho)
+{
+    for (int m = 0; m < tile.rows; m += 16)
+    {
+        for (const PanelAtom& atom : tile.atoms)
+        {
+            const double* src = tile.orbitals.data() + atom.start * tile.rows + 13 * m;
+            double* dest = work + atom.start * 16;
+            for (int p : {0, 8})
+            {
+                transpose_eight(src + 13 * p, dest + p);
+                transpose_eight(src + 13 * p + 5, dest + p + 5 * 16);
+            }
+        }
+
+        __m512d sum0 = _mm512_setzero_pd();
+        __m512d sum1 = _mm512_setzero_pd();
+        std::size_t next = 0;
+        for (int j = 0; j < static_cast<int>(tile.atoms.size()); ++j)
+        {
+            __m512d lo[13];
+            __m512d hi[13];
+#if defined(__INTEL_COMPILER) || defined(__clang__)
+#pragma unroll(13)
+#endif
+            for (int i = 0; i < 13; ++i)
+            {
+                lo[i] = _mm512_setzero_pd();
+                hi[i] = _mm512_setzero_pd();
+            }
+
+            while (next < tile.density.size() && tile.density[next].right == j)
+            {
+                const PanelPair& pair = tile.density[next++];
+                const int begin = std::max(0, pair.first - m);
+                const int end = std::min(16, pair.first + pair.rows - m);
+                if (begin >= end)
+                {
+                    continue;
+                }
+                // Clip the left orbitals before multiplying, including at 8- and 16-row boundaries.
+                const unsigned int active = (1u << end) - (1u << begin);
+                const double* x = work + tile.atoms[pair.left].start * 16;
+                const double* d = dm + PanelLayout::offset(pair.offset);
+#if defined(__INTEL_COMPILER) || defined(__clang__)
+#pragma nounroll
+#endif
+                for (int u = 0; u < 13; ++u)
+                {
+                    const __m512d a = _mm512_maskz_loadu_pd(active & 255, x);
+                    const __m512d b = _mm512_maskz_loadu_pd(active >> 8, x + 8);
+#if defined(__INTEL_COMPILER) || defined(__clang__)
+#pragma unroll(13)
+#endif
+                    for (int i = 0; i < 13; ++i)
+                    {
+                        const __m512d v = _mm512_set1_pd(d[i]);
+                        lo[i] = _mm512_fmadd_pd(a, v, lo[i]);
+                        hi[i] = _mm512_fmadd_pd(b, v, hi[i]);
+                    }
+                    d += 16;
+                    x += 16;
+                }
+            }
+
+            const double* y = work + tile.atoms[j].start * 16;
+            __m512d first = _mm512_setzero_pd();
+            __m512d second = _mm512_setzero_pd();
+#if defined(__INTEL_COMPILER) || defined(__clang__)
+#pragma unroll(13)
+#endif
+            for (int i = 0; i < 13; ++i)
+            {
+                first = _mm512_add_pd(first, _mm512_mul_pd(_mm512_loadu_pd(y + 16 * i), lo[i]));
+                second = _mm512_add_pd(second, _mm512_mul_pd(_mm512_loadu_pd(y + 16 * i + 8), hi[i]));
+            }
+            sum0 = _mm512_add_pd(sum0, first);
+            sum1 = _mm512_add_pd(sum1, second);
+        }
+        double values[16];
+        _mm512_storeu_pd(values, sum0);
+        _mm512_storeu_pd(values + 8, sum1);
+        for (int i = 0; i < 16; ++i)
+        {
+            rho[tile.index[m + i]] += values[i];
+        }
+    }
+}
+} // namespace
+#endif
+
+bool panel_density_13(const PanelTile& tile, const double* dm, double* work, double* rho)
+{
+#if defined(__AVX512F__)
+    if (tile.rows != 64 || tile.atoms.empty() || !work)
+    {
+        return false;
+    }
+    for (const PanelAtom& atom : tile.atoms)
+    {
+        if (atom.width != 13)
+        {
+            return false;
+        }
+    }
+    deposit_thirteen(tile, dm, work, rho);
+    return true;
+#else
+    (void)tile;
+    (void)dm;
+    (void)work;
+    (void)rho;
+    return false;
+#endif
+}
+
 namespace
 {
 bool multiply(bool transpose, int m, int n, int k, const double* a, const double* b, double* c, bool jit)

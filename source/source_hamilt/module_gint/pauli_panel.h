@@ -57,6 +57,10 @@ struct PauliPanel
     void potential(const PanelTile& tile, const double* const* v, double dr3, double* target, bool jit);
 };
 
+// Full row-major scalar tiles. dm uses the packed 13/27 layout. Provide
+// 16 * tile.cols scratch doubles. A false return leaves rho untouched.
+bool panel_density_13(const PanelTile& tile, const double* dm, double* work, double* rho);
+
 void panel_diagonal(double* block, int n);
 void panel_merge(const std::vector<std::vector<double>>& partial, double* const* target,
                  int rows, int cols, std::size_t offset, std::size_t reverse, std::size_t size);

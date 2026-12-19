@@ -1651,6 +1651,17 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     }
     const char* option = std::getenv("ABACUS_RT_RHO");
     const bool requested = !delta && !extended_ && !points_ && (jit_ || variable_) && option && std::strcmp(option, "cluster") == 0;
+    // Use temporary strips only for the full spatial density. The mesh
+    // and orbital storage used by the potential and the force stay intact.
+    std::size_t strip_size = 0;
+    std::unique_ptr<double[]> strips;
+#if defined(__AVX512F__)
+    if (!option && variable_ && !points_ && !extended_ && !delta && tiles_.front().rows == 64)
+    {
+        strip_size = max_tile(tiles_) / 4;
+        strips.reset(new (std::nothrow) double[strip_size * workers + 15]);
+    }
+#endif
     RhoCluster table;
     if (requested)
     {
@@ -1663,12 +1674,18 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
 #pragma omp parallel num_threads(workers) reduction(+ : reductions, terms, hits)
     {
         // Dispatch is serial. Workers own both their scratch and their counters.
+        double* const strip = strips ? PanelLayout::start(strips.get()) + strip_size * worker_id() : nullptr;
         RhoCluster local = table;
         RhoCluster* cluster = local.ready ? &local : nullptr;
         double* work = PanelLayout::start(scratch.get()) + stride * worker_id();
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
+            if (strip && panel_density_13(tiles_[i], aligned_dm, strip, rho))
+            {
+                ++terms;
+                continue;
+            }
             if (jit_) shape->density(tiles_[i], aligned_dm, work, rho, cluster);
             else if (sampled) mixed::density(response->compact[i], aligned_dm, work, rho, nullptr, nullptr,
                                               extended_, nullptr, hits);
@@ -1684,6 +1701,10 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
     if (products_ && std::getenv("ABACUS_RT_GRID_TRACE"))
     {
         std::printf("RT_MATERIAL_JIT density=%zu pairs=%zu\n", hits, density_pairs_);
+    }
+    if (strips && std::getenv("ABACUS_RT_GRID_TRACE"))
+    {
+        std::printf("RT_RHO_STRIPS tiles=%zu scratch_per_worker=%zu\n", terms, strip_size * sizeof(double));
     }
     if (requested)
     {
