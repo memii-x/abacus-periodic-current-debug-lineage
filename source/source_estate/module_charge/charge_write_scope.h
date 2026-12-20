@@ -20,7 +20,9 @@ class ChargeWriteScope
     static bool gather(int spins, int ranks, int count)
     {
         // Miller indices need three entries per plane wave in the collective.
-        return owner() && owner()->automatic_ && (spins == 1 || spins == 2) && ranks > 1
+        // Noncollinear components use a synchronous gather in the PW pool.
+        // The asynchronous checkpoint is still restricted to one component.
+        return owner() && owner()->automatic_ && (spins == 1 || spins == 2 || spins == 4) && ranks > 1
             && count > 0 && count <= std::numeric_limits<int>::max() / 3;
     }
 

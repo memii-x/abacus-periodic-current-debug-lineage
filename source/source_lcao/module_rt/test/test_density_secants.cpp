@@ -1430,6 +1430,8 @@ TEST(MovingPrediction, ForgetsGeometryBetweenDrifts)
     route.axes_set = true;
     route.local_s.resize(7);
     route.left_c.resize(8);
+    route.column_workspace.resize(19);
+    const auto* storage = route.column_workspace.data();
     route.change_geometry();
     EXPECT_EQ(41, route.origin);
     EXPECT_EQ(1, route.interval);
@@ -1438,5 +1440,8 @@ TEST(MovingPrediction, ForgetsGeometryBetweenDrifts)
     EXPECT_FALSE(route.axes_set);
     EXPECT_TRUE(route.local_s.empty());
     EXPECT_TRUE(route.left_c.empty());
+    EXPECT_EQ(storage, route.column_workspace.data());
+    route.begin(46);
+    EXPECT_TRUE(route.column_workspace.empty());
 }
 #endif

@@ -66,6 +66,9 @@ void communicator_info(MPI_Comm communicator, int& size, int& rank);
 // Rank-ordered variable-size exchange, with collective MPI count overflow rejection.
 template <typename T>
 std::vector<T> allgather_comm(const std::vector<T>& local, MPI_Comm communicator);
+// All entries are replaced. The receive buffer must be distinct from local.
+template <typename T>
+void allgather_into(const std::vector<T>& local, MPI_Comm communicator, std::vector<T>& gathered);
 // Like reduce_comm, all participants supply the same nonnegative count.
 template <typename T>
 void reduce_comm_in_place(T* values, int count, MPI_Op operation, MPI_Comm communicator);

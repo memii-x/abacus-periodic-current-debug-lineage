@@ -53,6 +53,9 @@ struct Result {
     int prev_step=-1;
     unsigned long long prev_source=0;
     VC left_c,left_h,left_s,local_s,local_h;
+    // Write-only staging for the next allgather within an ionic interval.
+    // No coefficient, view, ownership map or version survives as an input.
+    VC column_workspace;
     std::unique_ptr<ZoneLayout<C>> sm;
     std::unique_ptr<ZoneLayout<double>> dm;
     Pairs dmap;
@@ -75,7 +78,10 @@ struct Result {
     {
         const int epoch = interval;
         const int first = origin;
+        VC storage;
+        storage.swap(column_workspace);
         *this = Result{};
+        storage.swap(column_workspace);
         interval = epoch;
         origin = first;
     }

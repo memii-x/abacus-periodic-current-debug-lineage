@@ -694,7 +694,8 @@ bool ZoneStep::dmk_channel(State& t, int step, int iteration, const ModuleBase::
     if (failed) { return false; }
     if (share)
     {
-        columns = Parallel_Reduce::allgather_comm(t.trial.coefficients, layout.comm());
+        if (!t.real_h && ac::shared().fast) { columns.swap(ac::shared().column_workspace); }
+        Parallel_Reduce::allgather_into(t.trial.coefficients, layout.comm(), columns);
     }
     else
     {
@@ -969,6 +970,7 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
         else
         {
             t.wave->return_shared(t.accepted_columns, wave);
+            if (!t.real_h && ac::shared().fast) { t.accepted_columns.swap(ac::shared().column_workspace); }
         }
         if (t.real_h && channels_.size() == 1 && EndpointBanks::active())
         {

@@ -226,14 +226,19 @@ void ZoneWave::return_shared(const std::vector<ZoneScalar>& columns, Wave& wave)
     // before publishing any of them. Empty ranks join the same reduction.
     if (valid)
     {
+        int invalid = 0;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) reduction(| : invalid) if(columns.size() >= 65536)
+#endif
         for (int k = first_; k < first_ + count_; ++k)
         {
             const int limit = return_extents_.empty() ? extent_ : return_extents_[k];
             for (int i = 0; i < limit; ++i)
             {
-                if (!std::isfinite(std::abs(columns[k * extent_ + i]))) { valid = false; }
+                if (!std::isfinite(std::abs(columns[k * extent_ + i]))) { invalid = 1; }
             }
         }
+        valid = invalid == 0;
     }
     all_valid(valid, "Invalid shared zone wavefunction", *world_);
     if (!active_) { return; }

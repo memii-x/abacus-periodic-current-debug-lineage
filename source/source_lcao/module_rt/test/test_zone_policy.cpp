@@ -255,7 +255,9 @@ int main()
         assert(Output::gather(1, 4, 1000));
         assert(Output::gather(2, 2, 1000));
         assert(!Output::gather(2, 1, 1000));
-        assert(!Output::gather(4, 4, 1000));
+        assert(Output::gather(4, 4, 1000));
+        assert(!Output::gather(4, 1, 1000));
+        assert(!Output::gather(3, 4, 1000));
         assert(!Output::gather(1, 4, std::numeric_limits<int>::max()));
         {
             Output nested;

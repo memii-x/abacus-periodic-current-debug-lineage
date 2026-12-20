@@ -396,9 +396,16 @@ TEST_F(ReadRhogTest, SingleWriterMatchesRankOrderAndReportsOpenFailure)
         const auto suffix = std::to_string(channels) + ".dat";
         const auto legacy = "test_rhog_legacy_" + suffix;
         const auto single = "test_rhog_single_" + suffix;
+        const auto automatic = "test_rhog_auto_" + suffix;
         EXPECT_EQ(0, unsetenv(key));
         EXPECT_TRUE(module_charge::write_rhog(legacy, rhopw.gamma_only, &rhopw, channels,
                                               lattice, rhog.data(), pw_world, nullptr));
+        {
+            module_charge::ChargeWriteScope active(true);
+            EXPECT_TRUE(module_charge::write_rhog(automatic, rhopw.gamma_only, &rhopw, channels,
+                                                  lattice, rhog.data(), pw_world, nullptr));
+            EXPECT_TRUE(active.finish());
+        }
         EXPECT_EQ(0, setenv(key, "single", 1));
         EXPECT_TRUE(module_charge::write_rhog(single, rhopw.gamma_only, &rhopw, channels,
                                               lattice, rhog.data(), pw_world, nullptr));
@@ -406,16 +413,20 @@ TEST_F(ReadRhogTest, SingleWriterMatchesRankOrderAndReportsOpenFailure)
         {
             std::ifstream original(legacy, std::ios::binary);
             std::ifstream candidate(single, std::ios::binary);
+            std::ifstream selected(automatic, std::ios::binary);
             using Bytes = std::istreambuf_iterator<char>;
             const std::string expected{Bytes(original), Bytes()};
             const std::string actual{Bytes(candidate), Bytes()};
             EXPECT_FALSE(expected.empty());
             EXPECT_EQ(expected.size(), actual.size());
             EXPECT_TRUE(expected == actual);
+            EXPECT_TRUE(expected == std::string(Bytes(selected), Bytes()));
             original.close();
             candidate.close();
+            selected.close();
             std::remove(legacy.c_str());
             std::remove(single.c_str());
+            std::remove(automatic.c_str());
         }
     }
     EXPECT_FALSE(module_charge::write_rhog(".", rhopw.gamma_only, &rhopw, 4,

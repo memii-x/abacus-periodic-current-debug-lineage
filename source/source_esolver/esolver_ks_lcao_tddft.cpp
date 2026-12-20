@@ -2884,6 +2884,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         const bool owner_dmk = ordinary && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
         this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log);
+        if (conv_esolver && estep + 1 == estep_max) { ac::VC{}.swap(route.column_workspace); }
         route.mark(4);
         if (conv_esolver && this->zone_->provides_density())
         {

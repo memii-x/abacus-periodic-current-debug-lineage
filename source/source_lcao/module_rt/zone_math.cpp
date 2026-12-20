@@ -174,8 +174,13 @@ void pauli(const ZoneMap& map, const ZoneBlocks& raw, std::vector<double>& resul
 {
     // y = Im(up,down) - Im(down,up) in the conjugated-first convention.
     result.resize(raw.size());
-    for (const auto& block : map.pairs())
+    const int pairs = static_cast<int>(map.pairs().size());
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1) if(raw.size() >= 65536 && pairs > 1)
+#endif
+    for (int pair = 0; pair < pairs; ++pair)
     {
+        const auto& block = map.pairs()[pair];
         const int area = block.rows * block.cols;
         const int stride = block.cols;
         for (std::size_t r = 0; r < block.images.size(); ++r)

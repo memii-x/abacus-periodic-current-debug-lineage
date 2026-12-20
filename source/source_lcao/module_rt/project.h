@@ -15,7 +15,12 @@ template<> inline Complex val<Complex>(double x,double y){return Complex(x,y);}
 struct Slot {int d,h,ld,lh;};
 struct Site {
     std::vector<Slot> slots;
-    Real t,data,work;
+    // d shell, four Pauli components. Bound each worker's temporary storage
+    // independently of the number of AO pairs. Only a 5x5x4 sum per block
+    // survives until the deterministic reduction.
+    static constexpr int block_rows = 2048;
+    Real t, partial;
+    bool aligned_blocks = true;
     int calls=0,partners=0;
     double e_occ=0,e_hr=0,elapsed=0,test=0,setup=0;
     template<class R> void form(const UnitCell& cell,const Parallel_Orbitals& pv,const AdjacentAtomInfo& near,
@@ -29,6 +34,7 @@ struct Site {
             if(!m&&!z)return;
             if(!m||!z)throw std::logic_error("Hubbard operator graphs differ");
             const int di=m->get_pointer()-d.get_wrapper(),hi=z->get_pointer()-h.get_wrapper();
+            aligned_blocks = aligned_blocks && di == hi;
             const auto row=pv.get_indexes_row(i),col=pv.get_indexes_col(j);
             const int n=row.size(),k=col.size();
             if((n%2)||(k%2)||di<0||hi<0||std::size_t(di+n*k)>d.get_nnr()||std::size_t(hi+n*k)>h.get_nnr())throw std::logic_error("invalid local Hubbard rectangle");
@@ -44,34 +50,78 @@ struct Site {
                         t.resize(25*slots.size());
                     }
                     if(slots[at].h!=hi+x*k+y || left.size()!=5 || right.size()!=5)throw std::logic_error("Hubbard map");
-                    double* product=t.data()+25*at;
+                    double* product=t.data()+std::size_t(25)*at;
                     for(int l=0;l<5;l++)for(int r2=0;r2<5;r2++)product[l*5+r2]+=left[l]*right[r2];
                     ++partners;
                 }
             }
         });
-        work.resize(slots.size()*8);
+        partial.resize(100 * ((slots.size() + block_rows - 1) / block_rows));
     }
-    void project(const Dip& d,Real& occ){
-        int n=slots.size();
-        const auto* base=d.get_wrapper();
-        for(int i=0;i<n;i++){
-            const auto& ix=slots[i];const double* r=base+ix.d;
-            work[i]=r[0];work[i+n]=r[1];work[i+2*n]=r[ix.ld];work[i+3*n]=r[ix.ld+1];
+    void project(const Dip& d, Real& occ)
+    {
+        const int n = static_cast<int>(slots.size());
+        const int count = static_cast<int>(partial.size() / 100);
+        const auto* base = d.get_wrapper();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(count > 1)
+#endif
+        for (int block = 0; block < count; ++block)
+        {
+            const int first = block * block_rows;
+            const int length = std::min(int(block_rows), n - first);
+            alignas(64) double density[4 * block_rows];
+            for (int i = 0; i < length; ++i)
+            {
+                const auto& ix = slots[first + i];
+                const double* r = base + ix.d;
+                density[i] = r[0];
+                density[i + length] = r[1];
+                density[i + 2 * length] = r[ix.ld];
+                density[i + 3 * length] = r[ix.ld + 1];
+            }
+            BlasConnector::gemm_cm('N', 'N', 25, 4, length, 1.0, t.data() + std::size_t(25) * first, 25,
+                                   density, length, 0.0, partial.data() + 100 * block, 25);
         }
-        if(n)BlasConnector::gemm_cm('N','N',25,4,n,1.,t.data(),25,work.data(),n,0.,occ.data(),25);
+        std::fill(occ.begin(), occ.end(), 0.0);
+        for (int block = 0; block < count; ++block)
+        {
+            for (int j = 0; j < 100; ++j) { occ[j] += partial[100 * block + j]; }
+        }
         Parallel_Reduce::reduce_all(occ.data(),occ.size());
     }
-    template<class R> void apply(hamilt::HContainer<R>& h,const std::vector<R>& pot){
-        int n=slots.size();if(!n)return;
+    template<class R>
+    void apply(hamilt::HContainer<R>& h, const std::vector<R>& pot) const
+    {
+        const int n = static_cast<int>(slots.size());
+        if (n == 0) { return; }
         double v[200];
-        for(int j=0;j<100;++j){v[j]=std::real(pot[j]);v[100+j]=std::imag(pot[j]);}
-        BlasConnector::gemm_cm('T','N',n,8,25,1.,t.data(),25,v,25,0.,work.data(),n);
-        R* base=h.get_wrapper();
-        for(int i=0;i<n;i++){
-            const auto& ix=slots[i];auto* r=base+ix.h;
-            r[0]+=val<R>(work[i],work[i+4*n]);r[1]+=val<R>(work[i+n],work[i+5*n]);
-            r[ix.lh]+=val<R>(work[i+2*n],work[i+6*n]);r[ix.lh+1]+=val<R>(work[i+3*n],work[i+7*n]);
+        for (int j = 0; j < 100; ++j)
+        {
+            v[j] = std::real(pot[j]);
+            v[100 + j] = std::imag(pot[j]);
+        }
+        // form() merges every repeated spin pair by its density offset.
+        // Matching H offsets thus give disjoint 2x2 output rectangles.
+        R* base = h.get_wrapper();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(aligned_blocks && n > block_rows)
+#endif
+        for (int first = 0; first < n; first += block_rows)
+        {
+            const int length = std::min(int(block_rows), n - first);
+            alignas(64) double work[8 * block_rows];
+            BlasConnector::gemm_cm('T', 'N', length, 8, 25, 1.0, t.data() + std::size_t(25) * first, 25,
+                                   v, 25, 0.0, work, length);
+            for (int i = 0; i < length; ++i)
+            {
+                const auto& ix = slots[first + i];
+                auto* r = base + ix.h;
+                r[0] += val<R>(work[i], work[i + 4 * length]);
+                r[1] += val<R>(work[i + length], work[i + 5 * length]);
+                r[ix.lh] += val<R>(work[i + 2 * length], work[i + 6 * length]);
+                r[ix.lh + 1] += val<R>(work[i + 3 * length], work[i + 7 * length]);
+            }
         }
     }
 };

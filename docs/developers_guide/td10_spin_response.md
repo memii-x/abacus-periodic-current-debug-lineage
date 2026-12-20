@@ -42,6 +42,29 @@ Gradient and divergence transforms and pool reductions remain outside
 worker loops. Keep the saturation derivative and the low-magnetization
 radial Hessian. The LibXC branch keeps its existing dispatch.
 
+## Occupied columns, onsite projections and output
+
+During a moving spinor interval the owner exchange can reuse its receive
+allocation. The only legal consumer after a move is a complete all-gather
+that replaces every entry, including when the distribution has an empty
+tail. The physical columns are validated collectively before publication.
+The buffer is returned after each successful export and released at the
+ionic endpoint. Peak memory can increase by the size of the active global
+column panel per rank.
+
+For the factored d-shell onsite path, reduce contiguous blocks of up to
+2048 spatial pairs independently and combine the partial 5 by 5 matrices
+in block order before the existing MPI sum. The return product writes
+disjoint 2 by 2 spin rectangles only when the two index maps agree.
+A different ordering uses the same blocked operation serially. Every new
+geometry rebuilds the projector, adjacency and scatter maps.
+
+When the MD scope enables collective charge output, gather all four
+noncollinear components in FFT-rank order and write them synchronously in
+the PW pool. Asynchronous publication remains scalar only. Check the
+Miller indices and all four complex fields in addition to the file size.
+The MPI regression compares file bytes on the exact same input buffers.
+
 ## Checks
 
 Exercise permuted, shifted, incomplete and unequal-weight meshes, empty

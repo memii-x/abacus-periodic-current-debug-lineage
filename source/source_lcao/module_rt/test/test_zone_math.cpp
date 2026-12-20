@@ -6,6 +6,7 @@
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/zone_wave.h"
 #include "source_base/parallel_global.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 
@@ -895,6 +896,25 @@ TEST(ZoneMath, DifferentLeftMetricPauliSignAndTileTail)
 #endif
 
 #ifdef __MPI
+TEST(ZoneWave, ReuseColumnBufferOverwritesEveryOwnerIncludingEmptyTails)
+{
+    int rank = 0;
+    int count = 0;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, count, rank);
+    std::vector<int> workspace(2 * count, -3);
+    for (const int samples : {count, 1, 0, count})
+    {
+        const std::vector<int> local(rank < samples ? 2 : 0, samples * count + rank);
+        Parallel_Reduce::allgather_into(local, MPI_COMM_WORLD, workspace);
+        ASSERT_EQ(2 * samples, workspace.size());
+        for (int i = 0; i < 2 * samples; ++i)
+        {
+            EXPECT_EQ(samples * count + i / 2, workspace[i]);
+        }
+    }
+    EXPECT_THROW(Parallel_Reduce::allgather_into(workspace, MPI_COMM_WORLD, workspace), std::overflow_error);
+}
+
 TEST(ZoneWave, OccupiedOnlyReorderedBlacsAndEmptyKOwner)
 {
     int rank = 0;
