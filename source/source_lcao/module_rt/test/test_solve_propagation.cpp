@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 TEST(FixedSewingDensityPolicy, LegacyOnlyUsesCrystalAveraging)
@@ -320,6 +322,61 @@ TEST(SolvePropagation, SmallColumnGridPivotContractAndBothSolveOverloads)
             }
         }
         std::cout << "SmallColumnGrid legacy_pivot_boundary_written=" << legacy_overrun_observed << std::endl;
+    }
+    Cblacs_gridexit(context);
+}
+
+TEST(SolvePropagation, RejectsSingularAndNonfiniteSolutionsOnAllRanksBeforeCopy)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    char order[] = "R";
+    Cblacs_gridinit(&context, order, 1, size);
+    {
+        // Only the first grid column owns the RHS. Other ranks must report
+        // its failure too, even when they own no matrix entries at all.
+        Parallel_Orbitals layout;
+        layout.set(2, 2, 1, context);
+        layout.set_desc_wfc_Eij(2, 1, 2);
+        layout.nloc_wfc = layout.get_coord_col() == 0 ? 2 : 0;
+        const std::size_t buffer = std::max<std::size_t>(1, layout.nloc);
+        std::vector<Complex> s(buffer, 0.0);
+        const std::vector<Complex> h(buffer, 0.0);
+        const std::vector<Complex> p(buffer, 0.0);
+        const double dt = 0.1 * ModuleBase::AU_to_FS;
+        const Complex sentinel(7.0, -2.0);
+        for (const bool moving : {false, true})
+        {
+            for (const bool singular : {false, true})
+            {
+                for (int col = 0; col < layout.ncol; ++col)
+                {
+                    const int j = layout.local2global_col(col);
+                    s[j + 2 * col] = singular && j == 1 ? 0.0 : 1.0;
+                }
+                std::array<Complex, 2> input = {{1.0, 0.0}};
+                if (!singular && layout.nloc_wfc != 0)
+                {
+                    input[1] = Complex(0.0, std::numeric_limits<double>::quiet_NaN());
+                }
+                std::array<Complex, 2> output = {{sentinel, sentinel}};
+                if (moving)
+                {
+                    EXPECT_THROW(module_rt::solve_propagation(&layout, 1, 2, dt, s.data(), h.data(), p.data(),
+                                                              input.data(), output.data()), std::runtime_error);
+                }
+                else
+                {
+                    EXPECT_THROW(module_rt::solve_propagation(&layout, 1, 2, dt, s.data(), h.data(),
+                                                              input.data(), output.data()), std::runtime_error);
+                }
+                EXPECT_EQ(output[0], sentinel);
+                EXPECT_EQ(output[1], sentinel);
+            }
+        }
     }
     Cblacs_gridexit(context);
 }

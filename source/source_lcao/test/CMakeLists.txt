@@ -4,6 +4,12 @@ abacus_disable_feature_definitions(__ROCM)
 
 if(ENABLE_LCAO)
 AddTest(
+  TARGET MODULE_LCAO_rt_force_policy_test
+  LIBS base
+  SOURCES test_rt_force_policy.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_radial_products_test
   LIBS base
   SOURCES test_radial_products.cpp

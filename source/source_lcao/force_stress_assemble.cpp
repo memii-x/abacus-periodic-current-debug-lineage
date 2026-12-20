@@ -1,11 +1,16 @@
 #include "force_stress_assemble.h"
 
+#include "rt_force_policy.h"
+
+#include <cstdlib>
 #include <iomanip>
 
 #include "source_base/constants.h"
 #include "source_base/global_function.h"
 #include "source_base/global_variable.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/tool_quit.h"
+#include "source_cell/cell_tools.h"
 #include "source_cell/module_symmetry/symmetry.h"
 #include "source_cell/unitcell.h"
 #include "source_hamilt/module_vdw/vdw.h"
@@ -22,6 +27,38 @@ namespace LCAO_domain
 
 namespace
 {
+struct ForceRequest
+{
+    int lowest;
+    int highest;
+};
+
+ForceRequest read_force_request()
+{
+    const char* value = std::getenv("ABACUS_RT_KEEP_RAW_FORCE");
+    const int request = raw_force_request(value);
+    ForceRequest result{request, request};
+    Parallel_Reduce::reduce_min(result.lowest);
+    Parallel_Reduce::reduce_max(result.highest);
+    return result;
+}
+
+bool rt_removes_force_mean(const Input_para& input, const UnitCell& cell, std::ostream& log)
+{
+    // Only the launch environment is process-wide. Re-evaluate cell and field flags.
+    static const ForceRequest request = read_force_request();
+    const bool mobile = request.lowest == 1 && unitcell::if_atoms_can_move(cell.atoms, cell.ntype);
+    const RTForcePolicy policy = rt_force_policy(input, mobile, request.lowest, request.highest);
+    static bool announced = false;
+    if (!announced && GlobalV::MY_RANK == 0)
+    {
+        log << "\n[TD10_FORCE] keep_raw=" << (policy.keep_raw ? "1" : "0")
+            << " remove_net_force=" << (policy.remove_mean ? "1" : "0") << std::endl;
+        announced = true;
+    }
+    return policy.remove_mean;
+}
+
 // Accumulate every active force term into fcs for one Cartesian component.
 // Splitting this out of assemble_print_force keeps the latter's cyclomatic
 // complexity low; the branch conditions mirror the terms that were computed.
@@ -256,7 +293,14 @@ void assemble_print_force(const UnitCell& ucell,
 
     if (observer) { observer(parts, fcs); }
 
-    if (PARAM.inp.gate_flag || PARAM.inp.efield_flag)
+    const Input_para& input = PARAM.inp;
+    const bool external_field = input.gate_flag || input.efield_flag;
+    bool remove_mean = !external_field;
+    if (input.esolver_type == "tddft" && input.calculation == "md")
+    {
+        remove_mean = rt_removes_force_mean(input, ucell, GlobalV::ofs_running);
+    }
+    if (external_field)
     {
         GlobalV::ofs_running << "Atomic forces are not shifted if gate_flag or efield_flag == true!" << std::endl;
     }
@@ -282,13 +326,13 @@ void assemble_print_force(const UnitCell& ucell,
         }
         net_force[i] = sum;
     }
-    if (!(PARAM.inp.gate_flag || PARAM.inp.efield_flag))
+    if (remove_mean)
     {
         ModuleBase::remove_net_force(nat, fcs);
     }
 
     // compute forces using the DeePKS model
-    DeePKS_domain::write_forces(fcs, parts.fvnl_dalpha, dpks_out_type, PARAM.inp);
+    DeePKS_domain::write_forces(fcs, parts.fvnl_dalpha, dpks_out_type, input);
 
     if (istestf)
     {

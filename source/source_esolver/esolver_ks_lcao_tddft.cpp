@@ -1404,9 +1404,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         }
     }
 #ifdef __MPI
+    const bool gaussian = input.smearing_method == "gaussian" || input.smearing_method == "gauss";
     const bool restart_state = this->totstep > 0 && ordinary && use_td_moving_gauge
         && module_rt::zone_policy::spatial_defaults(input) && input.cal_force
-        && input.symmetry == "-1" && input.smearing_method == "fixed"
+        && input.symmetry == "-1" && (input.smearing_method == "fixed" || gaussian)
         && !input.mixing_dmr && !input.mixing_tau && !input.ocp && !this->exx_info_.info_global.cal_exx
         && this->response_phase_ == ResponseWorkerPhase::Unprepared;
     const bool at_join = input.mdp.md_restart && this->totstep == TD_info::estep_shift;
@@ -1418,7 +1419,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     int state_actions[] = {join, save_input};
     Parallel_Reduce::reduce_comm_in_place(state_actions, 2, MPI_MIN, this->pw_rhod->pool_world);
     const auto& state_field = this->td_field_manager_->A_state_ha();
-    const module_rt::ScalarEndpoint endpoint{this->totstep, input.estep_per_md, input.td_dt, ucell, state_field};
+    const module_rt::GaussianSeed seed{this->pelec->wg, input.smearing_sigma,
+                                       this->pelec->f_en.demet, this->pelec->eferm.ef};
+    const module_rt::ScalarEndpoint endpoint{this->totstep, input.estep_per_md, input.td_dt, ucell,
+                                              state_field, gaussian ? &seed : nullptr};
     const bool restored = state_actions[0] && module_rt::load_scalar_input(
         input.read_file_dir, endpoint, *this->pw_rhod, this->chr.rho[0], this->CE);
     if (restored)

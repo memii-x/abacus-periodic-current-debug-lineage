@@ -689,3 +689,28 @@ Acceptance is unchanged. To assess forces, compare both mixers at
 equal tolerances to a tighter trajectory from the same seed and field.
 Report geometry differences and distinguish residual convergence from
 force accuracy.
+
+### Mobile-ion controls and Gaussian continuation
+
+`ABACUS_RT_KEEP_RAW_FORCE=1` retains the assembled LCAO force after
+symmetry and before subtraction of the arithmetic mean for ordinary
+mobile TD MD. Omit it or set it to 0 for the original gate/efield-aware
+rule. The first force writes both decisions as [TD10_FORCE]. The policy
+affects the actual velocity kick. A continuation must use the parent
+policy. Do not compare trajectories with different force definitions as
+a timing regression. This switch does not add terms to the force.
+
+Positive-step scalar automatic moving checkpoints with Gaussian
+occupations use RTD3. After the 11 native 32-bit header integers, store
+the two dimensions of wg, sigma, the frozen smearing energy correction
+and Fermi level, followed by the row-major double weights. The remaining
+layout follows RTD2. The reader checks the binary orbital occupations
+and restores the two ground-state scalars before reconstructing the
+Hamiltonian, charge history, energies and forces. Fixed occupations
+retain RTD2. A missing companion follows the legacy restart path.
+Use the RT_INPUT_RESTORED message to confirm a matched replay.
+
+Both distributed propagation solves reduce solver status and nonfinite
+coefficients within the active solve grid before publishing any result.
+A useful regression compares forces and occupations at the join and
+at later steps, including a run with nonzero fractional occupations.

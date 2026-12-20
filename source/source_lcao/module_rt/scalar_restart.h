@@ -5,13 +5,23 @@
 
 class Parallel_Grid;
 class UnitCell;
-namespace ModuleBase { template<class T> class Vector3; }
+namespace ModuleBase { class matrix; template<class T> class Vector3; }
 namespace ModulePW { class PW_Basis; }
 namespace module_charge { class Charge_Extra; }
 
 namespace module_rt
 {
 #ifdef __MPI
+// Only the ground-state solve computes the Gaussian correction and Fermi
+// level. The binary WFC supplies the frozen occupations on replay.
+struct GaussianSeed
+{
+    const ModuleBase::matrix& weights;
+    double sigma;
+    double& demet;
+    double& ef;
+};
+
 struct ScalarEndpoint
 {
     int step;
@@ -19,6 +29,7 @@ struct ScalarEndpoint
     double dt;
     const UnitCell& cell;
     const ModuleBase::Vector3<double>& field;
+    const GaussianSeed* gaussian;
 };
 
 // Store the last SCF input and the history needed by the next charge

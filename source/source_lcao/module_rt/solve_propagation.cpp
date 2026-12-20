@@ -1,17 +1,51 @@
 #include "solve_propagation.h"
 
 #include "source_base/constants.h"
-#include "source_base/global_function.h"
 #include "source_base/module_external/blas_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_base/parallel_reduce.h"
 
-#include <iostream>
 #include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace module_rt
 {
 #ifdef __MPI
+namespace
+{
+using Complex = std::complex<double>;
+
+void check_propagation_solution(const Parallel_Orbitals& layout, const int info, const Complex* solution)
+{
+    // INFO can be zero even for a non-finite solution. Empty ranks own no
+    // coefficients but must participate before any rank publishes its result.
+    const bool nonfinite = info == 0 && !std::all_of(solution, solution + layout.nloc_wfc,
+        [](const Complex& value) {
+            return std::isfinite(value.real()) && std::isfinite(value.imag());
+        });
+
+    // Preserve both signs of INFO in a single reduction over the solve grid.
+    int status[] = {std::max(info, 0), -std::min(info, 0), nonfinite};
+    if (layout.get_dim0() > 1 || layout.get_dim1() > 1)
+    {
+        Parallel_Reduce::reduce_comm_in_place(status, 3, MPI_MAX, layout.comm());
+    }
+    if (status[0] != 0 || status[1] != 0)
+    {
+        const int failed_info = status[1] != 0 ? -status[1] : status[0];
+        throw std::runtime_error("solve_propagation PZGESV info=" + std::to_string(failed_info));
+    }
+    if (status[2] != 0)
+    {
+        throw std::runtime_error("solve_propagation PZGESV info=0 non-finite solution");
+    }
+}
+} // namespace
+
 void solve_propagation(const Parallel_Orbitals* pv,
                         const int nband,
                         const int nlocal,
@@ -24,13 +58,11 @@ void solve_propagation(const Parallel_Orbitals* pv,
     // (1) init A,B and copy Htmp to A & B
     const std::size_t matrix_buffer = std::max<std::size_t>(1,pv->nloc);
     const std::size_t coefficient_buffer = std::max<std::size_t>(1,pv->nloc_wfc);
-    std::complex<double>* operator_A = new std::complex<double>[matrix_buffer];
-    ModuleBase::GlobalFunc::ZEROS(operator_A, pv->nloc);
-    BlasConnector::copy(pv->nloc, Htmp, 1, operator_A, 1);
+    std::vector<Complex> operator_A(matrix_buffer);
+    BlasConnector::copy(pv->nloc, Htmp, 1, operator_A.data(), 1);
 
-    std::complex<double>* operator_B = new std::complex<double>[matrix_buffer];
-    ModuleBase::GlobalFunc::ZEROS(operator_B, pv->nloc);
-    BlasConnector::copy(pv->nloc, Htmp, 1, operator_B, 1);
+    std::vector<Complex> operator_B(matrix_buffer);
+    BlasConnector::copy(pv->nloc, Htmp, 1, operator_B.data(), 1);
 
     const double dt_au = dt / ModuleBase::AU_to_FS;
     
@@ -42,18 +74,18 @@ void solve_propagation(const Parallel_Orbitals* pv,
     std::complex<double> beta1 = {0.0, -0.25 * dt_au};
     std::complex<double> beta2 = {0.0, 0.25 * dt_au};
 
-    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, pv->desc, beta2, operator_A, 1, 1, pv->desc);
-    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, pv->desc, beta1, operator_B, 1, 1, pv->desc);
+    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, pv->desc, beta2, operator_A.data(), 1, 1, pv->desc);
+    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, pv->desc, beta1, operator_B.data(), 1, 1, pv->desc);
     // ->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     // (3) b = operator_B @ psi_k_laststep
-    std::complex<double>* tmp_b = new std::complex<double>[coefficient_buffer];
+    std::vector<Complex> tmp_b(coefficient_buffer);
     ScalapackConnector::gemm('N',
                         'N',
                         nlocal,
                         nband,
                         nlocal,
                         1.0,
-                        operator_B,
+                        operator_B.data(),
                         1,
                         1,
                         pv->desc,
@@ -62,7 +94,7 @@ void solve_propagation(const Parallel_Orbitals* pv,
                         1,
                         pv->desc_wfc,
                         0.0,
-                        tmp_b,
+                        tmp_b.data(),
                         1,
                         1,
                         pv->desc_wfc);
@@ -72,14 +104,12 @@ void solve_propagation(const Parallel_Orbitals* pv,
     std::vector<int> ipiv(pivot_count,0);
     int info = 0;
     // (4) solve Ac=b
-    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, pv->desc, ipiv.data(), tmp_b, 1, 1, pv->desc_wfc, &info);
+    ScalapackConnector::gesv(nlocal, nband, operator_A.data(), 1, 1, pv->desc, ipiv.data(),
+                              tmp_b.data(), 1, 1, pv->desc_wfc, &info);
+    check_propagation_solution(*pv, info, tmp_b.data());
 
     // copy solution to psi_k
-    BlasConnector::copy(pv->nloc_wfc, tmp_b, 1, psi_k, 1);
-
-    delete[] tmp_b;
-    delete[] operator_A;
-    delete[] operator_B;
+    BlasConnector::copy(pv->nloc_wfc, tmp_b.data(), 1, psi_k, 1);
 }
 
 void solve_propagation(const Parallel_Orbitals* pv,
@@ -97,8 +127,8 @@ void solve_propagation(const Parallel_Orbitals* pv,
     // (1) init A, B and compute HPtmp = Htmp + P_k
     const std::size_t matrix_buffer = std::max<std::size_t>(1,pv->nloc);
     const std::size_t coefficient_buffer = std::max<std::size_t>(1,pv->nloc_wfc);
-    std::complex<double>* operator_A = new std::complex<double>[matrix_buffer];
-    std::complex<double>* operator_B = new std::complex<double>[matrix_buffer];
+    std::vector<Complex> operator_A(matrix_buffer);
+    std::vector<Complex> operator_B(matrix_buffer);
 
     // Add up Htmp and P_k to get the effective Hamiltonian matrix for moving spatial gauge
     for (int i = 0; i < pv->nloc; ++i)
@@ -117,19 +147,19 @@ void solve_propagation(const Parallel_Orbitals* pv,
     std::complex<double> beta1 = {0.0, -0.25 * dt_au};
     std::complex<double> beta2 = {0.0, 0.25 * dt_au};
 
-    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, pv->desc, beta2, operator_A, 1, 1, pv->desc);
-    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, pv->desc, beta1, operator_B, 1, 1, pv->desc);
+    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, pv->desc, beta2, operator_A.data(), 1, 1, pv->desc);
+    ScalapackConnector::geadd('N', nlocal, nlocal, alpha, Stmp, 1, 1, pv->desc, beta1, operator_B.data(), 1, 1, pv->desc);
 
     // ->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
     // (3) b = operator_B @ psi_k_laststep
-    std::complex<double>* tmp_b = new std::complex<double>[coefficient_buffer];
+    std::vector<Complex> tmp_b(coefficient_buffer);
     ScalapackConnector::gemm('N',
                              'N',
                              nlocal,
                             nband,
                              nlocal,
                              1.0,
-                             operator_B,
+                             operator_B.data(),
                             1,
                             1,
                             pv->desc,
@@ -138,7 +168,7 @@ void solve_propagation(const Parallel_Orbitals* pv,
                              1,
                              pv->desc_wfc,
                              0.0,
-                            tmp_b,
+                            tmp_b.data(),
                             1,
                             1,
                              pv->desc_wfc);
@@ -149,14 +179,12 @@ void solve_propagation(const Parallel_Orbitals* pv,
     int info = 0;
 
     // (4) solve Ac=b
-    ScalapackConnector::gesv(nlocal, nband, operator_A, 1, 1, pv->desc, ipiv.data(), tmp_b, 1, 1, pv->desc_wfc, &info);
+    ScalapackConnector::gesv(nlocal, nband, operator_A.data(), 1, 1, pv->desc, ipiv.data(),
+                              tmp_b.data(), 1, 1, pv->desc_wfc, &info);
+    check_propagation_solution(*pv, info, tmp_b.data());
 
     //copy solution to psi_k
-    BlasConnector::copy(pv->nloc_wfc, tmp_b, 1, psi_k, 1);
-
-    delete []tmp_b;
-    delete []operator_A;
-    delete []operator_B;
+    BlasConnector::copy(pv->nloc_wfc, tmp_b.data(), 1, psi_k, 1);
 }
 #endif // __MPI
 } // namespace module_rt

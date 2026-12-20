@@ -1,6 +1,7 @@
 #include "scalar_restart.h"
 
 #ifdef __MPI
+#include "source_base/matrix.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/parallel_device.h"
 #include "source_base/parallel_grid.h"
@@ -33,8 +34,41 @@ std::string filename(const std::string& directory, int step)
 Header metadata(const Mesh& mesh, History& history, const ScalarEndpoint& endpoint)
 {
     const int atoms = static_cast<int>(history.get_dis_now().size());
-    return {{0x52544432, endpoint.step, mesh.nx, mesh.ny, mesh.nz, history.get_nspin(),
+    const int format = endpoint.gaussian ? 0x52544433 : 0x52544432;
+    return {{format, endpoint.step, mesh.nx, mesh.ny, mesh.nz, history.get_nspin(),
              history.get_pot_order(), atoms, history.get_istep(), endpoint.stride, endpoint.cell.nat}};
+}
+
+using SeedValues = std::array<double, 3>;
+
+void write_seed(std::ofstream& out, const GaussianSeed& seed)
+{
+    const auto& weights = seed.weights;
+    const int shape[] = {weights.nr, weights.nc};
+    const SeedValues values = {{seed.sigma, seed.demet, seed.ef}};
+    const std::size_t count = static_cast<std::size_t>(weights.nr) * weights.nc;
+    out.write(reinterpret_cast<const char*>(shape), sizeof(shape));
+    out.write(reinterpret_cast<const char*>(values.data()), sizeof(values));
+    out.write(reinterpret_cast<const char*>(weights.c), count * sizeof(double));
+}
+
+bool read_seed(std::ifstream& in, const GaussianSeed& seed, SeedValues& values)
+{
+    const auto& weights = seed.weights;
+    int shape[2] = {};
+    in.read(reinterpret_cast<char*>(shape), sizeof(shape));
+    in.read(reinterpret_cast<char*>(values.data()), sizeof(values));
+    if (!in || shape[0] != weights.nr || shape[1] != weights.nc || values[0] != seed.sigma
+        || !std::all_of(values.begin(), values.end(), [](double x) { return std::isfinite(x); }))
+    {
+        return false;
+    }
+    // Both files store the same binary doubles. Check even the tails, but
+    // never reoccupy the propagated spectrum or replace the WFC weights.
+    Grid saved(static_cast<std::size_t>(weights.nr) * weights.nc);
+    in.read(reinterpret_cast<char*>(saved.data()), saved.size() * sizeof(double));
+    return in && std::equal(saved.begin(), saved.end(), weights.c)
+           && std::all_of(saved.begin(), saved.end(), [](double x) { return std::isfinite(x); });
 }
 
 Grid identity(const ScalarEndpoint& endpoint)
@@ -137,6 +171,7 @@ void save_scalar_input(const std::string& directory, const ScalarEndpoint& endpo
     {
         out.open(part, std::ios::binary | std::ios::trunc);
         out.write(reinterpret_cast<const char*>(header.data()), sizeof(header));
+        if (endpoint.gaussian) { write_seed(out, *endpoint.gaussian); }
         const Grid state = identity(endpoint);
         out.write(reinterpret_cast<const char*>(state.data()), state.size() * sizeof(double));
         Grid vectors(9 * header[7]);
@@ -174,6 +209,7 @@ bool load_scalar_input(const std::string& directory, const ScalarEndpoint& endpo
     Header expected = metadata(mesh, history, endpoint);
     Grid vectors(9 * expected[7]);
     int info[3] = {};
+    SeedValues seed = {};
     std::ifstream in;
     if (root)
     {
@@ -183,6 +219,7 @@ bool load_scalar_input(const std::string& directory, const ScalarEndpoint& endpo
         {
             Header header = {};
             in.read(reinterpret_cast<char*>(header.data()), sizeof(header));
+            const bool valid_seed = !endpoint.gaussian || read_seed(in, *endpoint.gaussian, seed);
             const Grid state = identity(endpoint);
             Grid saved(state.size());
             in.read(reinterpret_cast<char*>(saved.data()), saved.size() * sizeof(double));
@@ -194,7 +231,7 @@ bool load_scalar_input(const std::string& directory, const ScalarEndpoint& endpo
             }
             const bool finite = std::all_of(vectors.begin(), vectors.end(), [](double x) { return std::isfinite(x); });
             info[2] = !in || expected != header || header[8] < 0 || header[8] > endpoint.step
-                || !finite || !compatible(saved, state);
+                || !valid_seed || !finite || !compatible(saved, state);
         }
     }
     Parallel_Reduce::reduce_comm_in_place(info, 3, MPI_MAX, mesh.pool_world);
@@ -223,6 +260,12 @@ bool load_scalar_input(const std::string& directory, const ScalarEndpoint& endpo
         if (i == 1) { field = history.get_delta_rho1()[0].data(); }
         if (i == 2) { field = history.get_delta_rho2()[0].data(); }
         distribute(mesh, global, field);
+    }
+    if (endpoint.gaussian)
+    {
+        Parallel_Common::bcast_data(seed.data(), static_cast<int>(seed.size()), mesh.pool_world, 0);
+        endpoint.gaussian->demet = seed[1];
+        endpoint.gaussian->ef = seed[2];
     }
     return true;
 }
