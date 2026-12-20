@@ -1,4 +1,6 @@
 #include "zone_policy.h"
+#include "time_density.h"
+#include <vector>
 #include "source_hamilt/module_gint/grid_boxes.h"
 #include "source_base/spatial_kernel_scope.h"
 #include "source_estate/module_charge/charge_write_scope.h"
@@ -9,6 +11,61 @@
 namespace
 {
 using namespace module_rt::zone_policy;
+
+void check_time_seed()
+{
+    namespace td = module_rt::time_density;
+    struct Pulse
+    {
+        bool td_vext;
+        std::vector<int> td_ttype;
+        std::vector<double> td_gauss_freq;
+        double td_dt;
+        int td_tstart;
+        int td_tend;
+        std::vector<double> td_gauss_amp;
+        std::string init_chg;
+        std::vector<int> out_chg;
+        std::vector<int> out_pot;
+    };
+    Pulse pulse{true, {0}, {1.7}, 0.01, 1, 12, {0.1}, "file", {0}, {0}};
+    assert(td::available(pulse, 6, 3, 1.e-6));
+    assert(!td::available(pulse, 6, 3, 1.e-5));
+    assert(!td::available(pulse, 6, 2, 1.e-8));
+    assert(!td::available(pulse, 2, 3, 1.e-8));
+    assert(!td::available(pulse, 13, 3, 1.e-8));
+    pulse.out_chg[0] = 2;
+    assert(!td::available(pulse, 6, 3, 1.e-8));
+    pulse.out_chg[0] = 0;
+    pulse.out_pot[0] = 3;
+    assert(!td::available(pulse, 6, 3, 1.e-8));
+    pulse.out_pot[0] = 0;
+    pulse.init_chg = "dm_no_renormalize";
+    assert(!td::available(pulse, 6, 3, 1.e-8));
+    pulse.init_chg = "file";
+    pulse.td_gauss_amp[0] = 0.0;
+    assert(!td::available(pulse, 6, 3, 1.e-8));
+    pulse.td_gauss_amp[0] = 0.1;
+    assert(td::available(pulse, 6, 3, 1.e-8));
+    pulse.td_ttype.push_back(0);
+    assert(!td::available(pulse, 6, 3, 1.e-8));
+
+    // The predictor acts on a volume-scaled difference, not the moving
+    // atomic contribution. The displaced ionic fit need not be linear.
+    for (double freq : {0.0, 1.7, 3.0})
+    {
+        const double theta = 2.0 * std::acos(-1.0) * freq * pulse.td_dt;
+        const auto value = [=](double t) {
+            return freq == 0.0 ? 2.0 + t * t : 0.7 + std::sin(0.2 + t * theta);
+        };
+        const double a = value(3);
+        const double b = value(2);
+        const double c = value(1);
+        double rho = 0.3 + (a + 0.92 * (a - b) - 0.11 * (b - c)) / 17.0;
+        td::correct(&rho, &a, &b, &c, 1, 17.0, 0.92, -0.11, td::coefficient(freq, pulse.td_dt));
+        assert(std::abs(rho - (0.3 + value(4) / 17.0)) < 1.e-13);
+    }
+}
 
 void expect_error(const int (&votes)[Count])
 {
@@ -146,6 +203,7 @@ void check_manual()
 
 int main()
 {
+    check_time_seed();
     using Output = module_charge::ChargeWriteScope;
     assert(!Output::gather(2, 4, 1000));
     {

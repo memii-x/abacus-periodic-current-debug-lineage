@@ -59,6 +59,7 @@
 #include "source_lcao/module_rt/resident_k.h"
 #include "source_lcao/module_rt/zone_step.h"
 #include "source_lcao/module_rt/zone_policy.h"
+#include "source_lcao/module_rt/time_density.h"
 #include "source_lcao/module_rt/density_predictor.h"
 #include "source_lcao/module_rt/ionic_substeps.h"
 #include "source_lcao/module_rt/density_secants.h"
@@ -1227,7 +1228,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const bool prefer_grid = choose_fit && module_rt::zone_policy::prefer_grid_response(
             this->pv.get_global_row_size(), this->pw_rhod->nxyz);
         const bool reuse_fit = module_rt::zone_policy::selected(history, "secants", choose_fit && !prefer_grid);
-        int missing[12] = {!(eligible && mode && std::string(mode) == "direct"),
+        // Start with the existing host eligibility. Every slab must have
+        // three accepted differences before replacing its ionic extrapolate.
+        const bool time_seed = local_host && frozen_drift && prepared_drift && this->CE.get_pot_order() == 3
+            && module_rt::time_density::available(input, this->totstep, this->CE.get_rho_extr(), this->scf_thr);
+        int missing[13] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
@@ -1239,9 +1244,23 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                           !local_drift,
                           !(local_drift && !input.shg_imag_time && !input.dft_plus_u
                             && reuse_fit),
-                          !local_host};
-        Parallel_Reduce::reduce_all(missing, 12);
-        host_trials = missing[11] == 0;
+                          !local_host,
+                          !time_seed};
+        Parallel_Reduce::reduce_all(missing, 13);
+        const bool use_time_seed = missing[12] == 0;
+        host_trials = missing[11] == 0 && !use_time_seed;
+        if (use_time_seed)
+        {
+            const double alpha = module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt);
+            auto& charge_history = this->CE;
+            module_rt::time_density::correct(
+                this->chr.rho[0], charge_history.get_delta_rho1()[0].data(),
+                charge_history.get_delta_rho2()[0].data(), charge_history.get_delta_rho3()[0].data(),
+                this->chr.nrxx, ucell.omega, charge_history.get_alpha(), charge_history.get_beta(), alpha);
+            this->chr.renormalize_rho(input.nelec, ucell.omega);
+            this->pelec->pot->update_from_charge(&this->chr, &ucell);
+            scf_log << "RT_TIME_SEED q=" << this->totstep << " alpha=" << alpha << '\n';
+        }
         if (host_trials)
         {
             panel_response.residual_products = true;
@@ -1249,7 +1268,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             mesh_sequence = true;
             response_ready = true;
         }
-        drift_fit = missing[9] == 0;
+        drift_fit = missing[9] == 0 || use_time_seed;
         contracting = drift_fit || missing[8] == 0;
         cumulative = missing[7] == 0;
         recycle = missing[5] == 0 || missing[6] == 0 || missing[10] == 0;
