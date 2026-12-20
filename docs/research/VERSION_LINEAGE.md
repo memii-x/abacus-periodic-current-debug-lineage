@@ -232,3 +232,8 @@ PT：65b→ecb overlap support→438诊断→01d repeat→37ce frozen-gap→1a63
 ### 12/17 CoF₂ 续算
 
 08a3dd71 原轨 → [4df02532 生产续算](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533-resume40-20261216/submission-receipt.json)（codex/td10-cof2-40fs）。两支均用原 .159 种子与各自 40 fs 存档。[1eeea25e 单机跨 k 测试](../../../../submissions/shg-imagtime-parallel/cof2-kowner-cpu-20261215/submission-receipt.json)和 [36367c1c P17](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/p17/README.md) 属开发对照。逐例版本和实际输入沿 RUNS 指向的回执核对。
+
+### 12/21 TD10 CPU
+
+- [P61](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/p61/README.md)至 [P96](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/p96/README.md)为阶段工程对照。0fcc2dc1 沿用至 v0.1。v0.2 的 125、WSL 实测与 235 启动检查分列。v0.3→v0.3.1 增加固定帧助手及自动布局，v0.4 系列处理线程、跨布局读档和输出。v0.5.0/1 共用求解器，v0.5.2/3 调整布局并显式保留平均力选项。[版本差异](../../../../data/rt-code-maintenance/td10-v5-4/Changes.md)
+- [v0.5.4 构建与运行](../../../../submissions/rt-code-maintenance/td10-v54/submission-receipt.json) f7dd8083 增加标量高斯冻结占据的中间预测。60ed9266 仅为布局预览。[第二阶段构建](../../../../submissions/rt-code-maintenance/td10-stage2/b601/receipt.json) 3a1cbd07 与组内包分别核对两个远端分支，[实际测试](../../../../submissions/rt-code-maintenance/td10-stage2/submission-receipt.json)限 125，未替换组内版。

@@ -95,3 +95,5 @@ CoF₂ 光磁响应方向（12/7 审计）沿用 R07 的 question-excitation-spe
 SnSe 继续沿用 R07。若开展光致力判别，应先匹配激发数与同场暗态，在同一构型比较两色。判据为受力方向能否互换，不能由层谱异号直接推出。
 
 12/17　沿用[TD10](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/TD10.md)。生产续算可开预测，严格计时关闭预测，短测通过后再判断长窗价值。实空间与自适应 k 布局的后续独立开发已取代“暂不派发”，尚待集成验收。[GPU 研究](../../../../analysis/rt-code-maintenance/gpu-local/cof2-mobile-gpu/REPORT.md)先比较逐带、密度矩阵迹与占据态端点电流，再评估分批传播。未有 GPU 实测，保持暂停。
+
+12/21　TD10 延续[按问题选实现的共识](../../../../studies/rt-code-maintenance/td10-development.md)。先识别计算、数据传输和等待成本，再用另一种材料与同材料不同规模检验。跨步初猜与步内拟合保留完整精度验收。[几何预计算与重叠估算](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/next/README.md)仍属原型，未实现时间并行。跨步割线在极化 GaP 减少一轮，在 SOC NaCl 反增六轮，保留[反例](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/p89/README.md)。

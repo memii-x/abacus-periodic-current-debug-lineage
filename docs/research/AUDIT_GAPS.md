@@ -177,3 +177,10 @@ CoF₂ 直启。737350 用户取消，GV101、SIGTERM、0 份 WFC，两个退出
 
 - 737430 在 cu20 遇不可纠正内存错误，rank 5 退出 255，未出力。[737579](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533/force-grid144/peer-dense/retry1/submission-receipt.json)已用完一次授权。两种构型的密网格力均超阈值，仍需分离初猜和极化分支。移动轨迹的释放和终点已核，运动基组连接项未启用，跨胞能量与同构型暗对照仍缺。早期泵后 5 fs 的不同构型磁差暂不归因。
 - TD10 保留 58729 收集失败→58730，58735.17/.18 用户停止的短窗，旧 U 拒绝、.83/.86 故障注入和 .96 缺 STRU。[P17 两步对照](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/p17/README.md)同 32 核、全 k，Si₂₀、BaTiO₃ 20 原子、MoS₂ 21 原子分别 11.49、4.54、5.34 倍，力差 2.49×10⁻⁸、3.42×10⁻⁷、4.06×10⁻⁷ eV/Å。后两者超过原 10⁻⁷ 标记，.360 修正又多两轮。原窗口继续核少 k 点路径。AlN 初态力另核。
+
+### 12/21 开放条件及已处理故障
+
+- **CoF₂**　已核 100 fs 自旋时序。零场 R₀ 静态和初态 Löwdin 单 Co 轨道矩约 ±0.06960 μB，未达指定 0.4–0.6 μB，暂未读取泵后轨道矩。由原窗口对齐[投影定义](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/rt-mobile-533/ORBITAL.md)。运动基组、暗对照及跨胞限制沿用。
+- **AlN 两类力差分开处理。** v0.2 固定 MKL 16、2 MPI × 16 线程的初帧两 Al 误差抵消，总力不能发现约 0.0163 eV/Å 的单原子偏差。[v0.4.1 线程隔离与两入口复核](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/v4/audit-force.md)。另在 25 fs 与同门 v3 比较下层 N 的 y 力，原时序差 +0.016653、仅改积分区间 −0.018003、再改历史相位 −2.89×10⁻⁶ eV/Å。[时序诊断](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/v53/field/README.md)只说明能重现差异，保留现行时钟。原始力与扣除平均力需分开比较。
+- **失败与停测**　58735.477/.569/.1037/.1445 由修正或重试接续，.1566/.1567 绑核失败后为 .1573/.1574。[首轮选优](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/fair32/README.md)剔除四个失败和两个异常力样本。隔离版 .2354 堆损坏未定因，未进入发布版。.2986 编译失败→.2988 构建成功，.3044 弃用进程内采样，.3086 为故意制造的写档冲突。[长测](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/v53/field/speed/period500/README.md)按用户决定停止 .3403，另三项未启动，不续跑。58735 的外层 STOPPED 不表示每个数字步停止。
+- **性能边界**　P61 的 BTO、MoS₂ 留存旧力差标记。AlN 10⁻⁶ 示例短窗约 1.28 倍来自中间构建，与 10⁻⁸ 的强场 100 步分开。预览 AlAs 的自动与关预测相对严格参照最大力差分别约 7.41 和 2.14×10⁻⁶ eV/Å。长时漂移和跨机可迁移性未证。

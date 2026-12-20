@@ -167,3 +167,8 @@ pseudopotential effect.
 - [续算拼接](../../../../submissions/cof2-bias-photomagnetism/rt-mobile-533-resume40-20261216/segments.json)按绝对电子步和离子步对齐。40 fs 重放只保留旧轨 q4000，新轨从 q4001 起。Hub 核缓存锚点及完整前缀再增量读，按分钟串行采样。外层 STOPPED 时查数字作业步，续算仅计 6000 个新步。归属并列先核回执的 source_session。
 - 零偏置固定离子可直接开探针。有场支减暗态后按探针起点配对，核矢势、后窗与展宽。[BTO 复算](../../../../analysis/excitation-spectra/bto-bias-probe-20261030/history/kpoint-symmetry-20261030/RE-zero-58719/compare.py)
 - [项目入口](../../../../AGENTS.md)按需直用项目记忆工具。每日协调与审计并发时由每日统一派发，审计记录证据与待办。
+
+### 12/21 工作方法
+
+- [TD10 开发共识与排错](../../../../studies/rt-code-maintenance/td10-development.md)由主题写者维护。比较时配对体系、原子数、实际 k 点、核数、时窗、阈值和存档节奏，推进与整次分别计时。[v0.3.1 规模扫描](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/full/README.md)只看 23 组推进，64 核有 21 组快于 32 核，中位 1.172 倍，选单轨速度和整机吞吐时分开判断。
+- Hub v3.7.7 从 Windows 默认 WSL 发行版与已运行列表判断能否读取，关机沿用缓存。仅为查看状态不唤起 WSL。[看板入口](../../../../studies/rt-run-monitor/README.md)
