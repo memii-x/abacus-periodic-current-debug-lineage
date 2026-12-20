@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -160,6 +161,87 @@ TEST(ZoneMap, RealBankPermutationClearsOldImaginaryParts)
     map.unpack_real({3.0, -4.0, 1.25, 2.0}, full);
     EXPECT_EQ(reference, full);
     EXPECT_THROW(map.unpack_real({1.0}, full), std::invalid_argument);
+}
+
+TEST(ZoneMap, RealUpdatesUseOriginalRankOffsetsAndPreserveSignedZero)
+{
+    const std::vector<int> records = {
+        2,1, 0,0,1,2,1, 1,0,1, -1,0,0,
+        0,0,
+        2,1, 0,0,1,2,1, 0,0,1, -1,0,0};
+    const ZoneMap first(2, records, 0, module_rt::ZoneBasis::Scalar);
+    const ZoneMap empty(2, records, 1, module_rt::ZoneBasis::Scalar);
+    const ZoneMap last(2, records, 2, module_rt::ZoneBasis::Scalar);
+    module_rt::ZoneChanges changes;
+    ZoneBlocks actual;
+    ZoneBlocks expected;
+    first.unpack_real({3,4,0,2}, actual);
+    ASSERT_TRUE(empty.collect_changes({}, {}, changes));
+    EXPECT_TRUE(changes.values.empty());
+    ASSERT_TRUE(first.collect_changes({3,4}, {3,4}, changes));
+    EXPECT_TRUE(changes.spans.empty());
+    first.apply_changes(changes, actual);
+    ASSERT_TRUE(last.collect_changes({0,2}, {-0.0,2}, changes));
+    EXPECT_EQ(changes.spans, (std::vector<int>{2,2}));
+    first.apply_changes(changes, actual);
+    first.unpack_real({3,4,-0.0,2}, expected);
+    ASSERT_EQ(actual.size(), expected.size());
+    EXPECT_EQ(0, std::memcmp(actual.data(), expected.data(), actual.size() * sizeof(ZoneScalar)));
+    EXPECT_FALSE(first.collect_changes({}, {3,4}, changes));
+    EXPECT_FALSE(first.collect_changes({3}, {3}, changes));
+}
+
+TEST(ZoneMap, ChangedSpansSplitLongRuns)
+{
+    constexpr int n = 2081;
+    std::vector<int> records = {n,1, 0,0,1,1,n, 0,0};
+    for (int i = 0; i < n; ++i) { records.insert(records.end(), {i-1040,0,0}); }
+    const ZoneMap graph(1, records, 0, module_rt::ZoneBasis::Scalar);
+    std::vector<double> old(n,0.);
+    std::vector<double> fresh(n,1.);
+    fresh.back() = 2.;
+    module_rt::ZoneChanges changes;
+    ASSERT_TRUE(graph.collect_changes(old, fresh, changes));
+    EXPECT_EQ(changes.spans, (std::vector<int>{0,1024,1024,1024,2048,33}));
+    ZoneBlocks actual;
+    ZoneBlocks expected;
+    graph.unpack_real(old, actual);
+    graph.unpack_real(fresh, expected);
+    graph.apply_changes(changes, actual);
+    EXPECT_EQ(actual, expected);
+}
+
+TEST(ZoneMap, ChangedSpansValidateBeforeWriting)
+{
+    std::vector<int> records = {35,1, 0,0,1,1,35, 0,0};
+    for (int i = 0; i < 35; ++i) { records.insert(records.end(), {i-18,0,0}); }
+    const ZoneMap graph(1, records, 0, module_rt::ZoneBasis::Scalar);
+    std::vector<double> old(35,1.);
+    auto fresh = old;
+    fresh[1] = 0.7;
+    fresh[34] = 4.;
+    module_rt::ZoneChanges changes;
+    ASSERT_TRUE(graph.collect_changes(old, fresh, changes));
+    EXPECT_EQ(changes.spans, (std::vector<int>{0,16,32,3}));
+    ZoneBlocks actual;
+    ZoneBlocks expected;
+    graph.unpack_real(old, actual);
+    graph.unpack_real(fresh, expected);
+    graph.apply_changes(changes, actual);
+    EXPECT_EQ(actual, expected);
+    changes.values[0] = 99.;
+    for (const auto& invalid : std::vector<std::vector<int>>{{0,16,15,3},{0,16,33,3},{0,16,32},{0,16,32,2}})
+    {
+        changes.spans = invalid;
+        EXPECT_THROW(graph.apply_changes(changes, actual), std::invalid_argument);
+        EXPECT_EQ(actual, expected);
+    }
+    fresh[21] = 0.2;
+    ASSERT_TRUE(graph.collect_changes(old, fresh, changes));
+    EXPECT_EQ(changes.spans, (std::vector<int>{0,35}));
+    graph.apply_changes(changes, actual);
+    graph.unpack_real(fresh, expected);
+    EXPECT_EQ(actual, expected);
 }
 
 TEST(ZoneMap, DuplicateSlotAndMissingImage)
@@ -387,12 +469,12 @@ TEST(ZoneMath, ScalarFixedFrameReturnsPhysicalColumnsEnergyAndDensity)
     }
 }
 
-TEST(ZoneMath, IntervalReusesLeftAndMetricsAcrossChangedTrials)
+static void check_interval(module_rt::ZoneBasis kind)
 {
     const std::vector<int> one = {4,1, 0,0,2,2,1, 0,1,0,1, 0,0,0};
     const std::vector<int> three = {12,1, 0,0,2,2,3, 0,1,0,1, 0,0,0, -1,1,0, 1,-1,0};
-    const ZoneMap history(2, one, 0);
-    const ZoneMap live(2, three, 0);
+    const ZoneMap history(2, one, 0, kind);
+    const ZoneMap live(2, three, 0, kind);
     ZoneBlocks s;
     live.unpack({1,0,0,1, .005,0,0,.005, .005,0,0,.005}, s);
     ASSERT_EQ(live.pairs()[0].images[1].x, 0);
@@ -423,7 +505,8 @@ TEST(ZoneMath, IntervalReusesLeftAndMetricsAcrossChangedTrials)
         EXPECT_THROW(candidate.propose_interval(h, out), std::logic_error);
         candidate.bind_interval(s, old_h, old_s, previous, fixed);
         EXPECT_EQ(candidate.interval_elements(), std::size_t(nk) * (fixed ? 8 : 6));
-        EXPECT_EQ(candidate.scalar_metrics(), 2 * nk);
+        if (kind == module_rt::ZoneBasis::Spinor) { EXPECT_EQ(candidate.scalar_metrics(), 2 * nk); }
+        else { EXPECT_TRUE(candidate.direct_scalar()); }
         EXPECT_THROW(candidate.bind_interval(s, old_h, old_s, previous, fixed), std::invalid_argument);
         for (double change : {0.0, .21, -.06, 0.0})
         {
@@ -444,6 +527,16 @@ TEST(ZoneMath, IntervalReusesLeftAndMetricsAcrossChangedTrials)
             }
         }
     }
+}
+
+TEST(ZoneMath, IntervalReusesLeftAndMetricsAcrossChangedTrials)
+{
+    check_interval(module_rt::ZoneBasis::Spinor);
+}
+
+TEST(ZoneMath, ScalarIntervalMatchesComplexDensityThroughTailAndNewTrials)
+{
+    check_interval(module_rt::ZoneBasis::Scalar);
 }
 
 TEST(ZoneMath, FixedRightBeforeLowdinWithSpinDependentMetric)

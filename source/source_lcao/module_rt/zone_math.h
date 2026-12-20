@@ -82,6 +82,10 @@ class ZoneMath
     void set_connection(ZoneBlocks values);
     std::size_t interval_elements() const;
     int scalar_metrics() const;
+    bool direct_scalar() const
+    {
+        return !plane_ && !shape_.points.empty() && graphs_.h.kind() == ZoneBasis::Scalar;
+    }
     void probe(const ZoneBlocks&,const ZoneBlocks&,std::vector<double>&);
 
   private:
@@ -94,6 +98,7 @@ class ZoneMath
     {
         ZoneBlocks packed;
         ZoneBlocks output;
+        std::vector<double> phase;
     };
     Table phases(const ZoneMap& graph, const ZoneVector& field, bool old) const;
     void fold_blocks(const ZoneMap&, const Table&, const ZoneBlocks&, int, const int*, bool);
@@ -103,6 +108,7 @@ class ZoneMath
     double retry_point(int local, const ZoneBlocks& current_h, DenseKWorkspace& point, double* energy) const;
     void solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlocks* current_h, bool form_density);
     void add_density(ZoneBlocks& total, const int* ids, double* scalar);
+    void real_density(const ZonePair& pair, const ZoneScalar* phase, Buffer& work, double* result) const;
     ZoneDimensions shape_;
     ZoneGeometry graphs_;
     ZonePhases fields_;

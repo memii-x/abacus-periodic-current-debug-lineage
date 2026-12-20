@@ -30,6 +30,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <new>
 #include <ostream>
 #include <sstream>
 #include <stdexcept>
@@ -87,6 +88,9 @@ struct ZoneStep::State
     ZoneBlocks history_s;
     ZoneBlocks sr;
     ZoneBlocks hr;
+    // Presence means all owners selected incremental exchange at setup.
+    std::unique_ptr<std::vector<double>> prior_local_h;
+    int refreshed = -1;
     ZoneTrial trial;
     std::vector<double> local_density;
     std::vector<double> energies;
@@ -214,6 +218,62 @@ struct ZoneStep::State
         }
     }
 
+    // A State belongs to one electronic interval only. The solver reads
+    // hr through const references until acceptance transfers ownership.
+    void gather_h(const hamilt::HContainer<double>& local)
+    {
+        const auto& graph = real_h->graph();
+        const auto comm = layout.comm();
+        if (iteration == 1)
+        {
+            int enabled = zone_policy::automatic() && !std::getenv("ABACUS_RT_BANK")
+                && !std::getenv("ABACUS_RT_INTERVAL") && graph.size() >= 65536 && math->direct_scalar();
+            if (enabled)
+            {
+                try { prior_local_h.reset(new std::vector<double>); }
+                catch (const std::bad_alloc&) { enabled = 0; }
+            }
+            Parallel_Reduce::reduce_comm_in_place(&enabled, 1, MPI_MIN, comm);
+            if (!enabled) { prior_local_h.reset(); }
+        }
+        refreshed = -1;
+        if (!prior_local_h)
+        {
+            real_h->gather(local, hr);
+            return;
+        }
+        auto current = real_h->values(local); // also verifies the graph on all ranks
+        ZoneChanges changes;
+        int sparse = iteration > 1 && hr.size() == static_cast<std::size_t>(graph.size());
+        if (sparse)
+        {
+            try
+            {
+                sparse = graph.collect_changes(*prior_local_h, current, changes);
+                const auto cost = changes.spans.size() * sizeof(int) + changes.values.size() * sizeof(double);
+                // An empty owner participates even if other ranks send data.
+                const auto full = current.size() * sizeof(double);
+                if (full && cost >= full) { sparse = 0; }
+            }
+            catch (const std::bad_alloc&) { sparse = 0; }
+        }
+        Parallel_Reduce::reduce_comm_in_place(&sparse, 1, MPI_MIN, comm);
+        if (sparse)
+        {
+            ZoneChanges all;
+            all.spans = Parallel_Reduce::allgather_comm(changes.spans, comm);
+            all.values = Parallel_Reduce::allgather_comm(changes.values, comm);
+            refreshed = static_cast<int>(all.values.size());
+            graph.apply_changes(std::move(all), hr);
+        }
+        else
+        {
+            const auto full = Parallel_Reduce::allgather_comm(current, comm);
+            graph.unpack_real(full, hr);
+        }
+        prior_local_h->swap(current);
+    }
+
     void solve(Reuse reuse, bool representatives)
     {
         std::string failure;
@@ -232,7 +292,8 @@ struct ZoneStep::State
             {
                 if (iteration == 1)
                 {
-                    math->bind_interval(sr, history_h, history_s, std::move(left), reuse == Reuse::Right);
+                    const bool fixed_right = reuse == Reuse::Right || prior_local_h != nullptr;
+                    math->bind_interval(sr, history_h, history_s, std::move(left), fixed_right);
                     ZoneBlocks{}.swap(history_h);
                     ZoneBlocks{}.swap(history_s);
                 }
@@ -432,7 +493,10 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
         }
         t.start = Clock::now();
         t.iteration = iteration;
-        t.real_h->gather(*h.at(t.spin), t.hr);
+        const auto& local_h = *h.at(t.spin);
+        // request() enforces Reuse::None for both fixed-frame paths.
+        if (channels_.size() == 1 && !check_ && !representatives_ && reuse_ == Reuse::Both) { t.gather_h(local_h); }
+        else { t.real_h->gather(local_h, t.hr); }
         t.gather_s = std::chrono::duration<double>(Clock::now() - t.start).count();
         sweep(t, wave, energies);
     }
@@ -773,6 +837,8 @@ void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& lo
         row << " spin=" << t.spin << " offset=" << t.offset
             << " gather_s=" << t.gather_s << " solve_s=" << t.solve_s
             << " distribute_s=" << t.distribute_s << " four=" << int(t.trial.plane_points == 4);
+        if (t.prior_local_h) { row << " scalar_interval=1"; }
+        if (t.refreshed >= 0) { row << " changed_h=" << t.refreshed; }
     }
     if (reuse_ != Reuse::None)
     {

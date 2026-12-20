@@ -1429,6 +1429,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         scf_log << "RT_INPUT_RESTORED step=" << this->totstep << '\n';
     }
 #endif
+    int proposal_count = 0;
+    bool last_proposal = false;
     for (int iter = 1; iter <= this->maxniter; ++iter)
     {
 
@@ -1462,6 +1464,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (mesh_sequence) { direct_step.set_sequence_proposal(proposal); }
         else { direct_step.set_proposal(proposal); }
         panel_response.begin(proposal);
+        proposal_count += static_cast<int>(proposal);
+        last_proposal = proposal;
         const bool refresh_anchor = panel_response.narrow() && !host_trials && iter == 3;
         panel_response.mesh.refresh(refresh_anchor);
         const double check_start = price ? ac::now() : 0.0;
@@ -1669,6 +1673,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         route.trial += ac::now() - microclock;
 #endif
     } // end SCF iterations
+    // Include the ordinary mixer and the seed replay. A small SCF residual
+    // alone gives no bound on the error of an individual force component.
+    const char* mixer = host_trials ? "host_trials" : direct ? "direct" : "host";
+    scf_log << "RT_SCF_SUMMARY q=" << this->totstep << " initial=" << initial_ground_state
+            << " nspin=" << input.nspin << " thr=" << this->scf_thr << " mixer=" << mixer
+            << " iterations=" << this->niter << " proposals=" << proposal_count
+            << " last_proposal=" << last_proposal << " converged=" << conv_esolver
+            << " drho=" << this->drho << '\n';
     if (direct)
     {
         if (fit && (!conv_esolver || (direct_step.fallback() && (!recycle || drift_fit))))

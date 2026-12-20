@@ -27,6 +27,14 @@ struct ZonePair
     std::vector<ZoneImage> images;
 };
 
+// Pairs of (offset in the original rank-ordered stream, length). Values
+// are replacements, never floating point differences.
+struct ZoneChanges
+{
+    std::vector<int> spans;
+    std::vector<double> values;
+};
+
 // Global atom-pair blocks are row-major inside each R. The permutation
 // maps a rank-ordered stream of local AO rectangles to this canonical order.
 class ZoneMap
@@ -41,6 +49,9 @@ class ZoneMap
     void unpack(const std::vector<ZoneScalar>& values, std::vector<ZoneScalar>& out) const;
     void unpack_real(const std::vector<double>& values, std::vector<ZoneScalar>& out) const;
     void extract(const std::vector<double>& global, std::vector<double>& local) const;
+    bool collect_changes(const std::vector<double>& previous, const std::vector<double>& current,
+                         ZoneChanges& changes) const;
+    void apply_changes(ZoneChanges changes, std::vector<ZoneScalar>& out) const;
     void extract_real(const std::vector<ZoneScalar>& global, std::vector<double>& local) const;
 
   private:

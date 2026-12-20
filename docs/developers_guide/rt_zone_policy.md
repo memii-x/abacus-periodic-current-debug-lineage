@@ -653,3 +653,39 @@ the tile. Mixed atom widths, point-major alternatives, explicit density
 kernel requests, residual trials, and builds without AVX-512 retain
 their original paths. Force and potential integration are unchanged.
 ABACUS_RT_GRID_TRACE reports tile counts and bytes per worker.
+
+## Real scalar feedback within an electronic interval
+
+An owner can send replacements for an already replicated H(R). Automatic
+selection requires a single real channel with at least 65536 elements,
+a nonempty direct k tile on every rank, and both interval optimizations.
+Checking, sewn or representative calculations, a plane transform on any
+rank, or explicit bank or interval settings keep the original exchange.
+The first trial is dense. Later trials check the graph, compare owner
+chunks by bytes (including signed zeros), and exchange disjoint spans of
+absolute values in rank order. A dense trial on any rank, including
+metadata cost, selects the full exchange everywhere. Validate all spans
+before changing H. A fresh ZoneStep starts with no retained local values.
+
+Bind the fixed part of the Crank–Nicolson right side using the existing
+interval solver. Keep the connection term, overlap, k weights,
+orthogonalization and both endpoint phases. The real density output of
+a direct scalar interval with fixed right side is the real part of D z.
+Pack the real and imaginary columns of D and the real and negated
+imaginary columns of z into a real matrix product. Only the first tile
+overwrites the output. Subsequent tiles accumulate in double precision.
+This changes rounding order. Complex density requests and sampled
+indices retain the complex contraction. Scratch for phases is allocated
+at bind time, outside parallel loops. No trial operator, phase packing
+or right side survives transport to a new geometry.
+
+RT_ZONE reports scalar_interval and, for a sparse exchange, changed_h
+in elements including chunk padding. RT_SCF_SUMMARY reports the actual
+threshold and mixing route, counts panel proposals and marks the last
+trial. The initial flag denotes ground-state SCF, not every q=0 replay.
+A direct mixer can use fitted responses even with zero panel proposals.
+RT_SCF and RT_SCF_FIT give the response strategy when applicable.
+Acceptance is unchanged. To assess forces, compare both mixers at
+equal tolerances to a tighter trajectory from the same seed and field.
+Report geometry differences and distinguish residual convergence from
+force accuracy.

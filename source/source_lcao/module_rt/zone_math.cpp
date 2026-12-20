@@ -474,6 +474,39 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlock
     }
 }
 
+// Re(D z) = [Re D, Im D] [Re z, -Im z]^T. Each pair writes disjoint
+// images. Pack once in the existing complex tile, including a short tail.
+void ZoneMath::real_density(const ZonePair& p, const ZoneScalar* z, Buffer& work, double* result) const
+{
+    const int area = p.rows * p.cols;
+    const int nr = static_cast<int>(p.images.size());
+    double* a = reinterpret_cast<double*>(work.packed.data());
+    double* b = work.phase.data();
+    for (int k = 0; k < count_; ++k)
+    {
+        const Scalar* d = points_[k].input.data() + p.col * shape_.n + p.row;
+        for (int i = 0; i < p.rows; ++i)
+        {
+            for (int j = 0; j < p.cols; ++j)
+            {
+                const Scalar value = d[i + j * shape_.n];
+                const int at = k * area + i * p.cols + j;
+                a[at] = value.real();
+                a[at + count_ * area] = value.imag();
+            }
+        }
+        for (int r = 0; r < nr; ++r)
+        {
+            const int at = k * nr + r;
+            b[at] = z[at].real();
+            b[at + count_ * nr] = -z[at].imag();
+        }
+    }
+    const double beta = start_ == 0 ? 0.0 : 1.0;
+    const int columns = 2 * count_;
+    BlasConnector::gemm_cm('N', 'T', area, nr, columns, 1.0, a, area, b, nr, beta, result, area);
+}
+
 void ZoneMath::add_density(ZoneBlocks& total, const int* ids, double* scalar)
 {
     const int size = static_cast<int>(graphs_.density.pairs().size());
@@ -486,6 +519,12 @@ void ZoneMath::add_density(ZoneBlocks& total, const int* ids, double* scalar)
         const int area = p.rows * p.cols;
         const int nr = static_cast<int>(p.images.size());
         Buffer& work = scratch_[worker_index()];
+        if (scalar && !ids && !work.phase.empty())
+        {
+            const auto* phase = density_.pairs[t].data() + std::size_t(start_) * nr;
+            real_density(p, phase, work, scalar + p.offset);
+            continue;
+        }
         for (int k = 0; k < count_; ++k)
         {
             const Scalar* d = points_[k].input.data() + p.col * shape_.n + p.row;
@@ -584,6 +623,13 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
     if (fields_.frame || previous.size() != std::size_t(nk) * columns_ || !interval_.empty())
     {
         throw std::invalid_argument("Invalid or repeated zone interval");
+    }
+    if (fixed_right && direct_scalar())
+    {
+        std::size_t images = 0;
+        for (const auto& p : graphs_.density.pairs()) { images = std::max(images, p.images.size()); }
+        const std::size_t length = 2 * images * std::min(tile_width, nk);
+        for (auto& work : scratch_) { work.phase.resize(length); }
     }
     std::vector<DenseInterval> prepared(nk);
     if (connection_.empty() && graphs_.s.kind() == ZoneBasis::Spinor && !fixed_right && startup::bind(shape_,graphs_,s,old_s,old_h,stage_s_.pairs,arrival_s_.pairs,left_s_.pairs,left_h_.pairs,plane_.get(),threads_,prepared)){

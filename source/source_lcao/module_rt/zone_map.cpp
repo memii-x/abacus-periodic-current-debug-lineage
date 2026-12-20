@@ -264,6 +264,93 @@ void ZoneMap::unpack_real(const std::vector<double>& values, std::vector<ZoneSca
     }
 }
 
+bool ZoneMap::collect_changes(const std::vector<double>& previous, const std::vector<double>& current,
+                              ZoneChanges& changes) const
+{
+    changes.spans.clear();
+    changes.values.clear();
+    if (previous.size() != current.size() || current.size() != static_cast<std::size_t>(length_)) { return false; }
+
+    // Compare bit patterns, including signed zeros. Merge adjacent changed
+    // chunks, but keep tasks short enough to distribute the final scatter.
+    constexpr int width = 16;
+    constexpr int limit = 1024;
+    int run = 0;
+    for (int first = 0; first < length_; )
+    {
+        const int count = std::min(width, length_ - first);
+        const int end = first + count;
+        const auto* source = current.data() + first;
+        const auto* old = previous.data() + first;
+        const auto bytes = count * sizeof(double);
+        if (std::memcmp(source, old, bytes) == 0)
+        {
+            run = 0;
+        }
+        else
+        {
+            if (run == 0 || run >= limit)
+            {
+                const int offset = begin_ + first;
+                changes.spans.push_back(offset);
+                changes.spans.push_back(0);
+                run = 0;
+            }
+            run += count;
+            changes.spans.back() = run;
+            const auto* last = current.data() + end;
+            changes.values.insert(changes.values.end(), source, last);
+        }
+        first = end;
+    }
+    return true;
+}
+
+void ZoneMap::apply_changes(ZoneChanges changes, std::vector<ZoneScalar>& out) const
+{
+    auto& ranges = changes.spans;
+    if (ranges.size() % 2 || out.size() != permutation_.size())
+    {
+        throw std::invalid_argument("Invalid real operator update shape");
+    }
+    // Ascending, disjoint sources also imply disjoint destinations. Validate
+    // the entire stream before changing any part of the previous operator.
+    const std::size_t count = ranges.size() / 2;
+    // Store cumulative ends in the consumed headers. No allocation between
+    // the final collective and the sweep.
+    int total = 0;
+    int end = 0;
+    for (std::size_t j = 0; j < count; ++j)
+    {
+        const int first = ranges[2 * j];
+        const int n = ranges[2 * j + 1];
+        if (first < end || n < 1 || n > size() - first)
+        {
+            throw std::invalid_argument("Overlapping or invalid real operator update");
+        }
+        end = first + n;
+        total += n;
+        ranges[2 * j + 1] = total;
+    }
+    if (static_cast<std::size_t>(total) != changes.values.size())
+    {
+        throw std::invalid_argument("Incomplete real operator update");
+    }
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(changes.values.size() >= 65536)
+#endif
+    for (std::size_t j = 0; j < count; ++j)
+    {
+        const int first = ranges[2 * j];
+        const int offset = j ? ranges[2 * j - 1] : 0;
+        const int n = ranges[2 * j + 1] - offset;
+        for (int i = 0; i < n; ++i)
+        {
+            out[permutation_[first + i]] = ZoneScalar(changes.values[offset + i], 0.0);
+        }
+    }
+}
+
 void ZoneMap::extract_real(const std::vector<ZoneScalar>& global, std::vector<double>& local) const
 {
     if (global.size() != permutation_.size()) { throw std::invalid_argument("Endpoint length"); }
