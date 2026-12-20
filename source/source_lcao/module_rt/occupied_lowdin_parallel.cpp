@@ -34,6 +34,50 @@ int grid_max(const int context, int value)
     return value;
 }
 
+// A 256-column complex metric occupies 1 MiB on the grid root. Its
+// eigensystem and weighted polar factor are small enough for one LAPACK
+// solve. A remapped grid also uses this path: distributed diagonalization
+// can return an invalid spectrum on reordered BLACS contexts.
+bool local_metric(int count, int context, int row, int col, int columns)
+{
+    if (count <= 256) { return true; }
+    int world_rank = 0;
+    int world_size = 0;
+    Cblacs_pinfo(&world_rank, &world_size);
+    const bool remapped = world_rank != row * columns + col;
+    return grid_max(context, remapped) != 0;
+}
+
+// Only the root owns the single metric tile. Collective GEMM still forms
+// the Gram from distributed columns and applies the resulting transform.
+void solve_local_metric(const Parallel_2D& layout, const std::vector<Complex>& gram,
+                        const std::vector<double>& weights, double floor,
+                        std::vector<Complex>& transform)
+{
+    int failed = 0;
+    if (layout.get_coord_row() == 0 && layout.get_coord_col() == 0)
+    {
+        try
+        {
+            const int count = static_cast<int>(weights.size());
+            const auto solution = occupied_metric_transform(count, gram, weights, floor, true, nullptr);
+            for (const auto value : solution)
+            {
+                if (!std::isfinite(value.real()) || !std::isfinite(value.imag())) { failed = 1; }
+            }
+            if (!failed) { std::copy(solution.begin(), solution.end(), transform.begin()); }
+        }
+        catch (const std::exception&)
+        {
+            failed = 1;
+        }
+    }
+    if (grid_max(layout.blacs_ctxt, failed))
+    {
+        throw std::runtime_error("Occupied metric is singular or the single-owner transform failed");
+    }
+}
+
 int workspace_size(const double query)
 {
     if (!std::isfinite(query) || query < 1.0
@@ -402,7 +446,7 @@ const std::vector<Complex>& OccupiedLowdinWorkspace::Storage::distributed_transf
     const int svd_failed = info != 0;
     if (grid_max(context, svd_failed) != 0)
     {
-        throw std::runtime_error("Occupied PZGESVD failed: local INFO=" + std::to_string(info));
+        throw std::runtime_error("Occupied PZGESVD failed on this process grid, local INFO=" + std::to_string(info));
     }
     svd_check_scope.stop();
     ProfileScope svd_rotation_scope(timing, ProfilePhase::WeightedSvdRotation);
@@ -525,7 +569,9 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
     // set() returns a zero-local-size flag, not a descriptor error. Empty
     // local blocks are valid when the selected set is smaller than the grid.
     occupied_layout.set(basis_size, count, orbitals.nb, context);
-    gram_layout.set(count, count, orbitals.nb, context);
+    const bool compact = local_metric(count, context, my_row, my_col, cols);
+    const int metric_block = compact ? count : orbitals.nb;
+    gram_layout.set(count, count, metric_block, context);
     // Allocate one sentinel on ranks with zero local elements for ScaLAPACK.
     const std::size_t occupied_size = static_cast<std::size_t>(occupied_layout.desc[8])
                                        * std::max(1, occupied_layout.ncol);
@@ -574,7 +620,13 @@ void occupied_orthonormalize_parallel(const Parallel_Orbitals& orbitals,
     {
         return;
     }
-    const std::vector<Complex>& transform = scratch.distributed_transform(
+    if (compact)
+    {
+        ProfileScope eigensystem_scope(timing, ProfilePhase::Eigensystem);
+        scratch.reset(scratch.transform, gram_size);
+        solve_local_metric(gram_layout, gram, occupations, eigenvalue_floor, scratch.transform);
+    }
+    const auto& transform = compact ? scratch.transform : scratch.distributed_transform(
         gram_layout, occupations, largest_weight, smallest_weight, eigenvalue_floor, timing);
     ProfileScope apply_scope(timing, ProfilePhase::Orthogonalize);
     ScalapackConnector::gemm('N', 'N', basis_size, count, count, 1.0,

@@ -18,6 +18,37 @@
 
 namespace
 {
+void check_metric_timing(const std::string& profile, bool compact)
+{
+    bool eigensystem = false;
+    bool measured_svd = false;
+    int measured_children = 0;
+    std::istringstream rows(profile);
+    std::string line;
+    while (std::getline(rows, line))
+    {
+        const bool eigen = line.find("end\thamilt2rho\tpropagation.eigensystem\t") == 0;
+        const bool parent = line.find("end\thamilt2rho\tpropagation.weighted_svd\t") == 0;
+        const bool child = line.find("end\thamilt2rho\tpropagation.weighted_svd.") == 0;
+        if (!eigen && !parent && !child) { continue; }
+        std::istringstream fields(line);
+        std::string value;
+        for (int field = 0; field <= 12; ++field)
+        {
+            std::getline(fields, value, '\t');
+        }
+        const double duration = std::stod(value);
+        if (eigen || !compact) { EXPECT_GT(duration, 0.0); }
+        else { EXPECT_EQ(duration, 0.0); }
+        eigensystem = eigensystem || eigen;
+        measured_svd = measured_svd || parent;
+        if (child) { ++measured_children; }
+    }
+    EXPECT_TRUE(eigensystem);
+    EXPECT_TRUE(measured_svd);
+    EXPECT_EQ(measured_children, 5);
+}
+
 void check_grid(const int requested_rows, const int block_size)
 {
     using Complex = std::complex<double>;
@@ -146,33 +177,7 @@ void check_grid(const int requested_rows, const int block_size)
                                                     weighted_profiled.data(), &timing);
         timing.finish();
         EXPECT_EQ(weighted_profiled, weighted_unprofiled);
-        if (writer)
-        {
-            bool measured_svd = false;
-            int measured_children = 0;
-            std::istringstream rows(profile_output.str());
-            std::string line;
-            while (std::getline(rows, line))
-            {
-                const bool parent = line.find("end\thamilt2rho\tpropagation.weighted_svd\t") == 0;
-                const bool child = line.find("end\thamilt2rho\tpropagation.weighted_svd.") == 0;
-                if (!parent && !child)
-                {
-                    continue;
-                }
-                std::istringstream fields(line);
-                std::string value;
-                for (int field = 0; field <= 12; ++field)
-                {
-                    std::getline(fields, value, '\t');
-                }
-                EXPECT_GT(std::stod(value), 0.0);
-                measured_svd = measured_svd || parent;
-                if (child) { ++measured_children; }
-            }
-            EXPECT_TRUE(measured_svd);
-            EXPECT_EQ(measured_children, 5);
-        }
+        if (writer) { check_metric_timing(profile_output.str(), true); }
         // An arbitrarily small positive tail stays in the weighted polar
         // problem. Compare the distributed SVD with the independent LAPACK path.
         for (const double tail : {1e-30, 1e-300})
@@ -335,7 +340,6 @@ void check_workspace_reuse(const int requested_rows)
         std::unique_ptr<module_rt::OccupiedLowdinWorkspace> workspace;
         workspace.reset(new module_rt::OccupiedLowdinWorkspace);
         int weighted_successes = 0;
-        int preserved_rejections = 0;
         for (const int block : {1, 4})
         {
             Parallel_Orbitals orbitals;
@@ -402,32 +406,11 @@ void check_workspace_reuse(const int requested_rows)
                     auto expected = dense_c;
                     module_rt::occupied_orthonormalize(basis, bands, dense_s, selection, weights,
                                                        1e-12, true, nullptr, expected);
-                    bool cold_rejected = false;
-                    try
-                    {
-                        module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands, s.data(), selection,
-                            weights, 1e-12, true, nullptr, cold.data(), nullptr);
-                    }
-                    catch (const std::runtime_error& error)
-                    {
-                        // The exact frozen 6ae kernel independently reproduces
-                        // PZGESVD INFO=N+1 on the four-rank nontrivial fixture.
-                        // Reuse must preserve this strict transactional rejection,
-                        // not turn it into an accepted or partially written state.
-                        const std::string expected_error = "Occupied PZGESVD failed: local INFO="
-                                                           + std::to_string(count + 1);
-                        ASSERT_EQ(error.what(), expected_error);
-                        cold_rejected = true;
-                    }
-                    if (cold_rejected)
-                    {
-                        ++preserved_rejections;
-                        EXPECT_EQ(cold, input);
-                        EXPECT_THROW(module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands, s.data(), selection,
-                            weights, 1e-12, true, nullptr, reused.data(), nullptr, workspace.get()), std::runtime_error);
-                        EXPECT_EQ(reused, input);
-                        continue;
-                    }
+                    // The original four-rank weighted fixture can provoke
+                    // INFO=N+1. Every valid case must now match the dense
+                    // reference. The singular-input transaction is tested below.
+                    ASSERT_NO_THROW(module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands, s.data(), selection,
+                        weights, 1e-12, true, nullptr, cold.data(), nullptr));
                     ASSERT_NO_THROW(module_rt::occupied_orthonormalize_parallel(orbitals, basis, bands, s.data(), selection,
                         weights, 1e-12, true, nullptr, reused.data(), nullptr, workspace.get()));
                     EXPECT_EQ(reused, cold);
@@ -495,12 +478,101 @@ void check_workspace_reuse(const int requested_rows)
         EXPECT_GT(weighted_successes, 0);
         if (rank == 0)
         {
-            std::cout << "WORKSPACE_REUSE rows=" << rows << " weighted_successes=" << weighted_successes
-                      << " preserved_rejections=" << preserved_rejections << '\n';
+            std::cout << "WORKSPACE_REUSE rows=" << rows << " weighted_successes=" << weighted_successes << '\n';
         }
     }
     Cblacs_gridexit(context);
 }
+}
+
+// Exercise both sides of the small-metric boundary and a reordered grid.
+// Selection order differs from file order and one native column stays idle.
+namespace
+{
+void check_metric_layout(bool reverse)
+{
+    using Complex = std::complex<double>;
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    std::vector<int> mapping(size);
+    const int rows = size % 2 == 0 ? 2 : 1;
+    const int cols = size / rows;
+    for (int j = 0; j < size; ++j)
+    {
+        const int linear = (j % rows) * cols + j / rows;
+        mapping[j] = reverse ? size - 1 - linear : linear;
+    }
+    Cblacs_gridmap(&context, mapping.data(), rows, rows, cols);
+    for (const int count : {10, 33, 256, 257})
+    {
+        SCOPED_TRACE(count);
+        const int n = count + 1;
+        Parallel_Orbitals orbitals;
+        orbitals.set(n, n, 4, context);
+        std::copy(orbitals.desc, orbitals.desc + 9, orbitals.desc_wfc);
+        std::vector<Complex> s(n * n);
+        std::vector<Complex> c(n * n);
+        std::vector<double> weights(count);
+        std::vector<int> selected(count);
+        for (int i = 0; i < n; ++i)
+        {
+            s[i * n + i] = 1.0 + 0.03 * i;
+            c[i * n + i] = Complex(1.0, 0.002 * i);
+            c[i * n + (i + 1) % n] = Complex(0.06, -0.01);
+            if (i < count)
+            {
+                selected[i] = count - 1 - i;
+                weights[i] = 1.0 / (1.0 + 0.04 * i);
+            }
+        }
+        std::vector<Complex> local_s(std::max<long>(1, orbitals.get_local_size()));
+        std::vector<Complex> local_c(local_s.size());
+        for (int col = 0; col < orbitals.ncol; ++col)
+        {
+            for (int row = 0; row < orbitals.nrow; ++row)
+            {
+                const int global = orbitals.local2global_col(col) * n + orbitals.local2global_row(row);
+                const int here = col * orbitals.desc[8] + row;
+                local_s[here] = s[global];
+                local_c[here] = c[global];
+            }
+        }
+        module_rt::occupied_orthonormalize(n, n, s, selected, weights, 1e-12, true, nullptr, c);
+        std::ostringstream timing_log;
+        const bool writer = rank == 0;
+        ModuleRT::SewingTiming timing(true, timing_log, orbitals, writer, "hamilt2rho", 1, 1);
+        timing.phase("propagate_psi");
+        module_rt::occupied_orthonormalize_parallel(orbitals, n, n, local_s.data(), selected,
+                                                   weights, 1e-12, true, nullptr, local_c.data(), &timing);
+        timing.finish();
+        const bool compact = count <= 256 || (reverse && size > 1);
+        if (writer) { check_metric_timing(timing_log.str(), compact); }
+        double worst = 0.0;
+        for (int col = 0; col < orbitals.ncol; ++col)
+        {
+            for (int row = 0; row < orbitals.nrow; ++row)
+            {
+                const int global = orbitals.local2global_col(col) * n + orbitals.local2global_row(row);
+                const int here = col * orbitals.desc[8] + row;
+                const double delta = std::abs(local_c[here] - c[global]);
+                EXPECT_TRUE(std::isfinite(delta));
+                worst = std::max(worst, delta);
+            }
+        }
+        EXPECT_LT(worst, 2.e-13);
+    }
+    Cblacs_gridexit(context);
+}
+
+} // namespace
+
+TEST(OccupiedLowdinParallel, WeightedMetricAcrossBlockBoundary)
+{
+    check_metric_layout(false);
+    check_metric_layout(true);
 }
 
 TEST(OccupiedLowdinParallel, WorkspaceReuseReversedColumnGrid)
