@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Choose a single-node launch shape before MPI starts. No input is rewritten."""
+from pathlib import Path
+import argparse
+import math
+import os
+import re
+import sys
+
+
+def records(path):
+    with path.open(encoding="utf-8-sig", errors="replace") as f:
+        for line in f:
+            row = re.split(r"#|//|!", line, maxsplit=1)[0].split()
+            if row:
+                yield row
+
+
+def full_count(inp):
+    if inp.get("gamma_only", "0") in ("1", "true", "t", ".true."):
+        return 1
+    try:
+        rows = records(Path(inp.get("kpoint_file", "KPT")))
+        next(rows)
+        count = int(next(rows)[0])
+        mode = next(rows)[0].lower()
+        if count > 0 and mode in ("direct", "cartesian", "d", "c"):
+            return count
+        if count == 0 and mode in ("gamma", "mp", "monkhorst-pack", "g", "m"):
+            a, b, c = map(int, next(rows)[:3])
+            if min(a, b, c) > 0:
+                return a * b * c
+    except (StopIteration, ValueError, OSError, IndexError):
+        pass
+    return None
+
+
+def grid_depth(inp):
+    """Estimate the charge FFT depth. Only the solver knows the final mesh."""
+    try:
+        fixed = int(inp.get("nz", 0))
+        if fixed > 0:
+            return fixed
+        cutoff = float(inp.get("ecutrho", 0)) or 4 * float(inp["ecutwfc"])
+        cell = list(records(Path(inp.get("stru_file", "STRU"))))
+        tags = [r[0].upper() for r in cell]
+        scale = float(cell[tags.index("LATTICE_CONSTANT") + 1][0])
+        v = cell[tags.index("LATTICE_VECTORS") + 3][:3]
+        if scale <= 0 or len(v) != 3 or not 0 < cutoff < 1.e6:
+            return None
+        length = scale * math.sqrt(sum(float(a)**2 for a in v))
+        # Continuous upper bound on |G_z index|, before 2/3/5 smoothing.
+        size = 2 * int(length * math.sqrt(cutoff) / (2 * math.pi)) + 1
+        if size < 2 or size > 100000:
+            return None
+        while True:
+            n = size
+            for prime in (2, 3, 5):
+                while n % prime == 0:
+                    n //= prime
+            if n == 1:
+                return size
+            size += 1
+    except (KeyError, IndexError, ValueError, OSError, OverflowError):
+        return None
+
+
+def z_layers(nz, ranks, requested):
+    if requested:
+        return nz // requested if nz % requested == 0 else None
+    # PW_Basis_Big::autoset_big_cell_size prefers an exact split, then
+    # the largest remainder. The runtime may retile special AO widths.
+    sizes = [nz // b for b in (4, 3, 5, 2) if nz % b == 0]
+    if not sizes:
+        return None
+    return next((n for n in sizes if n % ranks == 0),
+                max(sizes, key=lambda n: n % ranks))
+
+
+def propagation_threshold(inp):
+    """LCAO TDDFT propagation only. The initial ground state uses scf_thr."""
+    for key in ("td_scf_thr", "scf_thr"):
+        try:
+            value = float(inp.get(key, "-1"))
+        except ValueError:
+            sys.exit("TD10: invalid %s" % key)
+        if not math.isfinite(value):
+            sys.exit("TD10: %s must be finite" % key)
+        if key == "td_scf_thr" and value > 0:
+            return value, key
+        if key == "scf_thr" and value != -1:
+            return value, key
+    # read_inp_estruc.cpp resets scf_thr=-1 for LCAO.
+    return 1.e-7, "scf_thr (LCAO default)"
+
+
+def positive_int(inp, key):
+    try:
+        return max(0, int(inp.get(key, 0)))
+    except ValueError:
+        return 0
+
+
+def retile_capacity(inp, nz, ranks):
+    """Upper bound on usable z groups. The solver scores complete 3-D tiles."""
+    if (inp.get("symmetry") != "-1" or inp.get("md_type") != "nve"
+            or any(inp.get(k, "double") != "double" for k in ("precision", "gint_precision"))
+            or inp.get("mixing_tau", "0") not in ("0", "false", "f", ".false.")
+            or any(positive_int(inp, k) for k in ("bx", "by", "bz"))):
+        return None
+    # Mirror the extended-panel eligibility in select_spatial_tiles().
+    # Read only standard local .orb headers. Missing metadata is a reason
+    # to retain the original slab estimate, never a launch failure.
+    try:
+        cell = list(records(Path(inp.get("stru_file", "STRU"))))
+        tags = [r[0].upper() for r in cell]
+        start = tags.index("NUMERICAL_ORBITAL") + 1
+        count = start - tags.index("ATOMIC_SPECIES") - 2
+        if count <= 0 or start + count > len(cell):
+            return None
+        extended = False
+        for entry in cell[start:start+count]:
+            path = Path(inp.get("orbital_dir", ".")) / entry[0]
+            if path.suffix.lower() != ".orb" or not path.is_file():
+                return None
+            with path.open("rb") as stream:
+                header = stream.read(2048).decode("ascii", "ignore").split("SUMMARY")[0]
+            radius = re.search(r"Radius Cutoff\(a\.u\.\)\s+(\S+)", header)
+            counts = re.findall(r"Number of ([SPDFGHI])orbital-->\s+(\d+)", header)
+            width = sum((2 * "SPDFGHI".index(shell) + 1) * int(n) for shell, n in counts)
+            if not radius or not (float(radius[1]) > 0 and 7 <= width <= 40):
+                return None
+            extended |= width not in (13, 27)
+    except (ValueError, IndexError, OSError):
+        return None
+    if extended:
+        return max((nz // b for b in range(2, 7) if nz % b == 0 and nz // b >= ranks),
+                   default=None)
+    return None
+
+
+def scalar_teams(cores, inp, nk, threshold):
+    floor = 2 if cores < 12 else 4
+    nz = grid_depth(inp)
+    bz = positive_int(inp, "bz")
+    bands = positive_int(inp, "nbands")
+    stride = positive_int(inp, "estep_per_md")
+    layers8 = z_layers(nz, 8, bz) if nz else None
+    # Reserve independent k work per team. Avoid the last few slab
+    # groups if doing so would leave real-space ranks idle.
+    goal = 8 if cores in (32,64) and nk >= 64 else floor
+    # Layout heuristic only. The solver decides mixer eligibility at runtime.
+    mobile = os.getenv("ABACUS_RT_MOVING_GAUGE_PROBE") == "1"
+    automatic = os.getenv("ABACUS_RT_PREDICT", "motion") == "motion"
+    moving = mobile and stride > 1 and automatic
+    ordinary_tiles = (inp.get("symmetry") == "-1" and inp.get("md_type") == "nve"
+                      and not any(positive_int(inp, k) for k in ("bx", "by", "bz")))
+    reason = "ordinary scalar grid"
+    if inp.get("smearing_method") == "gaussian":
+        # Gaussian trials use the host mixer even at tight thresholds.
+        # Do not infer a truncated band count from the smearing type.
+        goal = 4
+        reason = "Gaussian, conservative starting layout"
+        if (cores == 64 and moving and nk >= 64 and layers8 and layers8 >= 16
+                and bands >= 4 and ordinary_tiles):
+            goal = 8
+            reason = "Gaussian, dense k mesh and enough grid groups for 8 ranks"
+    elif cores == 32 and moving:
+        if threshold > 1.e-8:
+            reason += ", moving substeps with RT threshold > 1e-8 (max 4 MPI)"
+            goal = 4
+        else:
+            reason += ", moving substeps with RT threshold <= 1e-8"
+    else:
+        reason += ", standard k-count rule"
+    # Counts describe work, not the material identity. These preferences
+    # never override an explicitly requested process count or z tile size.
+    if (mobile and automatic and stride == 1 and inp.get("smearing_method") == "fixed"
+            and ordinary_tiles
+            and inp.get("cal_force") in ("1", "t", "true", ".true.")):
+        if (cores == 64 and 16 <= nk < 64 and nk % 8 == 0 and bands >= 64
+                and layers8 and layers8 >= 32):
+            goal = 8
+            reason = "balanced k batches, many bands and a deep grid"
+        if cores == 32 and bands >= 48 and 64 <= nk < 128:
+            goal = 4
+            reason = "many bands and force every electronic step"
+    while nz and goal > 1:
+        layers = z_layers(nz, goal, bz)
+        if layers is None or layers >= goal:
+            break
+        goal //= 2
+    if nz and goal == 8 and cores == 32:
+        layers = z_layers(nz, goal, bz)
+        if layers and layers < 2*goal and layers % goal:
+            # For small band blocks, fewer threads per rank can repay
+            # some layer imbalance. Never leave a rank without work.
+            capacity = retile_capacity(inp, nz, goal) if moving and 0 < bands <= 16 else None
+            if capacity and capacity >= 2 * goal:
+                reason += ", small band count, retiling possible up to %d z groups" % capacity
+            else:
+                goal = 4
+                reason += ", uneven shallow grid"
+    layers = z_layers(nz, goal, bz) if nz else None
+    return goal, reason + ", bands %s, estimated z points %s, initial groups %s" % (
+        bands or "?", nz or "?", layers or "?")
+
+
+def choose(cores, inp, site):
+    def enabled(key):
+        return inp.get(key, "0").lower() in ("1", "true", "t", ".true.")
+    reduced = enabled("td_kpoint_symmetry")
+    if enabled("md_restart") and (enabled("shg_imag_time") or reduced or enabled("td_fixed_sewing_frame")):
+        sys.exit("Native restart: pass the saved -n and -c instead of --cores.")
+    try:
+        pools = int(inp.get("kpar", 1)) * int(inp.get("bndpar", 1))
+    except ValueError:
+        sys.exit("Unknown pool layout. Use explicit -n and -c.")
+    if pools != 1:
+        sys.exit("Keep the existing kpar/bndpar layout with explicit -n and -c.")
+    lcao_td = inp.get("basis_type") == "lcao" and inp.get("esolver_type", "").lower() == "tddft"
+    if lcao_td:
+        threshold, source = propagation_threshold(inp)
+        print("TD10: RT propagation threshold=%s from %s" % (threshold, source), file=sys.stderr)
+    nk = full_count(inp)
+    label = "full-grid upper bound" if reduced else "input k count"
+    print("TD10: %s=%s" % (label, nk or "unknown"), file=sys.stderr)
+    # Keep several k points per owner. The exact star map is a runtime result.
+    goal = 2 if cores < 12 else 4
+    reason = "small allocation" if goal == 2 else "four-team starting layout"
+    if nk and nk < 2 * goal:
+        goal = max(1, nk // 2)
+        reason = "few independent k tasks"
+    elif (site == "125" and not reduced and not enabled("td_fixed_sewing_frame")
+          and inp.get("nspin", "1") == "1" and nk and nk >= 8
+          and lcao_td and inp.get("td_stype") == "2"
+          and inp.get("dft_functional", "").lower() == "pbe" and inp.get("calculation") == "md"
+          and inp.get("device","cpu") == "cpu"
+          and (inp.get("smearing_method") == "fixed"
+               or (inp.get("smearing_method") == "gaussian" and cores in (32, 64)
+                   and os.getenv("ABACUS_RT_MOVING_GAUGE_PROBE") == "1"
+                   and positive_int(inp, "estep_per_md") > 1))
+          and enabled("td_orthonormalize")
+          and not any(enabled(k) for k in ("shg_imag_time","td_orthonormalize_diagnostics"))):
+        if os.getenv("ABACUS_RT_ZONE", "auto") == "auto" and not any(
+                k in os.environ for k in ("ABACUS_RT_SLAB", "ABACUS_RT_GRID")):
+            goal, reason = scalar_teams(cores, inp, nk, threshold)
+    choices = [n for n in (1, 2, 4, 8) if n <= goal and cores % n == 0 and (n == 1 or cores // n >= 2)]
+    # The LCAO block-cyclic grid needs at least one band block per
+    # process column even at the minimum block size (two for spinors).
+    bands = positive_int(inp, "nbands")
+    if bands > 0 and inp.get("basis_type") == "lcao":
+        block = 2 if inp.get("nspin") == "4" else 1
+        blocks = (bands + block - 1) // block
+        columns = {1: 1, 2: 2, 4: 2, 8: 4}
+        usable = [n for n in choices if columns[n] <= blocks]
+        if max(usable) < max(choices):
+            reason = "limited by the number of band blocks"
+        choices = usable
+    ranks = max(choices)
+    if nk and not reduced:
+        print("TD10: nominal k tasks per rank %d..%d" % (
+            nk // ranks, (nk + ranks - 1) // ranks), file=sys.stderr)
+    if ranks != goal and "band blocks" not in reason:
+        reason += ", adjusted to a divisor of the core budget"
+    print("TD10: %s, %d MPI x %d OpenMP" % (reason, ranks, cores // ranks), file=sys.stderr)
+    return ranks, cores // ranks
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cores", type=int)
+    parser.add_argument("site", nargs="?", default="standard")
+    args = parser.parse_args()
+    if args.cores <= 0:
+        parser.error("positive physical core budget required")
+    try:
+        params = {r[0].lower(): (r[1] if r[0].lower() in ("kpoint_file","stru_file","orbital_dir") else r[1].lower())
+                  for r in records(Path("INPUT")) if len(r) > 1}
+    except OSError as error:
+        parser.error(str(error))
+    print(*choose(args.cores, params, args.site))

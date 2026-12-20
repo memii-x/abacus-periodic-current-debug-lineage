@@ -1,0 +1,107 @@
+"""Offline launcher regression tests. Run with python3 tools/test_td10_layout.py."""
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+LAYOUT = Path(__file__).resolve().parents[1] / "bin" / "td10-layout"
+BASE = """INPUT_PARAMETERS
+calculation md
+esolver_type tddft
+basis_type lcao
+smearing_method fixed
+td_orthonormalize 1
+td_stype 2
+dft_functional pbe
+symmetry -1
+md_type nve
+estep_per_md 5
+nz 96
+"""
+
+
+class LayoutTest(unittest.TestCase):
+    def run_case(self, extra, shape, reason, site="125", cores=32, predict="motion",
+                 mesh="4 4 4", orbital=None):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("ABACUS_RT_")}
+        env["ABACUS_RT_MOVING_GAUGE_PROBE"] = "1"
+        env["ABACUS_RT_PREDICT"] = predict
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "KPT").write_text("K_POINTS\n0\nGamma\n%s 0 0 0\n" % mesh)
+            if orbital is not None:
+                (root / "STRU").write_text("ATOMIC_SPECIES\nX 1 X.upf\nNUMERICAL_ORBITAL\nX.orb\n")
+                (root / "OrbDir").mkdir()
+                (root / "OrbDir/X.orb").write_text(orbital)
+            (root / "INPUT").write_text(BASE + extra + "\n")
+            result = subprocess.run([sys.executable, "-B", str(LAYOUT), str(cores), site],
+                                    cwd=folder, env=env, universal_newlines=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual((root / "INPUT").read_text(), BASE + extra + "\n")
+        self.assertEqual(result.returncode == 0, shape is not None, result.stderr)
+        self.assertEqual(result.stdout.strip(), shape or "")
+        self.assertIn(reason, result.stderr)
+        return result.stderr
+
+    def test_threshold(self):
+        for extra, value, source, shape in [
+            ("scf_thr 1e-10\ntd_scf_thr 1e-6", "1e-06", "td_scf_thr", "4 8"),
+            ("scf_thr 1e-6\nTD_SCF_THR 1E-8 # boundary", "1e-08", "td_scf_thr", "8 4"),
+            ("scf_thr 1e-6\ntd_scf_thr 1e-10", "1e-10", "td_scf_thr", "8 4"),
+            ("scf_thr 1e-6\ntd_scf_thr 0", "1e-06", "scf_thr", "4 8"),
+            ("scf_thr 1e-10\ntd_scf_thr -2", "1e-10", "scf_thr", "8 4"),
+            ("scf_thr 1e-10", "1e-10", "scf_thr", "8 4"),
+            ("scf_thr -1", "1e-07", "scf_thr (LCAO default)", "4 8"),
+            ("", "1e-07", "scf_thr (LCAO default)", "4 8"),
+        ]:
+            with self.subTest(extra=extra):
+                log = self.run_case(extra, shape, "threshold=%s from %s" % (value, source))
+                self.assertIn("threshold > 1e-8" if shape == "4 8" else "threshold <= 1e-8", log)
+
+    def test_other_rules(self):
+        for site in ("235", "wsl", "standard"):
+            self.run_case("td_scf_thr 1e-10", "4 8", "four-team", site=site)
+        self.run_case("td_scf_thr 1e-6", "8 4", "k-count", predict="off")
+        self.run_case("td_scf_thr 1e-6", "8 8", "k-count", cores=64)
+        self.run_case("td_scf_thr 1e-10\nnbands 3", "4 8", "band blocks")
+        self.run_case("nspin 4", "4 8", "four-team")
+        self.run_case("kpar 2", None, "explicit -n and -c")
+        self.run_case("md_restart 1\ntd_kpoint_symmetry 1", None, "Native restart")
+        self.run_case("td_scf_thr nan", None, "must be finite")
+
+    def test_gaussian_uses_host_policy(self):
+        gauss = "smearing_method gaussian\nnbands 24\nscf_thr 1e-6\nnz 375"
+        self.run_case(gauss, "8 8", "Gaussian, dense", cores=64, mesh="18 18 1")
+        self.run_case(gauss, "4 8", "Gaussian, conservative")
+        self.run_case(gauss, "4 16", "conservative", cores=64, predict="off")
+        self.run_case(gauss, "4 16", "four-team", cores=64, site="235")
+        self.run_case(gauss+"\ntd_kpoint_symmetry 1", "4 16", "upper bound", cores=64)
+        self.run_case(gauss+"\nnspin 2", "4 16", "four-team", cores=64)
+        self.run_case(gauss+"\nbx 4", "4 16", "conservative", cores=64)
+
+    def test_shallow_grid_and_orbital_width(self):
+        info = "symmetry -1\nmd_type nve\nnbands 14\nnz 50\ntd_scf_thr 1e-8\norbital_dir OrbDir"
+        plain = ("Radius Cutoff(a.u.) 9\nNumber of Sorbital--> 2\n"
+                 "Number of Porbital--> 2\nNumber of Dorbital--> 1\n")
+        wide = plain+"Number of Forbital--> 1\n"
+        self.run_case(info, "8 4", "up to 25 z groups", orbital=wide)
+        for header in (None, "", plain):
+            self.run_case(info, "4 8", "uneven shallow", orbital=header)
+        self.run_case(info+"\nbz 5", "4 8", "uneven shallow", orbital=wide)
+        self.run_case(info+"\nnbands 2", "4 8", "band blocks", orbital=wide)
+
+    def test_force_and_k_balance(self):
+        one = "estep_per_md 1\nnbands 100\ncal_force 1\nnz 480"
+        self.run_case(one, "8 8", "deep grid", cores=64, mesh="4 4 1")
+        self.run_case(one, "4 16", "standard k-count", cores=64, mesh="5 5 1")
+        self.run_case(one, "4 8", "force every")
+        self.run_case(one+"\nnbands 40", "8 4", "standard k-count")
+        self.run_case(one+"\ncal_force 0", "8 4", "standard k-count")
+        self.run_case(one, "8 4", "standard k-count", predict="off")
+
+
+if __name__ == "__main__":
+    unittest.main()
