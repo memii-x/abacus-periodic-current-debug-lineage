@@ -339,6 +339,35 @@ TEST_F(PWBasisTEST,CollectLocalPW)
 	EXPECT_EQ(pwb.ig_gge0,9);
 }
 
+TEST_F(PWBasisTEST, ExactShellsKeepSmallSplittings)
+{
+    // The x and y fundamental vectors differ by about 2e-9 in |G|^2.
+    const ModuleBase::Matrix3 axes(1.0, 0.0, 0.0,
+                                  0.0, 1.000000001, 0.0,
+                                  0.0, 0.0, 1.6);
+#ifdef __MPI
+    pwb.initmpi(1, 0, MPI_COMM_SELF);
+#endif
+    pwb.initgrids(6.5, axes, 8, 8, 8);
+    pwb.initparameters(false, 20.0);
+    pwb.setuptransform();
+    pwb.collect_local_pw();
+    pwb.collect_uniqgg();
+    const int averaged = pwb.ngg;
+    pwb.collect_uniqgg(ModulePW::PW_Basis::ShellGrouping::Exact);
+    EXPECT_GT(pwb.ngg, averaged);
+    for (int ig = 0; ig < pwb.npw; ++ig)
+    {
+        EXPECT_EQ(pwb.gg[ig], pwb.gg_uniq[pwb.ig2igg[ig]]);
+    }
+    for (int key = 1; key < pwb.ngg; ++key)
+    {
+        EXPECT_GT(pwb.gg_uniq[key], pwb.gg_uniq[key - 1]);
+    }
+    pwb.collect_uniqgg();
+    EXPECT_EQ(averaged, pwb.ngg);
+}
+
 TEST_F(PWBasisTEST,CollectUniqgg)
 {
 	//getstartgr is called after distribute_r and distribute_g in setuptransform

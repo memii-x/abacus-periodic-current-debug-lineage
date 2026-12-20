@@ -178,7 +178,7 @@ void pw::setup_pwrho(
         pw_rho->setuptransform();
     }
     pw_rho->collect_local_pw();
-    pw_rho->collect_uniqgg();
+    pw_rho->collect_uniqgg(pw::density_shells(inp));
 
     //! initialize the double grid (for uspp) if necessary
     if (double_grid)
@@ -204,7 +204,7 @@ void pw::setup_pwrho(
         pw_rhod->fft_bundle.initfftmode(inp.fft_mode);
         pw_rhod_sup->setuptransform(pw_rho);
         pw_rhod->collect_local_pw();
-        pw_rhod->collect_uniqgg();
+        pw_rhod->collect_uniqgg(pw::density_shells(inp));
     }
 
     ModuleIO::print_rhofft(pw_rhod, pw_rho, pw_big, GlobalV::ofs_running);

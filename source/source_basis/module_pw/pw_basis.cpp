@@ -192,6 +192,11 @@ void PW_Basis::collect_local_pw()
 /// 
 void PW_Basis::collect_uniqgg()
 {
+    this->collect_uniqgg(ShellGrouping::LocalAverage);
+}
+
+void PW_Basis::collect_uniqgg(const ShellGrouping grouping)
+{
     if(this->npw <= 0)
     {
         return;
@@ -240,26 +245,31 @@ void PW_Basis::collect_uniqgg()
     int igg = 0;
     this->ig2igg[sortindex[0]] = 0;
     tmpgg2[0] = tmpgg[0];
-    double avg_gg = tmpgg2[igg];//For waves with similar energy,take the average
-    int avg_n = 1;//The number of waves required to take the average
+    // A nearly degenerate pair can be in one pool rank or split across
+    // ranks. Even averaging identical keys can round their value differently
+    // when multiplicities change. In exact mode retain the actual first key.
+    const bool average = grouping == ShellGrouping::LocalAverage;
+    const double tolerance = average ? 1.0e-8 : 0.0;
+    double avg_gg = tmpgg2[igg];
+    int avg_n = 1;
     for (int ig = 1; ig < this->npw; ++ig)
     {
-        if (std::abs(tmpgg[ig] - tmpgg2[igg]) > 1.0e-8)
+        if (std::abs(tmpgg[ig] - tmpgg2[igg]) > tolerance)
         {
-            tmpgg2[igg] = avg_gg / double(avg_n);
+            if (average) { tmpgg2[igg] = avg_gg / double(avg_n); }
             ++igg;
             tmpgg2[igg] = tmpgg[ig];
             avg_gg = tmpgg2[igg];
-            avg_n = 1;   
+            avg_n = 1;
         }
-        else
+        else if (average)
         {
             avg_n++;
             avg_gg += tmpgg[ig];
         }
         this->ig2igg[sortindex[ig]] = igg;
     }
-    tmpgg2[igg] = avg_gg / double(avg_n);
+    if (average) { tmpgg2[igg] = avg_gg / double(avg_n); }
     this->ngg = igg + 1;
     delete[] this->gg_uniq; this->gg_uniq = new double [this->ngg];
     for(int igg = 0 ; igg < this->ngg ; ++igg)

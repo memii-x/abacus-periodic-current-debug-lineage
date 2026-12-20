@@ -8,6 +8,13 @@
 namespace pw
 {
 
+// Use the same policy at setup and after a change of cell.
+inline ModulePW::PW_Basis::ShellGrouping density_shells(const Input_para& input)
+{
+    using Mode = ModulePW::PW_Basis::ShellGrouping;
+    return input.esolver_type == "tddft" && input.basis_type == "lcao" ? Mode::Exact : Mode::LocalAverage;
+}
+
 void setup_pwrho(
         UnitCell& ucell, // unitcell 
         const bool double_grid, // for USPP

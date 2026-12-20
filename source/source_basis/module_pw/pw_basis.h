@@ -165,8 +165,11 @@ public:
     int ngg=0; //number of different modulus (G^2) of G vectors
     int *ig2igg=nullptr;//[npw] map ig to igg(<ngg: the index of G^2)
     double *gg_uniq=nullptr; //[ngg] modulus (G^2) of G vectors of igg, each gg of igg is unique.
-    //collect gg_uniq
+    // The historical average depends on the other G vectors on this rank.
+    // Exact grouping keeps each distinct squared length as a separate key.
+    enum class ShellGrouping { LocalAverage, Exact };
     void collect_uniqgg();
+    void collect_uniqgg(ShellGrouping grouping);
 
 
 public:

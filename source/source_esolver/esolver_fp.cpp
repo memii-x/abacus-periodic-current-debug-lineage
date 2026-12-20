@@ -250,14 +250,14 @@ void ESolver_FP::before_scf(UnitCell& ucell, const int istep)
         // vector FFT grids do not change!!
         this->pw_rho->initgrids(ucell.lat0, ucell.latvec, pw_rho->nx, pw_rho->ny, pw_rho->nz);
         this->pw_rho->collect_local_pw();
-        this->pw_rho->collect_uniqgg();
+        this->pw_rho->collect_uniqgg(pw::density_shells(*this->inp_));
 
         // if double grid used in USPP, update related quantities in dense grid
         if (PARAM.globalv.double_grid)
         {
             this->pw_rhod->initgrids(ucell.lat0, ucell.latvec, pw_rhod->nx, pw_rhod->ny, pw_rhod->nz);
             this->pw_rhod->collect_local_pw();
-            this->pw_rhod->collect_uniqgg();
+            this->pw_rhod->collect_uniqgg(pw::density_shells(*this->inp_));
         }
 
         // reset local pseudopotentials
