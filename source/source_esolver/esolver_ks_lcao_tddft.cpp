@@ -1159,6 +1159,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     bool drift_fit = false;
     ModuleGint::PanelResponse panel_response;
     bool response_ready = false;
+    int interior_budget = 0;
     std::unique_ptr<module_rt::DensitySecants> full_history;
     bool host_trials = false;
     bool blocked_fit = false;
@@ -1233,7 +1234,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // three accepted differences before replacing its ionic extrapolate.
         const bool time_seed = local_host && frozen_drift && prepared_drift && this->CE.get_pot_order() == 3
             && module_rt::time_density::available(input, this->totstep, this->CE.get_rho_extr(), this->scf_thr);
-        int missing[13] = {!(eligible && mode && std::string(mode) == "direct"),
+        const int affordable = module_rt::zone_policy::interior_budget(
+            this->pw_rhod->nxyz, this->scf_thr, this->maxniter);
+        const bool prefer_interior = time_seed && input.estep_per_md > 1
+            && !std::getenv("ABACUS_RT_GRID") && !std::getenv("ABACUS_RT_SLAB")
+            && !std::getenv("ABACUS_RT_FIT_SAMPLE");
+        int missing[15] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
@@ -1246,12 +1252,15 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                           !(local_drift && !input.shg_imag_time && !input.dft_plus_u
                             && reuse_fit),
                           !local_host,
-                          !time_seed};
-        Parallel_Reduce::reduce_all(missing, 13);
+                          !time_seed,
+                          !(prefer_interior && affordable >= 1),
+                          !(prefer_interior && affordable >= 2)};
+        Parallel_Reduce::reduce_all(missing, 15);
         const bool use_time_seed = missing[12] == 0;
         host_trials = missing[11] == 0 && !use_time_seed;
         if (use_time_seed)
         {
+            interior_budget = !missing[14] ? 2 : !missing[13] ? 1 : 0;
             const double alpha = module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt);
             auto& charge_history = this->CE;
             module_rt::time_density::correct(
@@ -1382,7 +1391,16 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     module_rt::ScfCheckHistory checks;
     checks.step = this->totstep;
     const auto* prior_checks = previous_response ? &previous_response->checks : nullptr;
-    if (full_history)
+    if (interior_budget)
+    {
+        panel_response.sampled = true;
+        panel_response.residual_products = true;
+        panel_response.ratio = 0.0;
+        response_ready = true;
+        mesh_sequence = false;
+        full_at = 2 + interior_budget;
+    }
+    else if (full_history)
     {
         // Only the second iteration may use the interlaced residual.
         full_at = 3;
@@ -1494,7 +1512,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const bool preview = response_ready && iter < full_at && iter < this->maxniter
             && !direct_step.fallback();
         const bool proposal = preview && ModuleGint::PanelResponse::use_increment(iter, this->maxniter, mesh_sequence);
-        const bool rebase = mesh_sequence && !proposal && !direct_step.permits_acceptance();
+        const bool rebase = (mesh_sequence || interior_budget) && !proposal && !direct_step.permits_acceptance();
         if (mesh_sequence) { direct_step.set_sequence_proposal(proposal); }
         else { direct_step.set_proposal(proposal); }
         panel_response.begin(proposal);
@@ -1521,8 +1539,21 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             {
                 more = iter == 1 && module_rt::zone_policy::early_residual_trial(this->drho, this->scf_thr);
             }
-            int status[] = {!panel_response.complete() || !more, !early};
-            Parallel_Reduce::reduce_all(status, 2);
+            if (interior_budget)
+            {
+                more = module_rt::zone_policy::interior_work(iter, interior_budget, this->drho, this->scf_thr);
+            }
+            // Every rank schedules the same next map. Reuse the vote for
+            // availability and early acceptance, including the longer sequence.
+            const bool second = interior_budget == 2 && iter == 1
+                && module_rt::zone_policy::early_residual_trial(this->drho, this->scf_thr);
+            int status[] = {!panel_response.complete() || !more, !early, !second};
+            Parallel_Reduce::reduce_all(status, 3);
+            if (interior_budget && iter == 1)
+            {
+                mesh_sequence = status[2] == 0;
+                if (!mesh_sequence) { interior_budget = 1; }
+            }
             response_ready = !status[0] && status[1] != 0;
             if (adaptive && !status[0] && !status[1]) { full_at = iter + 1; }
             scf_log << "RT_PANEL_RESPONSE q=" << this->totstep << " iter=" << iter
@@ -1585,7 +1616,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             }
             else if (density_channels)
             {
-                secants->observe_channels(this->chr.rho_save[0], this->chr.rho[0], propose, correction);
+                secants->observe_channels(this->chr.rho_save[0], this->chr.rho[0], propose, correction,
+                                           !interior_budget || !rebase);
             }
             else
             {

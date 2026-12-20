@@ -546,6 +546,23 @@ TEST_F(DensitySecantsTest, ChannelChangeIsNeutralAcrossSlabs)
 } // namespace
 
 
+TEST_F(DensitySecantsTest, ChannelFitRebasesOnFullEvaluation)
+{
+    history.begin(1, 3, 4, false);
+    const double first[] = {1.0, 1.0, 2.0};
+    const double anchor[] = {1.1, 0.9, 2.0};
+    const double trial[] = {1.08, 0.92, 2.0};
+    const double full[] = {1.09, 0.92, 1.99};
+    const double next[] = {1.09, 0.917, 1.993};
+    history.observe_channels(first, anchor, false, delta);
+    history.observe_channels(anchor, trial, false, delta);
+    ASSERT_EQ(1, history.rank());
+    history.observe_channels(trial, full, false, delta, false);
+    EXPECT_EQ(1, history.rank());
+    history.observe_channels(full, next, false, delta);
+    EXPECT_EQ(2, history.rank());
+}
+
 TEST(PanelResponseTest, AdditiveReferencesAndTrialScope)
 {
     using ModuleGint::PanelResponse;

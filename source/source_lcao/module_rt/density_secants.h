@@ -191,7 +191,8 @@ class DensitySecants
         observe_impl(x, y, false, unused, false, false);
     }
 
-    void observe_channels(const double* x, const double* y, bool propose, Grid& delta)
+    void observe_channels(const double* x, const double* y, bool propose, Grid& delta,
+                          bool same_map = true)
     {
         if (first_)
         {
@@ -204,7 +205,9 @@ class DensitySecants
                 channels_[i] = std::max(0, std::min(groups - 1, exponent + digits));
             }
         }
-        observe_impl(x, y, propose, delta, true, true);
+        // A sampled difference uses the exact full anchor at its origin.
+        // Do not extend this fit with the jump back to an independent full map.
+        observe_impl(x, y, propose, delta, true, true, same_map);
     }
 
     template<class Layout>
@@ -773,14 +776,15 @@ class DensitySecants
     static constexpr int digits = std::numeric_limits<double>::digits;
     static constexpr int groups = 2 * digits + 1;
 
-    void observe_impl(const double* x, const double* y, bool propose, Grid& delta, bool spectral, bool channels)
+    void observe_impl(const double* x, const double* y, bool propose, Grid& delta, bool spectral, bool channels,
+                      bool same_map = true)
     {
         delta.clear();
         uncovered_ = 1.0;
         if (depth_ <= 0) { return; }
         Grid r(points_);
         for (int i = 0; i < points_; ++i) { r[i] = y[i] - x[i]; }
-        if (!first_)
+        if (!first_ && same_map)
         {
             Column fresh;
             fresh.v.swap(previous_r_);

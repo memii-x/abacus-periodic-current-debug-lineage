@@ -144,6 +144,27 @@ inline bool prefer_grid_response(int orbitals, int points)
 
 // Schedule another low-cost proposal only while the preceding residual
 // is well outside the convergence region. Acceptance itself uses scf_thr.
+// The sampled update pays for one full anchor and the interpolation
+// workspace. Try it only in the calibrated precision range on grids with
+// at least 2 MiB per global real field. The last available trial stays full.
+inline int interior_budget(int points, double threshold, int limit)
+{
+    if (points < 262144 || !(threshold >= 1.e-9 && threshold <= 1.e-8) || limit < 3)
+    {
+        return 0;
+    }
+    return limit >= 4 ? 2 : 1;
+}
+
+inline bool interior_work(int iteration, int budget, double residual, double threshold)
+{
+    if (iteration < 1 || iteration > budget || threshold <= 0.0) { return false; }
+    // Allow the second full map to finish a short trajectory when the
+    // first residual is already small. Re-evaluate after each proposal.
+    const double reserve = iteration == 1 ? 80.0 : 20.0;
+    return residual > reserve * threshold;
+}
+
 inline bool early_residual_trial(double residual, double threshold)
 {
     // Reserve three orders of magnitude for a possible rapid reduction
