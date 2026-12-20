@@ -89,12 +89,18 @@ inline bool unused_edm(int spin, bool stress)
     return spin == 1 || ((spin == 2 || spin == 4) && !stress);
 }
 
-// A Gaussian seed can still have constant RT weights. FixedOccupiedSet
-// checks every band (including fractional weights) before propagation.
-inline bool frozen_gaussian(const std::string& smearing, int spin, bool from_file,
-                            bool orthogonalize, bool captured)
+// The accepted weights, including fractional ones, are validated before
+// each propagation. A ground-state calculation and a file can both supply them.
+inline bool frozen_gaussian(const std::string& smearing, int spin, bool orthogonalize, bool captured)
 {
-    return spin == 1 && from_file && orthogonalize && captured && smearing == "gaussian";
+    const bool gaussian = smearing == "gaussian" || smearing == "gauss";
+    return spin == 1 && orthogonalize && captured && gaussian;
+}
+
+inline bool host_trial_occupations(const std::string& smearing, bool split, bool frozen_drift)
+{
+    const bool fixed_split = split && smearing == "fixed";
+    return fixed_split || frozen_drift;
 }
 
 template<class Input>

@@ -1174,9 +1174,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             || (ModuleRT::ordinary_soc_layout(input) && !input.mixing_dmr));
     const bool spatial_fit_layout = !input.shg_imag_time && !input.dft_plus_u && !input.mixing_dmr
         && (input.nspin == 1 || (input.nspin == 2 && prepared_drift));
-    const bool frozen_drift = prepared_drift && ordinary && module_rt::zone_policy::frozen_gaussian(
-        input.smearing_method, input.nspin, input.init_wfc == "file", input.td_orthonormalize,
-        this->fixed_occupied_set_.ready());
+    const bool frozen_drift = use_td_moving_gauge && istep > 0 && ordinary
+        && module_rt::zone_policy::frozen_gaussian(input.smearing_method, input.nspin,
+                                                   input.td_orthonormalize, this->fixed_occupied_set_.ready());
     if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
         && input.precision == "double" && input.gint_precision == "double" && !input.imp_sol && !input.sc_mag_switch
@@ -1211,8 +1211,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         local_drift = can_fit && module_rt::zone_policy::drift_fit(at_geometry, mode, prediction, conservative);
         // Unlike a drift fit these proposals leave the host Broyden
         // history in control. Do not change explicit predictor choices.
-        local_host = can_fit && prepared_drift && conservative && input.nspin == 1
-            && input.smearing_method == "fixed" && !input.scf_os_stop && input.out_freq_elec > 4
+        local_host = can_fit && conservative && input.nspin == 1
+            && module_rt::zone_policy::host_trial_occupations(input.smearing_method, prepared_drift, frozen_drift)
+            && !input.scf_os_stop && input.out_freq_elec > 4
             && !mode && !std::getenv("ABACUS_RT_FIT") && !std::getenv("ABACUS_RT_RESPONSE")
             && !std::getenv("ABACUS_RT_DRIFT_HISTORY") && !std::getenv("ABACUS_RT_CHECK")
             && this->pw_rhod->nx >= 4 && this->pw_rhod->ny >= 4
@@ -2818,9 +2819,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         const bool spatial = (input.nspin == 1 || input.nspin == 2) && !input.dft_plus_u;
         const bool spinor = input.nspin == 4 && use_td_moving_gauge
             && ((route.fast && mobile) || ModuleRT::ordinary_soc_layout(input));
-        const bool frozen = module_rt::zone_policy::frozen_gaussian(
-            input.smearing_method, input.nspin, input.init_wfc == "file", input.td_orthonormalize,
-            this->fixed_occupied_set_.ready());
+        // Keep the file-backed owner export separate from trial eligibility.
+        const bool frozen = input.init_wfc == "file" && input.smearing_method == "gaussian"
+            && input.nspin == 1 && input.td_orthonormalize && this->fixed_occupied_set_.ready();
         const bool ordinary = conv_esolver && this->zone_->provides_density() && (spatial || spinor)
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
