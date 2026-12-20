@@ -34,7 +34,7 @@ std::string filename(const std::string& directory, int step)
 Header metadata(const Mesh& mesh, History& history, const ScalarEndpoint& endpoint)
 {
     const int atoms = static_cast<int>(history.get_dis_now().size());
-    const int format = endpoint.gaussian ? 0x52544433 : 0x52544432;
+    const int format = history.get_nspin() == 2 ? 0x52544434 : (endpoint.gaussian ? 0x52544433 : 0x52544432);
     return {{format, endpoint.step, mesh.nx, mesh.ny, mesh.nz, history.get_nspin(),
              history.get_pot_order(), atoms, history.get_istep(), endpoint.stride, endpoint.cell.nat}};
 }
@@ -159,7 +159,7 @@ void check_io(int failed, const Mesh& mesh, const std::string& path)
 
 void save_scalar_input(const std::string& directory, const ScalarEndpoint& endpoint,
                        const Mesh& mesh, const Parallel_Grid& grid,
-                       const double* input_density, History& history)
+                       const double* const* input_density, History& history)
 {
     const auto path = filename(directory, endpoint.step);
     const std::string part = path + ".part";
@@ -181,12 +181,15 @@ void save_scalar_input(const std::string& directory, const ScalarEndpoint& endpo
             out.write(reinterpret_cast<const char*>(vectors.data()), vectors.size() * sizeof(double));
         }
     }
-    const int count = ages(history);
-    for (int i = 0; i <= count; ++i)
+    const int fields = history.get_nspin();
+    const int count = (ages(history) + 1) * fields;
+    for (int index = 0; index < count; ++index)
     {
-        const double* field = input_density;
-        if (i == 1) { field = history.get_delta_rho1()[0].data(); }
-        if (i == 2) { field = history.get_delta_rho2()[0].data(); }
+        const int spin = index % fields;
+        const int i = index / fields;
+        const double* field = input_density[spin];
+        if (i == 1) { field = history.get_delta_rho1()[spin].data(); }
+        if (i == 2) { field = history.get_delta_rho2()[spin].data(); }
         grid.reduce(global.data(), field, false);
         if (root) { out.write(reinterpret_cast<const char*>(global.data()), global.size() * sizeof(double)); }
     }
@@ -202,7 +205,7 @@ void save_scalar_input(const std::string& directory, const ScalarEndpoint& endpo
 
 bool load_scalar_input(const std::string& directory, const ScalarEndpoint& endpoint,
                        const Mesh& mesh,
-                       double* input_density, History& history)
+                       double* const* input_density, History& history)
 {
     const auto path = filename(directory, endpoint.step);
     const bool root = mesh.poolrank == 0;
@@ -245,20 +248,23 @@ bool load_scalar_input(const std::string& directory, const ScalarEndpoint& endpo
     }
     history.set_istep(info[1]);
     Grid global(mesh.nxyz);
-    const int count = ages(history);
-    for (int i = 0; i <= count; ++i)
+    const int fields = history.get_nspin();
+    const int count = (ages(history) + 1) * fields;
+    for (int index = 0; index < count; ++index)
     {
+        const int spin = index % fields;
+        const int i = index / fields;
         int failed = 0;
         if (root)
         {
             in.read(reinterpret_cast<char*>(global.data()), global.size() * sizeof(double));
             failed = !in || !std::all_of(global.begin(), global.end(), [](double x) { return std::isfinite(x); });
-            if (i == count && (in.peek() != std::char_traits<char>::eof() || in.bad())) { failed = 1; }
+            if (index + 1 == count && (in.peek() != std::char_traits<char>::eof() || in.bad())) { failed = 1; }
         }
         check_io(failed, mesh, path);
-        double* field = input_density;
-        if (i == 1) { field = history.get_delta_rho1()[0].data(); }
-        if (i == 2) { field = history.get_delta_rho2()[0].data(); }
+        double* field = input_density[spin];
+        if (i == 1) { field = history.get_delta_rho1()[spin].data(); }
+        if (i == 2) { field = history.get_delta_rho2()[spin].data(); }
         distribute(mesh, global, field);
     }
     if (endpoint.gaussian)

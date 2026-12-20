@@ -36,10 +36,10 @@ struct ScalarEndpoint
 // extrapolation. Old checkpoints do not have this optional companion.
 void save_scalar_input(const std::string& directory, const ScalarEndpoint& endpoint,
                        const ModulePW::PW_Basis& mesh, const Parallel_Grid& grid,
-                       const double* input_density, module_charge::Charge_Extra& history);
+                       const double* const* input_density, module_charge::Charge_Extra& history);
 bool load_scalar_input(const std::string& directory, const ScalarEndpoint& endpoint,
                        const ModulePW::PW_Basis& mesh,
-                       double* input_density, module_charge::Charge_Extra& history);
+                       double* const* input_density, module_charge::Charge_Extra& history);
 #endif
 }
 #endif

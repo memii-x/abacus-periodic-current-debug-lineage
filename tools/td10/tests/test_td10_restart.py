@@ -62,6 +62,23 @@ class RestartInspector(unittest.TestCase):
             for name in names:
                 name.unlink()
 
+    def test_collinear_density_includes_both_histories(self):
+        density = self.path / "Restart_density_5.bin"
+        header = struct.pack("<11i", 0x52544434, 5, 2, 3, 4, 2, 3, 2, 5, 5, 2)
+        identity = bytes(8*(14 + 5*2 + 9*2))
+        channel = bytes(8*2*3*4)
+        fixed = {"smearing_method": "fixed"}
+        check = restart["check_density"]
+        density.write_bytes(header + identity + channel*6)
+        self.assertIsNone(check(density, 5, 5, 2, 3, 1, fixed, fixed))
+        with self.assertRaisesRegex(SystemExit, "two-channel companion"):
+            check(density, 5, 5, 2, 3, 1, {"smearing_method": "gaussian"}, fixed)
+        with self.assertRaisesRegex(SystemExit, "Inconsistent"):
+            check(density, 5, 5, 1, 3, 1, fixed, fixed)
+        density.write_bytes(header + identity + channel*5)
+        with self.assertRaisesRegex(SystemExit, "two-channel density"):
+            check(density, 5, 5, 2, 3, 1, fixed, fixed)
+
     def test_wrong_channel_and_partial(self):
         self.write(2, True, swap=True)
         with self.assertRaisesRegex(SystemExit, "Unexpected archive"):

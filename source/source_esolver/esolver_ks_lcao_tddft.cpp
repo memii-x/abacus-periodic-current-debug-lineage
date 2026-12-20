@@ -1426,8 +1426,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     }
 #ifdef __MPI
     const bool gaussian = input.smearing_method == "gaussian" || input.smearing_method == "gauss";
+    const bool save_spins = input.nspin == 2 && input.smearing_method == "fixed"
+        && !input.noncolin && !input.lspinorb && module_rt::zone_policy::spatial_layout(input);
     const bool restart_state = this->totstep > 0 && ordinary && use_td_moving_gauge
-        && module_rt::zone_policy::spatial_defaults(input) && input.cal_force
+        && (save_spins || module_rt::zone_policy::spatial_defaults(input)) && input.cal_force
         && input.symmetry == "-1" && (input.smearing_method == "fixed" || gaussian)
         && !input.mixing_dmr && !input.mixing_tau && !input.ocp && !this->exx_info_.info_global.cal_exx
         && this->response_phase_ == ResponseWorkerPhase::Unprepared;
@@ -1445,7 +1447,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     const module_rt::ScalarEndpoint endpoint{this->totstep, input.estep_per_md, input.td_dt, ucell,
                                               state_field, gaussian ? &seed : nullptr};
     const bool restored = state_actions[0] && module_rt::load_scalar_input(
-        input.read_file_dir, endpoint, *this->pw_rhod, this->chr.rho[0], this->CE);
+        input.read_file_dir, endpoint, *this->pw_rhod, this->chr.rho, this->CE);
     if (restored)
     {
         // iter_init must see the original SCF input for both the Harris
@@ -1474,6 +1476,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             // original input Hamiltonian before forming its output density.
             this->p_hamilt->refresh(true);
             this->p_hamilt->updateHk(0);
+            // A replay keeps the wave fixed and skips the ordinary solver
+            // sweep. Materialize BOTH spin banks on the input density. An
+            // uncached bank built after update_pot would see the output instead.
+            if (save_spins && this->kv.get_nks() > 1)
+            {
+                this->p_hamilt->updateHk(this->kv.get_nks() - 1);
+            }
         }
 #endif
         const bool take = sample_grid && iter <= 2;
@@ -1608,7 +1617,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                 && totstep % input.out_freq_td != 0;
             bool paired = false;
 #ifdef __MPI
-            paired = state_actions[1] && estep + 1 == estep_max && this->scf_ene_thr <= 0.0
+            paired = !save_spins && state_actions[1] && estep + 1 == estep_max && this->scf_ene_thr <= 0.0
                 && input.dft_functional == "pbe" && !std::getenv("ABACUS_RT_RHOG");
 #endif
             module_charge::ChargeWriteScope::Permit permit(accepted && (interior || paired), paired);
@@ -1621,7 +1630,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (state_actions[1] && conv_esolver)
         {
             module_rt::save_scalar_input(endpoint_directory, endpoint, *this->pw_rhod, this->Pgrid,
-                                         this->chr.rho_save[0], this->CE);
+                                         this->chr.rho_save, this->CE);
         }
 #endif
 
@@ -1773,7 +1782,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     // Keep setup, restart replay and interior electronic steps synchronous.
     if (frame)
     {
-        frame->allow(state_actions[1] && conv_esolver && estep + 1 == estep_max);
+        frame->allow(input.nspin == 1 && state_actions[1] && conv_esolver && estep + 1 == estep_max);
     }
 #endif
     this->after_scf(ucell, totstep, conv_esolver);

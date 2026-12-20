@@ -36,11 +36,17 @@ def check_density(path,q,stride,spin,nk,bands,inp,info):
         header=h.read(44)
         require(len(header)==44,"Short density checkpoint header: "+path.name)
         magic,step,nx,ny,nz,spins,order,ndis,age,stored_stride,nat=struct.unpack("<11i",header)
-        require(magic in (0x52544432,0x52544433),"Expected an RTD2 or RTD3 density checkpoint: "+path.name)
-        require(step==q and stored_stride==stride and spins==spin==1 and 0<=age<=q
+        require(magic in (0x52544432,0x52544433,0x52544434),"Unknown density checkpoint: "+path.name)
+        count=2 if magic==0x52544434 else 1
+        require(step==q and stored_stride==stride and spins==spin==count and 0<=age<=q
                 and min(nx,ny,nz,nat)>0 and ndis>=0,"Inconsistent density checkpoint: "+path.name)
         grids=1+max(0,min(2,order-1))
-        doubles=14+5*nat+9*ndis+grids*nx*ny*nz
+        doubles=14+5*nat+9*ndis+count*grids*nx*ny*nz
+        if magic==0x52544434:
+            require(info.get("smearing_method")=="fixed" and inp.get("smearing_method","fixed")=="fixed",
+                    "The two-channel companion requires fixed occupations.")
+            require(path.stat().st_size==44+8*doubles,"Wrong two-channel density checkpoint size: "+path.name)
+            return None
         if magic==0x52544432:
             require(all(source.get("smearing_method","").lower() not in GAUSSIAN for source in (inp,info)),
                     "Gaussian restart requires RTD3. Found an incompatible RTD2 companion.")
@@ -393,7 +399,7 @@ def prepare():
         print("RTD3 companion:",density.name,". Verified Gaussian smearing_sigma and %d WFC wg values."%(nk*bands))
         print("Verify RT_INPUT_RESTORED step=%d after replay."%q)
     elif density in files:
-        print("RTD2 companion:",density.name,". Verify RT_INPUT_RESTORED step=%d after replay."%q)
+        print("RTD4 companion:" if spin==2 else "RTD2 companion:",density.name,". Verify RT_INPUT_RESTORED step=%d after replay."%q)
     elif info.get("smearing_method","").lower() in GAUSSIAN:
         print("Legacy Gaussian restart without a density companion. No RTD3 replay guarantee or occupation checks.")
     if waves[0].suffix==".tar":
