@@ -1,5 +1,7 @@
 #include "td_moving_gauge.h"
 
+#include <exception>
+
 #include "source_base/global_function.h"
 #include "source_base/libm/libm.h" // sincos
 
@@ -68,37 +70,73 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
         DR_z_[K]->allocate(nullptr, true);
     }
 
-    // 4. Calculate and fill the R-space derivatives of the overlap matrix
-    int npol = ucell->get_npol();
+    // Freeze HContainer lookups before the parallel loop. Each (bra, ket,
+    // image) owns a disjoint matrix block and uses the same unwrapped midpoint.
+    struct Block
+    {
+        int bra;
+        int ket;
+        ModuleBase::Vector3<double> dtau;
+        double* dx;
+        double* dy;
+        double* dz;
+    };
+    std::vector<Block> work;
+    std::vector<std::vector<int>> rows(nat_);
+    std::vector<std::vector<int>> cols(nat_);
+    for (int i = 0; i < nat_; ++i)
+    {
+        rows[i] = paraV->get_indexes_row(i);
+        cols[i] = paraV->get_indexes_col(i);
+    }
     for (int iap = 0; iap < sR_template->size_atom_pairs(); ++iap)
     {
         const auto& ap = sR_template->get_atom_pair(iap);
-        int iat1 = ap.get_atom_i();
-        int iat2 = ap.get_atom_j();
-
-        int T1 = ucell->iat2it[iat1];
-        int T2 = ucell->iat2it[iat2];
-        const Atom& atom1 = ucell->atoms[T1];
-        const Atom& atom2 = ucell->atoms[T2];
-
-        auto row_indexes = paraV->get_indexes_row(iat1);
-        auto col_indexes = paraV->get_indexes_col(iat2);
-
+        const int i = ap.get_atom_i();
+        const int j = ap.get_atom_j();
+        if (rows[i].empty() || cols[j].empty()) { continue; }
+        const auto& atom1 = ucell->atoms[ucell->iat2it[i]];
+        const auto& atom2 = ucell->atoms[ucell->iat2it[j]];
+        const auto drift = (atom2.dis[ucell->iat2ia[j]] - atom1.dis[ucell->iat2ia[i]]) * ucell->latvec;
         for (int ir = 0; ir < ap.get_R_size(); ++ir)
         {
-            auto R_idx = ap.get_R_index(ir);
-            // Use the midpoint of the unwrapped ionic drift, represented in the
-            // arriving image of each orbital. dis is fractional in the fixed cell.
-            const int local_atom1 = ucell->iat2ia[iat1];
-            const int local_atom2 = ucell->iat2ia[iat2];
-            const auto relative_drift = (atom2.dis[local_atom2] - atom1.dis[local_atom1]) * ucell->latvec;
-            const auto dtau = ucell->cal_dtau(iat1, iat2, R_idx) - relative_drift * 0.5;
+            const auto image = ap.get_R_index(ir);
+            const auto midpoint = ucell->cal_dtau(i, j, image) - drift * 0.5;
+            const auto destination = [&](const hamilt::HContainer<double>& bank) {
+                const auto* block = bank.find_matrix(i, j, image);
+                if (!block || !block->get_pointer()
+                    || block->get_row_size() != static_cast<int>(rows[i].size())
+                    || block->get_col_size() != static_cast<int>(cols[j].size()))
+                {
+                    throw std::logic_error("Inconsistent moving-basis derivative block");
+                }
+                return block->get_pointer();
+            };
+            work.push_back({i, j, midpoint, destination(*DR_x_[j]), destination(*DR_y_[j]),
+                            destination(*DR_z_[j])});
+        }
+    }
 
-            int R_arr[3] = {R_idx.x, R_idx.y, R_idx.z};
-            double* dx = DR_x_[iat2]->data(iat1, iat2, R_arr);
-            double* dy = DR_y_[iat2]->data(iat1, iat2, R_arr);
-            double* dz = DR_z_[iat2]->data(iat1, iat2, R_arr);
-
+    const int npol = ucell->get_npol();
+    std::vector<std::exception_ptr> failures(work.size());
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1) if(work.size() > 1)
+#endif
+    for (std::size_t k = 0; k < work.size(); ++k)
+    {
+        try
+        {
+            const auto& block = work[k];
+            const int T1 = ucell->iat2it[block.bra];
+            const int T2 = ucell->iat2it[block.ket];
+            const Atom& atom1 = ucell->atoms[T1];
+            const Atom& atom2 = ucell->atoms[T2];
+            const auto& row_indexes = rows[block.bra];
+            const auto& col_indexes = cols[block.ket];
+            const auto& dtau = block.dtau;
+            double* dx = block.dx;
+            double* dy = block.dy;
+            double* dz = block.dz;
             for (int iw1l = 0; iw1l < row_indexes.size(); ++iw1l)
             {
                 const int iw1 = row_indexes[iw1l] / npol;
@@ -124,17 +162,24 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
                     int m2 = atom2.iw2m[iw2];
                     int M2 = (m2 % 2 == 0) ? -m2 / 2 : (m2 + 1) / 2;
 
-                    double olm[4] = {0.0, 0.0, 0.0, 0.0};
-                    // out stores the integral value in olm[0], grad_out stores the gradient in olm[1] to olm[3]
-                    intor->calculate(T1, L1, N1, M1, T2, L2, N2, M2, dtau * ucell->lat0, &olm[0], &olm[1]);
+                    double gradient[3] = {};
+                    intor->calculate(T1, L1, N1, M1, T2, L2, N2, M2, dtau * ucell->lat0, nullptr, gradient);
 
                     // Handle the spin dimension (the overlap is diagonal in spin space)
-                    dx[linear_idx] = olm[1];
-                    dy[linear_idx] = olm[2];
-                    dz[linear_idx] = olm[3];
+                    dx[linear_idx] = gradient[0];
+                    dy[linear_idx] = gradient[1];
+                    dz[linear_idx] = gradient[2];
                 }
             }
         }
+        catch (...)
+        {
+            failures[k] = std::current_exception();
+        }
+    }
+    for (const auto& failure : failures)
+    {
+        if (failure) { std::rethrow_exception(failure); }
     }
 }
 
