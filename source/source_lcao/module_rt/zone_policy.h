@@ -21,7 +21,7 @@ struct Decision
 
 // The entries are summed across ranks before selecting a propagation path.
 enum Vote { Host, Check, Feedback, Automatic, Invalid, Representatives, Full, Ordinary,
-            TrialDensity, Conflict, Layout, Occupations, Count };
+            TrialDensity, Conflict, Layout, Occupations, Weighted, Count };
 
 Decision select(const int (&votes)[Count]);
 inline bool automatic()

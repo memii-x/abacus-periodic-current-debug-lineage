@@ -6,6 +6,7 @@
 #include "zone_policy.h"
 #include "fstream"
 #include "zone_step.h"
+#include "weighted_columns.h"
 #include "td_moving_gauge.h"
 
 #ifdef __MPI
@@ -68,6 +69,7 @@ struct ZoneStep::State
     int nk = 0;
     int bands = 0;
     int occupied = 0;
+    std::vector<int> band_counts;
     int iteration = 0;
     bool pending = false;
     bool delivered = false;
@@ -178,6 +180,12 @@ struct ZoneStep::State
             const int k = shape.first_k + i;
             shape.points.push_back(setup.points.at(k));
             shape.weights.push_back(setup.weights(k, 0));
+            if (!band_counts.empty())
+            {
+                shape.band_weights.emplace_back();
+                auto& row = shape.band_weights.back();
+                for (int b = 0; b < band_counts[k]; ++b) { row.push_back(setup.weights(k, b)); }
+            }
         }
         const ZoneGeometry geometry = real_h
             ? ZoneGeometry{real_h->graph(), real_s->graph(), real_old_h->graph(), real_old_s->graph(), d->graph()}
@@ -199,7 +207,8 @@ struct ZoneStep::State
         de = 0;
         for (int k = 0; k < nk; ++k)
         {
-            for (int j = 0; j < occupied; ++j)
+            const int active = band_counts.empty() ? occupied : band_counts[k];
+            for (int j = 0; j < active; ++j)
             {
                 const double e = energies[k * occupied + j];
                 if (check)
@@ -420,7 +429,20 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
             t.offset = spin * t.nk;
             t.bands = setup.weights.nc;
             t.occupied = prefix(setup.weights, t.offset, t.nk);
+            if (t.occupied == 0 && spins == 1)
+            {
+                t.occupied = weighted_columns(setup.weights, &t.band_counts);
+                int low = t.occupied;
+                int high = t.occupied;
+                Parallel_Reduce::reduce_min(low);
+                Parallel_Reduce::reduce_max(high);
+                if (!low || low != high || reuse_ != Reuse::None)
+                {
+                    throw std::logic_error("Inconsistent scalar occupation layout");
+                }
+            }
             t.wave.reset(new ZoneWave(t.layout, t.nk, t.bands, t.occupied, t.offset, total));
+            if (!t.band_counts.empty()) { t.wave->limit_returns(t.band_counts, setup.weights); }
             t.left = t.wave->gather(previous);
             const auto wave_ready = Clock::now();
             using Map = ZoneLayout<double>;
@@ -780,11 +802,12 @@ void ZoneStep::emit(State& t, Density& target, int iteration, std::ostream& log)
         // its density. Retain the same per-k diagnostics as the host solver.
         for (int k = 0; k < t.nk; ++k)
         {
-            log << "RT_OCCUPIED_LOWDIN step=" << step_ << " k=" << t.offset + k << " selected=" << t.occupied
+            const int active = t.band_counts.empty() ? t.occupied : t.band_counts[k];
+            log << "RT_OCCUPIED_LOWDIN step=" << step_ << " k=" << t.offset + k << " selected=" << active
                 << " bands=" << t.bands << " apply=1 metric=endpoint" << '\n';
-            if (t.occupied != t.bands)
+            if (active != t.bands)
             {
-                log << "RT_OCCUPIED_PROPAGATION rhs=" << t.occupied << " total=" << t.bands
+                log << "RT_OCCUPIED_PROPAGATION rhs=" << active << " total=" << t.bands
                     << " backend=CPU" << '\n';
             }
         }

@@ -2529,11 +2529,20 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const bool ordinary = module_rt::zone_policy::ordinary_grid(*this->inp_);
         const bool admit_frame = frame != Frame::None
             && (!module_rt::zone_policy::automatic() || module_rt::zone_policy::automatic_frame(*this->inp_));
+        const auto& in = *this->inp_;
+        const bool weighted = ordinary && this->use_td_moving_gauge && in.estep_per_md > 1
+            && module_rt::zone_policy::spatial_defaults(in) && in.symmetry == "-1" && !in.ocp
+            && in.td_orthonormalize_every == 1 && !std::getenv("ABACUS_RT_INTERVAL")
+            && module_rt::zone_policy::frozen_gaussian(in.smearing_method, in.nspin,
+                                                       in.td_orthonormalize, this->fixed_occupied_set_.ready())
+            && this->kv.isk.size() >= static_cast<std::size_t>(this->kv.get_nks())
+            && std::all_of(this->kv.isk.begin(), this->kv.isk.begin() + this->kv.get_nks(),
+                           [](int spin) { return spin == 0; });
         const bool scalar = std::is_same<TR, double>::value && std::is_same<Device, base_device::DEVICE_CPU>::value
             && this->inp_->propagator == 3 && apply_orthonormalization
             && (ordinary || admit_frame)
             && this->kv.get_nks() == this->pelec->wg.nr
-            && module_rt::ZoneStep::collinear_layout(this->inp_->nspin, this->kv.isk, this->pelec->wg);
+            && (weighted || module_rt::ZoneStep::collinear_layout(in.nspin, this->kv.isk, this->pelec->wg));
         const bool compatible = (spinor || scalar) && !this->exx_info_.info_global.cal_exx
             && !use_tensor && !use_lapack && !this->inp_->td_orthonormalize_diagnostics
             && !this->inp_->deepks_out_labels && this->kv.get_nks() == this->kv.get_nkstot()

@@ -1,4 +1,6 @@
 #include "zone_policy.h"
+#include "weighted_columns.h"
+#include <limits>
 #include "time_density.h"
 #include <vector>
 #include "source_hamilt/module_gint/grid_boxes.h"
@@ -203,6 +205,25 @@ void check_manual()
 
 int main()
 {
+    struct Weights
+    {
+        int nr, nc;
+        double values[6];
+        double operator()(int k, int b) const { return values[k * nc + b]; }
+    };
+    Weights w{2, 3, {0.5, 0.0, 0.0, 0.25, 1.e-18, 0.0}};
+    std::vector<int> widths;
+    assert(module_rt::weighted_columns(w, &widths) == 2);
+    assert(widths == std::vector<int>({1, 2}));
+    w.values[2] = 0.25;
+    assert(module_rt::weighted_columns(w, nullptr) == 0);
+    w.values[2] = 0.0;
+    for (double invalid : {0.0, -0.25, std::numeric_limits<double>::infinity(),
+                           std::numeric_limits<double>::quiet_NaN()})
+    {
+        w.values[0] = invalid;
+        assert(module_rt::weighted_columns(w, nullptr) == 0);
+    }
     check_time_seed();
     using Output = module_charge::ChargeWriteScope;
     assert(!Output::gather(2, 4, 1000));

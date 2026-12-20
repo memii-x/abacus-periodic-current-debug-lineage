@@ -1,4 +1,5 @@
 #include "zone_step.h"
+#include "weighted_columns.h"
 #ifdef __MPI
 #include "band_energy.h"
 #include "native_restart_contract.h"
@@ -170,20 +171,28 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool report, bool compatib
             votes[policy::Layout] = !supported_extent(layout) || weights.nr % channels != 0;
             for (int spin = 0; spin < channels; ++spin)
             {
-                const int occupied = prefix(weights, spin * nk, nk);
+                int occupied = prefix(weights, spin * nk, nk);
+                if (!occupied && spins == 1 && frame == Frame::None)
+                {
+                    occupied = weighted_columns(weights, nullptr);
+                    votes[policy::Weighted] = occupied > 0;
+                }
                 if (!occupied) { votes[policy::Occupations] = 1; }
                 else if (!ZoneWave::supports(layout, nk, weights.nc, occupied)) { votes[policy::Layout] = 1; }
             }
         }
     }
     Parallel_Reduce::reduce_all(votes, policy::Count);
+    const bool weighted = votes[policy::Weighted] > 0;
+    if (weighted && votes[policy::Weighted] != votes[policy::Automatic]) { votes[policy::Layout] = 1; }
     const auto decision = policy::select(votes);
     if (automatic && report)
     {
         const char* path = decision.path == policy::Path::Feedback ? "feedback" : "host";
         const char* representation = representatives ? "representatives" : (frame == Frame::Full ? "full" : "ordinary");
         std::cout << "RT_ZONE_AUTO path=" << path << " reason=" << policy::description(decision.reason)
-                  << " frame=" << representation << " step=" << step << " k_rows=" << weights.nr << '\n';
+                  << " frame=" << representation << " step=" << step << " k_rows=" << weights.nr
+                  << (weighted && decision.path == policy::Path::Feedback ? " band_weights=per_k" : "") << '\n';
     }
     if (decision.path == policy::Path::Host)
     {
@@ -195,7 +204,7 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool report, bool compatib
         return nullptr;
     }
     // The interval cache holds physical operators, not fixed-frame operators.
-    const Reuse reuse = frame == Frame::None ? interval_mode(automatic) : Reuse::None;
+    const Reuse reuse = frame == Frame::None && !weighted ? interval_mode(automatic) : Reuse::None;
     const bool compare = decision.path == policy::Path::Check;
     return std::unique_ptr<ZoneStep>(new ZoneStep(step, compare, reuse, representatives));
 }

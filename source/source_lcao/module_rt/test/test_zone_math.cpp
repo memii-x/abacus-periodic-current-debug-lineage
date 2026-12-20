@@ -1,4 +1,5 @@
 #include "source_lcao/module_rt/position_pairs.h"
+#include "source_base/matrix.h"
 #include "source_lcao/module_rt/zone_columns.h"
 #include "source_lcao/module_rt/zone_math.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
@@ -383,6 +384,163 @@ TEST(ZoneMath, ScalarOddBlockUsesTheSuppliedOccupationOnce)
     }
 }
 
+// For a square full-rank pair of columns Y, weighted orthogonalization
+// in a diagonal metric S is S^(-1/2) polar(S^(1/2) Y W).  Evaluate the
+// 2x2 polar factor by the adjugate formula, independently of LAPACK.
+ZoneBlocks scalar_moving_reference(const ZoneBlocks& left, const std::vector<double>& weights,
+                                   const ZoneScalar& stage, const double dt)
+{
+    const ZoneScalar alpha(0.0, dt / 8.0);
+    const ZoneScalar t00 = alpha * (.41 - .33);
+    const ZoneScalar t11 = alpha * (-.21 + .28);
+    const ZoneScalar t01 = alpha * stage * ZoneScalar(.18 - .09, 2.0 * .12);
+    const ZoneScalar t10 = alpha * std::conj(stage) * ZoneScalar(.18 - .09, -2.0 * .03);
+    const double mid = (.81 + 1.21) * .5;
+    const ZoneScalar det = (mid + t00) * (mid + t11) - t01 * t10;
+    ZoneBlocks y(4);
+    for (std::size_t band = 0; band < weights.size(); ++band)
+    {
+        const auto c = 2 * band;
+        const ZoneScalar r0 = (mid - t00) * left[c] - t01 * left[c + 1];
+        const ZoneScalar r1 = (mid - t11) * left[c + 1] - t10 * left[c];
+        y[c] = ((mid + t11) * r0 - t01 * r1) / det;
+        y[c + 1] = ((mid + t00) * r1 - t10 * r0) / det;
+    }
+    if (weights.size() == 1)
+    {
+        const double norm = std::sqrt(1.21 * std::norm(y[0]) + .81 * std::norm(y[1]));
+        return {y[0] / norm, y[1] / norm, 0.0, 0.0};
+    }
+
+    // Use the unweighted determinant for its phase even with a tiny second weight.
+    const ZoneScalar determinant = 1.1 * .9 * (y[0] * y[3] - y[1] * y[2]);
+    const ZoneScalar phase = determinant / std::abs(determinant);
+    const ZoneScalar a = 1.1 * y[0] * weights[0];
+    const ZoneScalar b = 1.1 * y[2] * weights[1];
+    const ZoneScalar c = .9 * y[1] * weights[0];
+    const ZoneScalar d = .9 * y[3] * weights[1];
+    const double norm = std::sqrt(std::norm(a) + std::norm(b) + std::norm(c) + std::norm(d)
+                                  + 2.0 * std::abs(determinant) * weights[0] * weights[1]);
+    return {(a + phase * std::conj(d)) / (1.1 * norm),
+            (c - phase * std::conj(b)) / (.9 * norm),
+            (b - phase * std::conj(c)) / (1.1 * norm),
+            (d + phase * std::conj(a)) / (.9 * norm)};
+}
+
+void check_moving_columns(bool weighted)
+{
+    using namespace module_rt;
+    // The off-diagonal blocks are on opposite images. Arrival H, energy
+    // and density use a different vector potential from both CN operators.
+    const std::vector<int> records{4,4,
+        0,0,1,1,1, 0,0, 0,0,0,  0,1,1,1,1, 0,1, 1,0,0,
+        1,0,1,1,1, 1,0, -1,0,0,  1,1,1,1,1, 1,1, 0,0,0};
+    const ZoneMap map(2, records, 0, ZoneBasis::Scalar);
+    const ZoneGeometry graphs{map, map, map, map, map};
+    const ZonePhases fields{{1,0,0}, {0,1,0}, {0,0,1}, 1., {.13,0,0}, {.31,0,0}};
+    const ZoneBlocks h{.41, .18, .18, -.21};
+    const ZoneBlocks old_h{-.33, -.09, -.09, .28};
+    const ZoneBlocks s{1.21, 0., 0., .81};
+    const ZoneBlocks old_s{.81, 0., 0., 1.21};
+    const ZoneOperators operators{h, s, old_h, old_s};
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const int nk = 17;
+    ZoneDimensions shape{2, 2, 5, .43, {}, {}, {}};
+    ZoneBlocks previous;
+    std::vector<std::vector<double>> physical;
+    for (int k = 0; k < nk; ++k)
+    {
+        const double w = .02 + .001 * k;
+        shape.points.emplace_back(.017 + .022 * k, 0.0, 0.0);
+        std::vector<double> row{w, w};
+        if (weighted)
+        {
+            row[1] = k == 16 ? 1.e-18 : .003 + .0003 * k;
+            if (k % 3 == 0) { row.resize(1); }
+            shape.band_weights.push_back(row);
+        }
+        else { shape.weights.push_back(w); }
+        physical.push_back(row);
+        // At k=16 the first workspace is reused with a wider active prefix.
+        previous.push_back(.8 / .9);
+        previous.push_back(.6 / 1.1);
+        previous.push_back(row.size() == 1 ? nan : -.6 / .9);
+        previous.push_back(row.size() == 1 ? nan : .8 / 1.1);
+    }
+
+    ZoneMath solver(shape, graphs, fields);
+    solver.set_connection({0., {0., .12}, {0., -.03}, 0.});
+    ZoneTrial out;
+    out.coefficients.assign(nk * 4, nan);
+    out.energies.assign(nk * 2, nan);
+    out.pauli.assign(4, nan);
+    solver.propose(operators, previous, out);
+    ASSERT_EQ(out.coefficients.size(), 4u * nk);
+    ASSERT_EQ(out.energies.size(), 2u * nk);
+    ASSERT_EQ(out.pauli.size(), 4u);
+    double density[4] = {};
+    for (int k = 0; k < nk; ++k)
+    {
+        SCOPED_TRACE(k);
+        const double angle = 2.0 * std::acos(-1.0) * shape.points[k].x;
+        const auto stage = std::polar(1.0, angle + .13);
+        const auto end = std::polar(1.0, angle + .31);
+        const ZoneBlocks left(previous.begin() + 4 * k, previous.begin() + 4 * k + 4);
+        const auto expected = scalar_moving_reference(left, physical[k], stage, shape.dt_au);
+        for (int j = 0; j < 4; ++j)
+        {
+            EXPECT_LE(std::abs(out.coefficients[4*k+j] - expected[j]), 2.e-12);
+        }
+        if (physical[k].size() == 1) { EXPECT_EQ(out.energies[2*k+1], 0.0); }
+        for (std::size_t j = 0; j < physical[k].size(); ++j)
+        {
+            const auto x = expected[2*j];
+            const auto y = expected[2*j + 1];
+            const double cross = std::real(std::conj(x) * y * end);
+            const double energy = .41 * std::norm(x) - .21 * std::norm(y) + .36 * cross;
+            EXPECT_NEAR(out.energies[2*k+j], energy, 2.e-12);
+            const double weight = physical[k][j];
+            density[0] += weight * std::norm(x);
+            density[1] += weight * cross;
+            density[2] += weight * std::real(std::conj(y) * x * std::conj(end));
+            density[3] += weight * std::norm(y);
+        }
+    }
+    for (int p = 0; p < 4; ++p) { EXPECT_NEAR(out.pauli[p], density[p], 2.e-12); }
+}
+
+TEST(ZoneMath, MovingVariableWidthWeightedPolarAndDensity)
+{
+    check_moving_columns(true);
+}
+
+TEST(ZoneMath, MovingEqualWidthLegacyPolarAndDensity)
+{
+    check_moving_columns(false);
+}
+
+TEST(ZoneMath, InvalidWeightedPrefixAndUnsupportedReuse)
+{
+    using namespace module_rt;
+    const ZoneMap map(1, {1,1, 0,0,1,1,1, 0,0, 0,0,0}, 0, ZoneBasis::Scalar);
+    const ZoneGeometry graphs{map, map, map, map, map};
+    const ZonePhases fields{{1,0,0}, {0,1,0}, {0,0,1}, 1., {0,0,0}, {0,0,0}};
+    ZoneDimensions shape{1, 1, 0, .1, {{0,0,0}}, {}, {{.5}}};
+    EXPECT_THROW(ZoneMath(shape, graphs, fields, true, false), std::invalid_argument);
+    EXPECT_THROW(ZoneMath(shape, graphs, fields, false, true), std::invalid_argument);
+    ZoneMath full(shape, graphs, fields);
+    EXPECT_THROW(full.bind_interval({1.}, {0.}, {1.}, {1.}, false), std::invalid_argument);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::vector<std::vector<double>> bad{{}, {0.}, {-.2}, {nan}, {.1, .3}};
+    for (const auto& prefix : bad)
+    {
+        shape.band_weights[0] = prefix;
+        EXPECT_THROW(ZoneMath(shape, graphs, fields), std::invalid_argument);
+    }
+    shape.band_weights = {{.3}, {.4}};
+    EXPECT_THROW(ZoneMath(shape, graphs, fields), std::invalid_argument);
+}
+
 TEST(ZoneMath, ScalarFixedFrameReturnsPhysicalColumnsEnergyAndDensity)
 {
     // Two one-orbital atoms. The two off-diagonal pairs cross opposite cell faces.
@@ -741,6 +899,36 @@ TEST(ZoneWave, OccupiedOnlyReorderedBlacsAndEmptyKOwner)
                 for (int i = 0; i < n; ++i)
                 {
                     EXPECT_EQ(psi.get_pointer()[j*n+i], ZoneScalar(10*k+i+extra, band));
+                }
+            }
+        }
+        // A padded column may be owned by a different BLACS rank. Its
+        // communication slot must never overwrite the frozen empty band.
+        ModuleBase::matrix weights(nk, n);
+        weights.zero_out();
+        for (int k = 0; k < nk; ++k) { weights(k, 0) = 0.5; }
+        if (size > 1)
+        {
+            weights(1, 1) = rank ? 1.e-18 : 2.e-18;
+            EXPECT_THROW(exchange.limit_returns({1, 2, 1}, weights), std::invalid_argument);
+        }
+        weights(1, 1) = 1.e-18;
+        exchange.limit_returns({1, 2, 1}, weights);
+        std::fill(owned.begin(), owned.end(), ZoneScalar(7, 1));
+        exchange.return_columns(owned, psi, false);
+        EXPECT_NEAR(exchange.return_columns(owned, psi, true), 0.0, 1.e-14);
+        std::fill(full.begin(), full.end(), ZoneScalar(8, 1));
+        exchange.return_shared(full, psi);
+        for (int k = 0; k < nk; ++k)
+        {
+            psi.fix_k(k);
+            for (int j = 0; j < ao.ncol; ++j)
+            {
+                const int band = ao.local2global_col(j);
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto frozen = ZoneScalar(10*k+i+(band == 1 ? 0.125 : 0.0), band);
+                    EXPECT_EQ(psi.get_pointer()[j*n+i], weights(k, band) > 0 ? ZoneScalar(8, 1) : frozen);
                 }
             }
         }

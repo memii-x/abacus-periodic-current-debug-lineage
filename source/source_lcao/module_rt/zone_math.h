@@ -59,6 +59,9 @@ struct ZoneDimensions
     double dt_au;
     std::vector<ZoneVector> points;
     std::vector<double> weights;
+    // Optional local-k positive prefixes. occupied is the exchange stride
+    // in bands, not the number of physical columns at every k.
+    std::vector<std::vector<double>> band_weights;
 };
 
 // No MPI or host wavefunction cursors here. Stores neither the current

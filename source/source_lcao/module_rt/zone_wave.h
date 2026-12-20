@@ -6,11 +6,13 @@
 #include "source_base/module_parallel/para_world.h"
 #include "source_psi/psi.h"
 #include <memory>
+#include <vector>
 
+namespace ModuleBase { class matrix; }
 namespace module_rt
 {
 // Redistribution between distributed AO rows / band columns and contiguous
-// full-k owners. The inactive columns never participate in either direction.
+// full-k owners. The exchange uses a common rectangular band extent.
 class ZoneWave
 {
   public:
@@ -21,6 +23,9 @@ class ZoneWave
     ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied, int offset, int storage_nk);
     int first() const { return first_; }
     int count() const { return count_; }
+    // Collective. Limit comparison and publication to each k's active prefix.
+    // Gathering and all communication strides retain the constructor width.
+    void limit_returns(const std::vector<int>& active_bands, const ModuleBase::matrix& weights);
     std::vector<ZoneScalar> gather(const Wave& wave) const;
     double return_columns(const std::vector<ZoneScalar>& input, Wave& wave, bool check) const;
     // The accepted density matrix already needed the occupied columns on every rank.
@@ -36,6 +41,7 @@ class ZoneWave
     };
     ZoneScalar* base(const Wave& wave) const;
     void prepare(std::vector<ZoneScalar>& host, std::vector<ZoneScalar>& owner) const;
+    int return_count(int k, const std::vector<int>& map) const;
     int nk_;
     int offset_;
     int storage_nk_;
@@ -46,6 +52,8 @@ class ZoneWave
     int count_ = 0;
     int extent_ = 0;
     int active_ = 0;
+    int basis_ = 0;
+    std::vector<int> return_extents_;
     std::unique_ptr<Parallel::ParaWorld> world_;
     std::vector<std::vector<int>> maps_;
     Segments distributed_;

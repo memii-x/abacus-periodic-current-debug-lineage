@@ -228,7 +228,7 @@ void DenseKWorkspace::propagate_interval(double dt_au, double* energy_ry, const 
     const Scalar* mid = expand_metric(op.midpoint, n, input.data() + square);
     const Scalar* arrival = expand_metric(op.arrival, n, input.data() + 3 * square);
     const auto* right = op.right.empty() ? nullptr : op.right.data();
-    advance(dt_au, energy_ry, left, op.h_left.data(), mid, arrival, right, h, series);
+    advance(dt_au, energy_ry, left, op.h_left.data(), mid, arrival, right, h, series, nullptr);
 }
 
 void DenseKWorkspace::propagate_bound(double dt_au, double* energy_ry, const Scalar* fixed)
@@ -237,12 +237,28 @@ void DenseKWorkspace::propagate_bound(double dt_au, double* energy_ry, const Sca
     const Scalar* end_s = fixed ? fixed + square : input.data() + 3 * square;
     const Scalar* left_c = fixed ? fixed + 3 * square : input.data() + 6 * square;
     const TrialHamiltonian h{input.data(), input.data() + 2 * square};
-    advance(dt_au, energy_ry, left_c, end_s + square, fixed, end_s, nullptr, h, nullptr);
+    advance(dt_au, energy_ry, left_c, end_s + square, fixed, end_s, nullptr, h, nullptr, nullptr);
+}
+
+void DenseKWorkspace::propagate_weighted(double dt_au, double* energy_ry, const std::vector<double>& weights)
+{
+    if (weights.size() != static_cast<std::size_t>(bands))
+    {
+        throw std::invalid_argument("Weighted dense k column count");
+    }
+    const std::size_t square = std::size_t(n) * n;
+    const Scalar* left_c = input.data() + 6 * square;
+    const Scalar* left_h = input.data() + 4 * square;
+    const Scalar* end_s = input.data() + 3 * square;
+    const TrialHamiltonian h{input.data(), input.data() + 2 * square};
+    // An inverse square root alone omits the unequal-weight SVD rotation.
+    advance(dt_au, energy_ry, left_c, left_h, nullptr, end_s, nullptr, h, nullptr, &weights);
 }
 
 void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* left_c, const Scalar* left_h,
                               const Scalar* midpoint, const Scalar* end_s, const Scalar* right,
-                              const TrialHamiltonian& trial, MetricResult* series)
+                              const TrialHamiltonian& trial, MetricResult* series,
+                              const std::vector<double>* weights)
 {
 
     const std::size_t square = std::size_t(n) * n;
@@ -304,7 +320,8 @@ void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* lef
     if (!series || !series->used)
     {
         const std::vector<double> equal_weights;
-        spectral = occupied_metric_transform(bands, gram, equal_weights, 1.0e-12, true, nullptr);
+        const auto& occupations = weights ? *weights : equal_weights;
+        spectral = occupied_metric_transform(bands, gram, occupations, 1.0e-12, true, nullptr);
         transform = spectral.data();
     }
     BlasConnector::gemm_cm('N', 'N', n, bands, bands, one, rhs.data(), n, transform, bands,

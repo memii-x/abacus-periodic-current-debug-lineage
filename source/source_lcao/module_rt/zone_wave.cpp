@@ -2,6 +2,7 @@
 
 #ifdef __MPI
 #include "source_base/module_parallel/para_mpi_func.h"
+#include "source_base/matrix.h"
 #include "source_base/parallel_reduce.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
 #include <algorithm>
@@ -60,6 +61,7 @@ ZoneWave::ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occup
     const int n = layout.get_global_row_size();
     const bool valid = supports(layout, nk, bands, occupied) && offset >= 0 && offset <= storage_nk - nk;
     all_valid(valid, "Zone wave layout", *world_);
+    basis_ = n;
     extent_ = n * occupied;
     first_ = static_cast<int>(1LL * nk * me / ranks);
     count_ = static_cast<int>(1LL * nk * (me + 1) / ranks) - first_;
@@ -99,6 +101,67 @@ ZoneWave::ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occup
     {
         throw std::invalid_argument("Zone occupied coefficient coverage");
     }
+}
+
+void ZoneWave::limit_returns(const std::vector<int>& active_bands, const ModuleBase::matrix& weights)
+{
+    const int capacity = extent_ / basis_;
+    const auto& local = maps_[world_->rank()];
+    bool valid = active_bands.size() == static_cast<std::size_t>(nk_)
+                 && weights.nr == nk_ && weights.nc == bands_ && std::is_sorted(local.begin(), local.end());
+    for (int width : active_bands)
+    {
+        valid = valid && width > 0 && width <= capacity;
+    }
+    std::vector<int> limits;
+    std::vector<double> common;
+    if (valid)
+    {
+        try
+        {
+            limits = active_bands;
+            common.resize(nk_ * capacity);
+            for (int k = 0; k < nk_; ++k)
+            {
+                for (int b = 0; b < capacity; ++b) { common[k * capacity + b] = weights(k, b); }
+            }
+        }
+        catch (const std::exception&)
+        {
+            valid = false;
+        }
+    }
+    all_valid(valid, "Invalid zone return band limits", *world_);
+    // The owner and the distributed endpoint DMK must use the same
+    // frozen weights, even if their positive prefixes have identical sizes.
+    Parallel::bcast_double(common.data(), nk_ * capacity, *world_);
+    bool same = true;
+    for (int k = 0; k < nk_; ++k)
+    {
+        for (int b = 0; b < capacity; ++b)
+        {
+            const double w = common[k * capacity + b];
+            same = same && w == weights(k, b) && (w > 0.0) == (b < limits[k]);
+        }
+    }
+    all_valid(same, "Inconsistent zone occupation weights", *world_);
+    for (int& width : limits)
+    {
+        width *= basis_;
+    }
+    return_extents_.swap(limits);
+}
+
+int ZoneWave::return_count(int k, const std::vector<int>& map) const
+{
+    if (return_extents_.empty())
+    {
+        return static_cast<int>(map.size());
+    }
+    // BLACS owns noncontiguous global bands. Each map is ordered by the
+    // global column-major slot, so a global prefix is also a local prefix.
+    const auto end = std::lower_bound(map.begin(), map.end(), return_extents_[k]);
+    return static_cast<int>(end - map.begin());
 }
 
 ZoneScalar* ZoneWave::base(const Wave& wave) const
@@ -165,7 +228,8 @@ void ZoneWave::return_shared(const std::vector<ZoneScalar>& columns, Wave& wave)
     {
         for (int k = first_; k < first_ + count_; ++k)
         {
-            for (int i = 0; i < extent_; ++i)
+            const int limit = return_extents_.empty() ? extent_ : return_extents_[k];
+            for (int i = 0; i < limit; ++i)
             {
                 if (!std::isfinite(std::abs(columns[k * extent_ + i]))) { valid = false; }
             }
@@ -178,7 +242,8 @@ void ZoneWave::return_shared(const std::vector<ZoneScalar>& columns, Wave& wave)
 #endif
     for (int k = 0; k < nk_; ++k)
     {
-        for (int j = 0; j < active_; ++j)
+        const int count = return_count(k, local);
+        for (int j = 0; j < count; ++j)
         {
             out[k * stride + j] = columns[k * extent_ + local[j]];
         }
@@ -196,21 +261,28 @@ double ZoneWave::return_columns(const std::vector<ZoneScalar>& input, Wave& wave
     for (int r = 0; r < world_->size(); ++r)
     {
         ZoneScalar* p = packed.data() + owned_.offsets[r];
+        const auto& map = maps_[r];
         for (int k = 0; k < count_; ++k)
         {
-            for (int slot : maps_[r])
+            const int channel_k = first_ + k;
+            const int count = return_count(channel_k, map);
+            for (int j = 0; j < count; ++j)
             {
-                *p++ = input[k * extent_ + slot];
+                p[j] = input[k * extent_ + map[j]];
             }
+            // prepare() value-initializes padding. Never read trial tail slots.
+            p += map.size();
         }
     }
     Parallel::alltoallv_complex(packed.data(), owned_.counts.data(), owned_.offsets.data(),
                                received.data(), distributed_.counts.data(), distributed_.offsets.data(), *world_);
     double error = 0.0;
     const std::size_t stride = std::size_t(rows_) * cols_;
+    const auto& local = maps_[world_->rank()];
     for (int k = 0; k < nk_; ++k)
     {
-        for (int j = 0; j < active_; ++j)
+        const int count = return_count(k, local);
+        for (int j = 0; j < count; ++j)
         {
             const ZoneScalar value = received[k * active_ + j];
             const double delta = check ? std::abs(value - out[k * stride + j]) : std::abs(value);
@@ -233,7 +305,8 @@ double ZoneWave::return_columns(const std::vector<ZoneScalar>& input, Wave& wave
     {
         for (int k = 0; k < nk_; ++k)
         {
-            std::copy_n(received.data() + k * active_, active_, out + k * stride);
+            const int count = return_count(k, local);
+            std::copy_n(received.data() + k * active_, count, out + k * stride);
         }
     }
     return error;

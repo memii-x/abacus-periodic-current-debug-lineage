@@ -134,6 +134,45 @@ bool finite_point(const DenseKWorkspace& point, const double* energy)
     return true;
 }
 
+// Each folded tile has the maximum exchange width. Restrict the CN solve,
+// endpoint Gram, weighted Lowdin rotation and energy to the physical prefix.
+void solve_weighted_point(DenseKWorkspace& tile, const Scalar* left, double dt_au,
+                          const std::vector<double>& weights, Scalar* coefficients, double* energy)
+{
+    const int n = tile.n;
+    const int b = static_cast<int>(weights.size());
+    DenseKWorkspace active(n, b);
+    const std::size_t matrices = 6 * std::size_t(n) * n;
+    const std::size_t count = std::size_t(n) * b;
+    // Slot four already includes the moving-basis connection in the stage gauge.
+    std::copy_n(tile.input.data(), matrices, active.input.data());
+    std::copy_n(left, count, active.input.data() + matrices);
+    active.propagate_weighted(dt_au, energy, weights);
+    if (!finite_point(active, energy))
+    {
+        throw std::runtime_error("Nonfinite weighted zone point");
+    }
+    std::copy_n(active.result.data(), count, coefficients);
+    // Padding is private transport storage. The host publishes only b columns.
+    std::fill(coefficients + count, coefficients + std::size_t(n) * tile.bands, Scalar{});
+    std::fill(energy + b, energy + tile.bands, 0.0);
+
+    // Same orientation and physical weights as the host DMK and dmk_channel.
+    // The first tile matrix is the input to the ordinary real-space backfold.
+    for (int j = 0; j < b; ++j)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const std::size_t index = std::size_t(j) * n + i;
+            active.tmp[index] = weights[j] * std::conj(active.result[index]);
+        }
+    }
+    const Scalar one(1.0);
+    const Scalar zero(0.0);
+    BlasConnector::gemm_cm('N', 'T', n, n, b, one, active.tmp.data(), n,
+                           active.result.data(), n, zero, tile.input.data(), n);
+}
+
 void pauli(const ZoneMap& map, const ZoneBlocks& raw, std::vector<double>& result)
 {
     // y = Im(up,down) - Im(down,up) in the conjugated-first convention.
@@ -173,10 +212,35 @@ ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, cons
 {
     const int n = shape_.n;
     if (n <= 0 || n > std::numeric_limits<int>::max() / 7 / n
-        || shape_.occupied <= 0 || shape_.occupied > n || shape_.weights.size() != shape_.points.size()
+        || shape_.occupied <= 0 || shape_.occupied > n
+        || (shape_.band_weights.empty() && shape_.weights.size() != shape_.points.size())
         || !std::isfinite(shape_.dt_au) || shape_.dt_au <= 0)
     {
         throw std::invalid_argument("Zone dimensions or time step");
+    }
+    if (!shape_.band_weights.empty())
+    {
+        if (series || planes || fields_.frame || shape_.band_weights.size() != shape_.points.size()
+            || graphs_.h.kind() != ZoneBasis::Scalar || graphs_.s.kind() != ZoneBasis::Scalar
+            || graphs_.old_h.kind() != ZoneBasis::Scalar || graphs_.old_s.kind() != ZoneBasis::Scalar
+            || graphs_.density.kind() != ZoneBasis::Scalar)
+        {
+            throw std::invalid_argument("Weighted zone requires ordinary scalar full folding");
+        }
+        for (const auto& prefix : shape_.band_weights)
+        {
+            if (prefix.empty() || prefix.size() > static_cast<std::size_t>(shape_.occupied))
+            {
+                throw std::invalid_argument("Invalid zone occupied prefix");
+            }
+            for (double value : prefix)
+            {
+                if (!std::isfinite(value) || value <= 0.0)
+                {
+                    throw std::invalid_argument("Invalid zone band weight");
+                }
+            }
+        }
     }
     if (fields_.frame)
     {
@@ -397,6 +461,12 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlock
             DenseKWorkspace& point = points_[k];
             const Scalar* input = previous.data() + start;
             double* energy = out.energies.data() + std::size_t(local) * shape_.occupied;
+            if (!shape_.band_weights.empty())
+            {
+                Scalar* dest = out.coefficients.data() + start;
+                solve_weighted_point(point, input, shape_.dt_au, shape_.band_weights[local], dest, energy);
+                return;
+            }
             if (reuse)
             {
                 Scalar* first = point.input.data();
@@ -620,7 +690,8 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
                              ZoneBlocks previous, bool fixed_right)
 {
     const int nk = static_cast<int>(shape_.points.size());
-    if (fields_.frame || previous.size() != std::size_t(nk) * columns_ || !interval_.empty())
+    if (fields_.frame || !shape_.band_weights.empty()
+        || previous.size() != std::size_t(nk) * columns_ || !interval_.empty())
     {
         throw std::invalid_argument("Invalid or repeated zone interval");
     }
@@ -715,6 +786,10 @@ void ZoneMath::propose_interval(const ZoneBlocks& h, ZoneTrial& out)
 void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous,
                      ZoneTrial& out, bool form_density)
 {
+    if (!shape_.band_weights.empty() && (!full || !form_density))
+    {
+        throw std::logic_error("Weighted zone requires full operators and density feedback");
+    }
     const ZoneBlocks* current_h = full ? nullptr : &h;
     const int nk = static_cast<int>(shape_.points.size());
     if (previous.size() != std::size_t(nk) * columns_)
