@@ -12,6 +12,8 @@
 #include "source_base/module_external/blas_connector.h"
 
 #include <algorithm>
+#include <array>
+#include <map>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -137,25 +139,20 @@ bool finite_point(const DenseKWorkspace& point, const double* energy)
 // Each folded tile has the maximum exchange width. Restrict the CN solve,
 // endpoint Gram, weighted Lowdin rotation and energy to the physical prefix.
 void solve_weighted_point(DenseKWorkspace& tile, const Scalar* left, double dt_au,
-                          const std::vector<double>& weights, Scalar* coefficients, double* energy)
+                          const std::vector<double>& weights, const DenseInterval* fixed,
+                          Scalar* coefficients, double* energy)
 {
     const int n = tile.n;
     const int b = static_cast<int>(weights.size());
-    DenseKWorkspace active(n, b);
-    const std::size_t matrices = 6 * std::size_t(n) * n;
     const std::size_t count = std::size_t(n) * b;
-    // Slot four already includes the moving-basis connection in the stage gauge.
-    std::copy_n(tile.input.data(), matrices, active.input.data());
-    std::copy_n(left, count, active.input.data() + matrices);
-    active.propagate_weighted(dt_au, energy, weights);
-    if (!finite_point(active, energy))
+    tile.propagate_weighted(dt_au, energy, left, weights, fixed);
+    std::fill(tile.result.begin() + count, tile.result.end(), Scalar{});
+    std::fill(energy + b, energy + tile.bands, 0.0);
+    if (!finite_point(tile, energy))
     {
         throw std::runtime_error("Nonfinite weighted zone point");
     }
-    std::copy_n(active.result.data(), count, coefficients);
-    // Padding is private transport storage. The host publishes only b columns.
-    std::fill(coefficients + count, coefficients + std::size_t(n) * tile.bands, Scalar{});
-    std::fill(energy + b, energy + tile.bands, 0.0);
+    std::copy(tile.result.begin(), tile.result.end(), coefficients);
 
     // Same orientation and physical weights as the host DMK and dmk_channel.
     // The first tile matrix is the input to the ordinary real-space backfold.
@@ -164,13 +161,13 @@ void solve_weighted_point(DenseKWorkspace& tile, const Scalar* left, double dt_a
         for (int i = 0; i < n; ++i)
         {
             const std::size_t index = std::size_t(j) * n + i;
-            active.tmp[index] = weights[j] * std::conj(active.result[index]);
+            tile.tmp[index] = weights[j] * std::conj(tile.result[index]);
         }
     }
     const Scalar one(1.0);
     const Scalar zero(0.0);
-    BlasConnector::gemm_cm('N', 'T', n, n, b, one, active.tmp.data(), n,
-                           active.result.data(), n, zero, tile.input.data(), n);
+    BlasConnector::gemm_cm('N', 'T', n, n, b, one, tile.tmp.data(), n,
+                           tile.result.data(), n, zero, tile.input.data(), n);
 }
 
 void pauli(const ZoneMap& map, const ZoneBlocks& raw, std::vector<double>& result)
@@ -286,39 +283,47 @@ ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, cons
         work.packed.resize(area * width);
         work.output.resize(std::max(area * width, largest));
     }
-    stage_h_ = phases(graphs_.h, fields_.stage, false);
-    stage_s_ = phases(graphs_.s, fields_.stage, false);
-    arrival_h_ = phases(graphs_.h, fields_.arrival, false);
-    arrival_s_ = phases(graphs_.s, fields_.arrival, false);
-    left_h_ = phases(graphs_.old_h, fields_.stage, true);
-    left_s_ = phases(graphs_.old_s, fields_.stage, true);
-    density_ = phases(graphs_.density, fields_.arrival, false);
-}
-
-ZoneMath::Table ZoneMath::phases(const ZoneMap& graph, const ZoneVector& field, bool old) const
-{
-    Table table;
-    for (const auto& block : graph.pairs())
+    // The Bloch factor depends only on k and the lattice translation.
+    // Share it across atom pairs and the seven folds of this interval. The
+    // field factor still uses the appropriate time and image convention.
+    std::map<std::array<int, 3>, ZoneBlocks> bloch;
+    const auto phases = [&](const ZoneMap& graph, const ZoneVector& field, bool old, Table& table)
     {
-        const std::size_t nr = block.images.size();
-        table.pairs.emplace_back(nr * shape_.points.size());
-        ZoneBlocks& z = table.pairs.back();
-        for (std::size_t r = 0; r < nr; ++r)
+        table.pairs.reserve(graph.pairs().size());
+        for (const auto& block : graph.pairs())
         {
-            const ZoneImage& image = block.images[r];
-            const ZoneVector shift(image.x, image.y, image.z);
-            const Scalar phase = field_factor(image, field, fields_, old);
-            for (std::size_t k = 0; k < shape_.points.size(); ++k)
+            const std::size_t nr = block.images.size();
+            table.pairs.emplace_back(nr * shape_.points.size());
+            ZoneBlocks& z = table.pairs.back();
+            for (std::size_t r = 0; r < nr; ++r)
             {
-                const double arg = (shape_.points[k] * shift) * ModuleBase::TWO_PI;
-                double sn = 0.0;
-                double cs = 0.0;
-                ModuleBase::libm::sincos(arg, &sn, &cs);
-                z[k * nr + r] = Scalar(cs, sn) * phase;
+                const ZoneImage& image = block.images[r];
+                auto& row = bloch[{{image.x, image.y, image.z}}];
+                if (row.empty())
+                {
+                    const ZoneVector shift(image.x, image.y, image.z);
+                    row.reserve(shape_.points.size());
+                    for (const auto& point : shape_.points)
+                    {
+                        const double arg = (point * shift) * ModuleBase::TWO_PI;
+                        double sn = 0.0;
+                        double cs = 0.0;
+                        ModuleBase::libm::sincos(arg, &sn, &cs);
+                        row.emplace_back(cs, sn);
+                    }
+                }
+                const Scalar phase = field_factor(image, field, fields_, old);
+                for (std::size_t k = 0; k < row.size(); ++k) { z[k * nr + r] = row[k] * phase; }
             }
         }
-    }
-    return table;
+    };
+    phases(graphs_.h, fields_.stage, false, stage_h_);
+    phases(graphs_.s, fields_.stage, false, stage_s_);
+    phases(graphs_.h, fields_.arrival, false, arrival_h_);
+    phases(graphs_.s, fields_.arrival, false, arrival_s_);
+    phases(graphs_.old_h, fields_.stage, true, left_h_);
+    phases(graphs_.old_s, fields_.stage, true, left_s_);
+    phases(graphs_.density, fields_.arrival, false, density_);
 }
 
 void ZoneMath::set_connection(ZoneBlocks values)
@@ -464,7 +469,8 @@ void ZoneMath::solve(const ZoneBlocks& previous, ZoneTrial& out, const ZoneBlock
             if (!shape_.band_weights.empty())
             {
                 Scalar* dest = out.coefficients.data() + start;
-                solve_weighted_point(point, input, shape_.dt_au, shape_.band_weights[local], dest, energy);
+                const auto* fixed = reuse ? &interval_[local] : nullptr;
+                solve_weighted_point(point, input, shape_.dt_au, shape_.band_weights[local], fixed, dest, energy);
                 return;
             }
             if (reuse)
@@ -643,14 +649,15 @@ void ZoneMath::add_density(ZoneBlocks& total, const int* ids, double* scalar)
     }
 }
 
-void ZoneMath::probe(const ZoneBlocks& h, const ZoneBlocks& anchor, std::vector<double>& out)
+void ZoneMath::probe(const ZoneBlocks& h, const ZoneBlocks& anchor, const zone_sampling::Sample& sample,
+                     std::vector<double>& out)
 {
     const int nk = static_cast<int>(shape_.points.size());
     if (anchor.size() != left_.size() || static_cast<int>(interval_.size()) != nk)
     {
         throw std::logic_error("Trial response requires the full anchor on this k owner");
     }
-    const auto pick = zone_sampling::local_indices(shape_.first_k, nk);
+    const auto pick = sample.local(shape_.first_k, nk);
     const int selected = static_cast<int>(pick.size());
     ZoneBlocks total(graphs_.density.size());
     for (start_ = 0; start_ < selected; start_ += count_)
@@ -672,7 +679,7 @@ void ZoneMath::probe(const ZoneBlocks& h, const ZoneBlocks& anchor, std::vector<
                 MetricResult report;
                 p.propagate_interval(shape_.dt_au,nullptr,left_.data()+off,interval_[l],now,&report);
                 auto d=[&](const ZoneScalar* c,ZoneScalar* dest) {
-                    const double weight = zone_sampling::k_stride * shape_.weights[l];
+                    const double weight = sample.stride * shape_.weights[l];
                     occupied_density(shape_.n, shape_.occupied, weight, c, dest);
                 };
                 d(p.result.data(),p.input.data());
@@ -690,7 +697,7 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
                              ZoneBlocks previous, bool fixed_right)
 {
     const int nk = static_cast<int>(shape_.points.size());
-    if (fields_.frame || !shape_.band_weights.empty()
+    if (fields_.frame || (fixed_right && !shape_.band_weights.empty())
         || previous.size() != std::size_t(nk) * columns_ || !interval_.empty())
     {
         throw std::invalid_argument("Invalid or repeated zone interval");
@@ -786,9 +793,9 @@ void ZoneMath::propose_interval(const ZoneBlocks& h, ZoneTrial& out)
 void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous,
                      ZoneTrial& out, bool form_density)
 {
-    if (!shape_.band_weights.empty() && (!full || !form_density))
+    if (!shape_.band_weights.empty() && !form_density)
     {
-        throw std::logic_error("Weighted zone requires full operators and density feedback");
+        throw std::logic_error("Weighted zone requires density feedback");
     }
     const ZoneBlocks* current_h = full ? nullptr : &h;
     const int nk = static_cast<int>(shape_.points.size());

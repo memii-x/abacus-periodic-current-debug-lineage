@@ -7,6 +7,7 @@
 #include "source_base/matrix.h"
 #include "source_base/parallel_reduce.h"
 #include "source_basis/module_ao/parallel_orbitals.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -100,15 +101,18 @@ bool ZoneStep::permits_handoff(const ModuleBase::matrix& weights, const Parallel
 bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                  const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer)
 {
-    // The scalar force can use measured weights. The full equal-prefix
-    // and zero-tail check below still runs at every requested endpoint.
+    // The scalar overlap force and derivative trace both read each accepted
+    // column's actual weight. Only the redistribution uses a common width.
     const bool scalar_force = consumer == Readout::Force && input.nspin == 1;
+    const bool weighted_readout = input.nspin == 1
+        && (input.smearing_method == "gaussian" || input.smearing_method == "gauss")
+        && input.td_orthonormalize && input.td_orthonormalize_every == 1;
     if (input.esolver_type != "tddft" || !zone_policy::automatic() || input.device != "cpu"
         || input.td_stype != 2 || input.propagator != 3 || input.td_fixed_sewing_frame
         || input.td_kpoint_symmetry || input.gamma_only || input.cal_stress
         || input.td_orthonormalize_diagnostics || input.td_sewing_diagnostics
         || input.ocp || input.deepks_scf || input.deepks_out_labels
-        || (!scalar_force && input.smearing_method != "fixed")
+        || (!scalar_force && !weighted_readout && input.smearing_method != "fixed")
         || input.kpar != 1 || input.bndpar != 1 || input.dft_functional != "pbe")
     {
         return false;
@@ -119,11 +123,18 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
                 || (ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)))
             && permits_handoff(weights, layout);
     }
-    if (input.dft_plus_u || !collinear_layout(input.nspin, isk, weights)
-        || conflicting_request() || !supported_extent(layout))
+    if (input.dft_plus_u || conflicting_request() || !supported_extent(layout))
     {
         return false;
     }
+    if (weighted_readout)
+    {
+        const int width = weighted_columns(weights, nullptr);
+        return ZoneWave::supports(layout, weights.nr, weights.nc, width)
+            && isk.size() >= static_cast<std::size_t>(weights.nr)
+            && std::all_of(isk.begin(), isk.begin() + weights.nr, [](int s) { return s == 0; });
+    }
+    if (!collinear_layout(input.nspin, isk, weights)) { return false; }
     const int nk = weights.nr / input.nspin;
     for (int spin = 0; spin < input.nspin; ++spin)
     {
@@ -204,7 +215,10 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool report, bool compatib
         return nullptr;
     }
     // The interval cache holds physical operators, not fixed-frame operators.
-    const Reuse reuse = frame == Frame::None && !weighted ? interval_mode(automatic) : Reuse::None;
+    Reuse reuse = frame == Frame::None ? interval_mode(automatic) : Reuse::None;
+    // A variable positive prefix can share folded overlap and left H.
+    // Neither an equal-weight Lowdin series nor a padded right side applies.
+    if (weighted && reuse != Reuse::None) { reuse = Reuse::Fold; }
     const bool compare = decision.path == policy::Path::Check;
     return std::unique_ptr<ZoneStep>(new ZoneStep(step, compare, reuse, representatives));
 }

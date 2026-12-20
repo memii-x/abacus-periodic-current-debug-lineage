@@ -15,14 +15,22 @@ not alter the force, output, restart or prediction policy.
 ## Layout preferences
 
 The new preferences apply to ordinary scalar mobile full-zone CPU PBE runs
-on site 125 with automatic settings. Four and eight ranks are the measured
-candidates at 32 and 64 physical cores. Thresholds are empirical starting
-points guided by short paired runs. They are not hardware constants.
+on site 125 with automatic settings. Four, eight and sixteen ranks were
+compared on the same node. The thresholds are empirical starting points.
+An MPI layout controls work distribution. The solver decides at run time
+whether a given trajectory can use a [density extrapolate](td10_time_density.md),
+a [host proposal](td10_gaussian_trials.md) or an ordinary SCF sequence.
 
-- With frozen Gaussian weights and several electronic steps per ionic step,
-  keep four ranks for 32 cores. For 64 cores, consider eight ranks from
-  64 k points with at least 16 estimated layer groups and four bands.
-  Gaussian propagation uses the host mixer regardless of the threshold.
+- With frozen Gaussian weights and multiple electronic steps per ionic step,
+  start with four ranks for 32 cores. For 64 cores, consider eight ranks
+  from 64 k points with at least 16 estimated layer groups and four bands.
+  For 4 to 16 requested bands, try four threads per rank on 32 and 64
+  cores if each rank has at least eight k points on average and the
+  orbital headers allow extended panels with at least 1.5 z groups per
+  rank. A short matrix solve offers little work to a large thread team.
+  Explicit tiles, an override of prediction or absent orbital metadata
+  leave the ordinary preference intact. Use the actual input directory
+  for the preview, including the relative paths to the orbitals.
 - With fixed occupations and at most 16 bands, a shallow initial z split
   may hide other usable divisors. Read only the local orbital headers.
   For extended widths eligible in `setup_pwrho.cpp`, look for a z divisor

@@ -3,6 +3,7 @@
 #include "source_base/constants.h"
 #include <gtest/gtest.h>
 #include <cmath>
+#include <limits>
 #include <fstream>
 #include <stdexcept>
 #include <cstdio>
@@ -291,10 +292,31 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
     cell.a2 = {0., 1., 0.};
     cell.a3 = {0., 0., 1.};
     weights(0, 1) = 0.;
+    // A positive column at k=1 sets the redistribution width. Its
+    // unoccupied counterpart at k=0 may contain stale coefficients.
+    states.fix_k(0);
+    const double inactive = std::numeric_limits<double>::quiet_NaN();
+    for (int col = 0; col < pv.ncol_bands; ++col)
+    {
+        if (pv.local2global_col(col) != 1) { continue; }
+        for (int row = 0; row < pv.nrow; ++row)
+        {
+            states.get_pointer()[row + col * pv.nrow] = C(inactive, inactive);
+        }
+    }
     const module_rt::CollinearReadout<double> endpoint{pv, states, kv.kvec_d, weights, kv.isk,
                                                        spins, real_overlap, positions, cell, a};
     std::vector<module_rt::ZoneVector> actual;
     module_rt::collinear_readout(endpoint, actual);
+    states.fix_k(0);
+    for (int col = 0; col < pv.ncol_bands; ++col)
+    {
+        if (pv.local2global_col(col) != 1) { continue; }
+        for (int row = 0; row < pv.nrow; ++row)
+        {
+            EXPECT_TRUE(std::isnan(states.get_pointer()[row + col * pv.nrow].real()));
+        }
+    }
     std::vector<module_rt::ZoneVector> reference(2);
     ModuleIO::contract_current_comm_weights(weights, band_velocity, reference);
     ASSERT_EQ(reference.size(), actual.size());

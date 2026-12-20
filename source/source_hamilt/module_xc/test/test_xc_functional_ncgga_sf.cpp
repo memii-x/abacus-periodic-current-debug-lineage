@@ -9,6 +9,9 @@
 #include "source_estate/module_charge/charge.h"
 #include "gtest/gtest.h"
 #include <mpi.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -59,9 +62,14 @@ class RealPwNcgga : public testing::TestWithParam<std::tuple<bool, int>>
 
     void SetUp() override
     {
+        initialize(24, 10, 9);
+    }
+
+    void initialize(int nx, int ny, int nz)
+    {
         pw.initmpi(test_size, test_rank, MPI_COMM_WORLD);
         // Unequal MPI2 slabs and a finite PW cutoff exercise the projection.
-        pw.initgrids(7.0, ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1), 24, 10, 9);
+        pw.initgrids(7.0, ModuleBase::Matrix3(1, 0, 0, 0, 1, 0, 0, 0, 1), nx, ny, nz);
         pw.initparameters(false, 80.0, 2, false);
         pw.setuptransform();
         pw.collect_local_pw();
@@ -273,6 +281,36 @@ TEST_P(RealPwNcgga, ZeroMagnetizationIsFinite)
         for (int ir = 0; ir < pw.nrxx; ++ir)
             EXPECT_NEAR(std::get<2>(result)(c, ir), 0.0, 1e-13);
 }
+
+#ifdef _OPENMP
+class ThreadedPwNcgga : public RealPwNcgga
+{
+  protected:
+    void SetUp() override { initialize(32, 24, 25); }
+};
+
+TEST_P(ThreadedPwNcgga, LocalPbeTermsKeepTheirPointAndSpinOrder)
+{
+    const int saved = omp_get_max_threads();
+    omp_set_num_threads(1);
+    const auto serial = evaluate();
+    omp_set_num_threads(2);
+    const auto parallel = evaluate();
+    omp_set_num_threads(saved);
+    EXPECT_NEAR(std::get<0>(serial), std::get<0>(parallel), 2.e-10);
+    EXPECT_NEAR(std::get<1>(serial), std::get<1>(parallel), 2.e-10);
+    for (int channel = 0; channel < noncollinear_spin; ++channel)
+    {
+        for (int ir = 0; ir < pw.nrxx; ++ir)
+        {
+            EXPECT_NEAR(std::get<2>(serial)(channel, ir), std::get<2>(parallel)(channel, ir), 1.e-11);
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(PointOrder, ThreadedPwNcgga,
+                        testing::Combine(testing::Values(false), testing::Values(Smooth, Negative, Saturated, Radial)));
+#endif
 
 INSTANTIATE_TEST_SUITE_P(ProductionBranches, RealPwNcgga,
                         testing::Combine(testing::Bool(), testing::Values(Smooth, Negative, Saturated, Radial)));

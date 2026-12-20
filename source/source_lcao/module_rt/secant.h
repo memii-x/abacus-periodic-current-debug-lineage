@@ -47,8 +47,22 @@ struct Step {
          <<" cosine="<<cosine<<" u2="<<sums[0]<<" v2="<<sums[2]<<" uv="<<sums[1];
         std::cout<<r.str()<<std::endl;
     }
+    // For the second candidate, extrapolate the two residuals with
+    // the same coefficient as the input density and onsite matrix.
+    double predicted_change(bool second, double scale, MPI_Comm comm) const
+    {
+        double norm = 0.0;
+        for (std::size_t i = 0; i < y0.size(); ++i)
+        {
+            const double u = y1[i] - y0[i];
+            const double v = second ? y2[i] - y1[i] : u;
+            norm += std::abs(v + alpha * (v - u));
+        }
+        Parallel_Reduce::reduce_comm_in_place(&norm, 1, MPI_SUM, comm);
+        return scale * norm;
+    }
     void assess(int q,double* const* rho,int n,double scale,MPI_Comm comm){
-        if(estimate.empty())return;
+        if(estimate.empty() || third.empty())return;
         double err[9]={};
         for(std::size_t i=0;i<estimate.size();i++){
             const double y=rho[i/n][i%n],d=y2[i]-y1[i];

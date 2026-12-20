@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -12,7 +13,7 @@ namespace zone_sampling
 {
 Policy choose(const Support& support, const char* handoff)
 {
-    Policy result{Handoff::Off, false};
+    Policy result;
     if (!support.zone)
     {
         return result;
@@ -32,65 +33,149 @@ Policy choose(const Support& support, const char* handoff)
     return result;
 }
 
-bool matches(int id, double x, double y, double z, double weight)
+namespace
 {
-    return id >= 0 && id < k_count && std::abs(x * 8 - id % 8) <= 1.e-8
-           && std::abs(y * 8 - id / 8 % 8) <= 1.e-8 && std::abs(z * 12 - id / 64) <= 1.e-8
-           && std::abs(k_count * weight - 1.) <= 1.e-12;
+// Infer a shifted cyclic axis. Wrapped, centered, and permuted k lists
+// must select the same physical points. Reject irregular steps.
+bool axis_indices(const std::vector<WeightedPoint>& points, int axis,
+                  int& length, std::vector<int>& indices)
+{
+    const double tolerance = 1.e-8;
+    std::vector<double> ticks;
+    ticks.reserve(points.size());
+    for (const auto& point : points)
+    {
+        const double x = point[axis];
+        if (!std::isfinite(x)) { return false; }
+        const double tick = x - std::floor(x);
+        ticks.push_back(tick > 1.0 - tolerance ? 0.0 : tick);
+    }
+    std::sort(ticks.begin(), ticks.end());
+    length = 1;
+    for (std::size_t i = 1; i < ticks.size(); ++i)
+    {
+        if (ticks[i] - ticks[i - 1] > tolerance) { ++length; }
+    }
+    const double offset = ticks.front() * length;
+    indices.reserve(points.size());
+    for (const auto& point : points)
+    {
+        const double shifted = (point[axis] - std::floor(point[axis])) * length - offset;
+        const double nearest = std::round(shifted);
+        if (std::abs(shifted - nearest) > tolerance) { return false; }
+        indices.push_back(static_cast<int>(nearest) % length);
+    }
+    return true;
+}
+} // namespace
+
+Sample select_points(const std::vector<WeightedPoint>& points)
+{
+    // At least 32 sample points and at most a quarter of the full map.
+    // This cost heuristic only selects the optional response computation.
+    const int minimum = 32;
+    if (points.size() < 4 * minimum || points.size() > std::numeric_limits<int>::max()) { return {}; }
+    const int n = static_cast<int>(points.size());
+    for (const auto& point : points)
+    {
+        if (!std::isfinite(point[3]) || std::abs(n * point[3] - 1.0) > 1.e-12) { return {}; }
+    }
+    std::array<int, 3> shape;
+    std::array<std::vector<int>, 3> indices;
+    int remaining = n;
+    for (int d = 0; d < 3; ++d)
+    {
+        if (!axis_indices(points, d, shape[d], indices[d]) || remaining % shape[d]) { return {}; }
+        remaining /= shape[d];
+    }
+    if (remaining != 1) { return {}; }
+    std::vector<unsigned char> seen(n);
+    for (int i = 0; i < n; ++i)
+    {
+        const int flat = (indices[2][i] * shape[1] + indices[1][i]) * shape[0] + indices[0][i];
+        if (seen[flat]) { return {}; }
+        seen[flat] = 1;
+    }
+
+    // Choose one point per group, shearing across adjacent lines. The
+    // primary axis is divisible by stride, hence every line has equal mass.
+    for (int stride = std::min(8, n / minimum); stride >= 4; --stride)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            if (shape[d] % stride != 0) { continue; }
+            Sample result;
+            result.count = n;
+            result.stride = stride;
+            result.indices.reserve(n / stride);
+            const int slope = stride % 3 == 0 ? 5 : 3;
+            for (int i = 0; i < n; ++i)
+            {
+                const int y = indices[(d + 1) % 3][i] % stride;
+                const int z = indices[(d + 2) % 3][i] % stride;
+                if (indices[d][i] % stride == (slope * y + 2 * z) % stride)
+                {
+                    result.indices.push_back(i);
+                }
+            }
+            return result;
+        }
+    }
+    return {};
 }
 
-std::vector<int> local_indices(int first, int count)
+std::vector<int> Sample::local(int first, int length) const
 {
-    if (first < 0 || first > k_count || count < 0 || count > k_count - first)
+    if (first < 0 || first > count || length < 0 || length > count - first || stride <= 0)
     {
         throw std::out_of_range("Invalid trial k range");
     }
     std::vector<int> result;
-    for (int i = 0; i < count; ++i)
-    {
-        const int id = first + i;
-        const int y = id / 8 % 8;
-        const int z = id / 64;
-        if (id % 8 == (3 * y + 2 * z) % 8)
-        {
-            result.push_back(i);
-        }
-    }
+    auto it = std::lower_bound(indices.begin(), indices.end(), first);
+    for (; it != indices.end() && *it < first + length; ++it) { result.push_back(*it - first); }
     return result;
 }
 
-std::vector<int> exact_tiles(const std::vector<double>& scores)
+bool return_to_full(double correction, double contraction, double threshold)
 {
-    if (scores.size() != tile_count)
+    // Price a further trial using the most recent measured contraction.
+    // Only the subsequent full map may pass the original stopping test.
+    return correction >= 0.0 && contraction >= 0.0 && contraction < 0.5
+        && std::isfinite(correction) && correction * contraction < 0.5 * threshold;
+}
+
+std::vector<int> exact_tiles(const std::vector<double>& scores, int layers)
+{
+    if (layers <= 0 || scores.empty() || scores.size() > std::numeric_limits<int>::max()
+        || scores.size() % layers)
     {
         throw std::invalid_argument("Incomplete trial mesh");
     }
-
-    // Each physical pair of adjacent z layers keeps its highest-error quarter.
-    // Global z-fast tile order breaks ties in the original within-slab order.
-    constexpr int slabs = blocks_z / 2;
-    std::vector<int> exact(tile_count);
+    // Keep the highest-error quarter in each pair of physical z layers.
+    // A trailing layer is handled independently. Global z-fast indices
+    // break ties without reference to the number of ranks.
+    const int tiles = static_cast<int>(scores.size());
+    std::vector<int> exact(tiles);
     std::vector<std::pair<double, int>> order;
-    order.reserve(tile_count / slabs);
-    for (int slab = 0; slab < slabs; ++slab)
+    for (int z = 0; z < layers; )
     {
+        const int stop = z + std::min(2, layers - z);
         order.clear();
-        for (int i = 0; i < tile_count; ++i)
+        for (int base = 0; base < tiles; base += layers)
         {
-            if ((i % blocks_z) / 2 == slab)
+            for (int j = z; j < stop; ++j)
             {
-                if (!std::isfinite(scores[i]))
-                {
-                    throw std::domain_error("Non-finite trial residual");
-                }
+                const int i = base + j;
+                if (!std::isfinite(scores[i])) { throw std::domain_error("Non-finite trial residual"); }
                 order.emplace_back(-scores[i], i);
             }
         }
         std::sort(order.begin(), order.end());
-        for (int i = 0; i < full_count / slabs; ++i)
+        for (std::size_t i = 0; i < (order.size() + 3) / 4; ++i)
         {
             exact[order[i].second] = 1;
         }
+        z = stop;
     }
     return exact;
 }

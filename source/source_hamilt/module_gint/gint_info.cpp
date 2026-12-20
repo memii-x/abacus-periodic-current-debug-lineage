@@ -118,7 +118,7 @@ const DivideInfo* GintInfo::trial_layout(bool native) const
 void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int step)
 {
     const int ranks = pool.size();
-    if (ranks != 2 && ranks != 4 && ranks != 8) { return; }
+    if (ranks < 2 || (ranks & (ranks - 1))) { return; }
     const auto original = localcell_info_;
     const int rank = pool.rank();
     const int nz = unitcell_info_->get_nbz();

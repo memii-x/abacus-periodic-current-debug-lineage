@@ -122,12 +122,35 @@ void check_grid_exchange()
         if (i % 16 >= 4 && i % 16 < 12) { film[i] = 7; }
     }
     const ModuleGint::GridCuts cuts(8, 8, 16, film);
-    for (int ranks : {4, 8})
+    for (int ranks : {4, 8, 16})
     {
         assert(cuts.plan(ranks, src, dst));
         assert(cuts.worth_exchange(src, dst));
         assert(!cuts.worth_exchange(src, src));
+        int volume = 0;
+        long long retained = 0;
+        for (int r = 0; r < ranks; ++r)
+        {
+            volume += dst[r].volume();
+            retained += src[r].overlap(dst[r]).volume();
+            assert(dst[r].lo[2] >= 4 && dst[r].hi[2] <= 12);
+            for (int j = 0; j < r; ++j) { assert(!dst[r].overlap(dst[j]).volume()); }
+        }
+        assert(volume == 8 * 8 * 8);
+        // On a small grid compare the optimized assignment with exhaustive matching.
+        if (ranks <= 8)
+        {
+            std::vector<int> order;
+            for (int r = 0; r < ranks; ++r) { order.push_back(r); }
+            do
+            {
+                long long alternative = 0;
+                for (int r = 0; r < ranks; ++r) { alternative += src[r].overlap(dst[order[r]]).volume(); }
+                assert(alternative <= retained);
+            } while (std::next_permutation(order.begin(), order.end()));
+        }
     }
+    assert(!cuts.plan(6, src, dst));
     const std::vector<int> bulk(8 * 8 * 15, 13);
     const ModuleGint::GridCuts dense(8, 8, 15, bulk);
     assert(!dense.plan(8, src, dst) || !dense.worth_exchange(src, dst));

@@ -30,7 +30,7 @@ struct MetricResult
 };
 
 // One private workspace per simultaneously active k. Inputs are unpacked,
-// column-major matrices. Only the full operator path accepts unequal band weights.
+// column-major matrices. bands is the maximum active width.
 struct DenseKWorkspace
 {
     using Scalar = std::complex<double>;
@@ -48,7 +48,10 @@ struct DenseKWorkspace
     // The first two matrix slots are scratch after forming the CN operators.
     // No MPI, global wavefunction cursor, or shared solver diagnostics here.
     void propagate(double dt_au, double* energy_ry);
-    void propagate_weighted(double dt_au, double* energy_ry, const std::vector<double>& weights);
+    // Use only the positive prefix. fixed is optional, has no cached RHS
+    // and contains the same moving connection as the complete fold.
+    void propagate_weighted(double dt_au, double* energy_ry, const Scalar* left,
+                            const std::vector<double>& weights, const DenseInterval* fixed);
     // The optional read-only operands are [S_mid, S_arrival, H_left, C_left].
     void propagate_bound(double dt_au, double* energy_ry, const Scalar* fixed);
 

@@ -10,9 +10,11 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <new>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -50,12 +52,16 @@ void identify_tiles(spatial_probe::Dual& trial, const std::vector<PanelTile>& ti
     const auto cell = BigGrid::get_unitcell_info();
     const auto local = BigGrid::get_localcell_info();
     const auto panel = BigGrid::get_bgrid_info();
-    if (!cell || !local || !panel || cell->get_nbx() != 12 || cell->get_nby() != 12
-        || cell->get_nbz() != module_rt::zone_sampling::blocks_z || panel->get_nmx() != 5
+    if (!cell || !local || !panel || cell->get_nbx() <= 0 || cell->get_nby() <= 0
+        || cell->get_nbz() <= 0 || panel->get_nmx() != 5
         || panel->get_nmy() != 5 || panel->get_nmz() != 5)
     {
         return;
     }
+    trial.layers = cell->get_nbz();
+    const long long columns = 1LL * cell->get_nbx() * cell->get_nby();
+    if (columns > std::numeric_limits<int>::max() / trial.layers) { return; }
+    trial.global_tiles = static_cast<int>(columns) * trial.layers;
     for (int i = 0; i < static_cast<int>(tiles.size()); ++i)
     {
         if (tiles[i].rows != 125 || tiles[i].index.size() != 125)
@@ -64,7 +70,7 @@ void identify_tiles(spatial_probe::Dual& trial, const std::vector<PanelTile>& ti
             return;
         }
         const int global = local->get_bgrid_global_idx_1D(i);
-        if (global < 0 || global >= module_rt::zone_sampling::tile_count)
+        if (global < 0 || global >= trial.global_tiles)
         {
             trial.global.clear();
             return;
@@ -163,7 +169,7 @@ std::shared_ptr<const PauliGrid> PauliGrid::create(GintInfo& info, bool automati
     std::ostringstream record;
     record << "RT_GRID_PLAN mode=" << (jit ? "xsmm" : "panel")
               << " blocks=" << plan->tiles_.size() << " orbitals=" << elements
-              << " nnr=" << plan->size_ << '\n';
+              << " nnr=" << plan->size_ << " partial_nnr=" << plan->potential_span_ << '\n';
     std::cout << record.str();
     return plan;
 }
@@ -245,7 +251,40 @@ bool PauliGrid::prepare(GintInfo& info)
             }
         }
     }
-    return !failed;
+    if (failed) { return false; }
+
+    // Potential accumulation writes one orientation of different atoms.
+    // Pack those destinations once per geometry. Density reads retain
+    // their original native offsets, including the opposite orientation.
+    std::unordered_map<std::size_t, std::size_t> packed;
+    try
+    {
+        packed.reserve(blocks_.size());
+        for (const auto& block : blocks_)
+        {
+            packed.emplace(block.offset, potential_span_);
+            potential_span_ += std::size_t(block.rows) * block.cols;
+        }
+        potential_offsets_.reserve(2 * blocks_.size());
+        for (const auto& block : blocks_)
+        {
+            potential_offsets_.push_back(packed.at(block.offset));
+            const auto opposite = block.reverse == size_ ? potential_span_ : packed.at(block.reverse);
+            potential_offsets_.push_back(opposite);
+        }
+    }
+    catch (const std::bad_alloc&)
+    {
+        return false;
+    }
+    for (auto& tile : tiles_)
+    {
+        for (auto& pair : tile.potential)
+        {
+            pair.offset = packed.at(pair.offset);
+        }
+    }
+    return true;
 }
 
 void PauliGrid::density(Bank& local, double** rho) const
@@ -299,9 +338,10 @@ void PauliGrid::merge(const std::vector<std::vector<double>>& partial, std::vect
     for (int p = 0; p < static_cast<int>(blocks_.size()); ++p)
     {
         const auto& b = blocks_[p];
-        double* target[] = {parts[0].get_wrapper(), parts[1].get_wrapper(),
-                            parts[2].get_wrapper(), parts[3].get_wrapper()};
-        panel_merge(partial, target, b.rows, b.cols, b.offset, b.reverse, size_);
+        double* target[] = {parts[0].get_wrapper() + b.offset, parts[1].get_wrapper() + b.offset,
+                            parts[2].get_wrapper() + b.offset, parts[3].get_wrapper() + b.offset};
+        panel_merge_block(partial, target, b.rows, b.cols,
+                          potential_offsets_[2 * p], potential_offsets_[2 * p + 1], potential_span_);
     }
 }
 
@@ -334,7 +374,7 @@ void PauliGrid::potential(const std::vector<const double*>& v, double dr3, std::
 #endif
         }
         auto& output = partial[worker()];
-        output.resize(4 * size_);
+        output.resize(4 * potential_span_);
         PauliPanel panel;
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)

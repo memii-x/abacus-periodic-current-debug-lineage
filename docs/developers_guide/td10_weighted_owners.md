@@ -12,7 +12,40 @@ Use the largest positive prefix only to size the existing redistribution. The ow
 
     D = conjugate(C) diag(w) transpose(C).
 
-Here w already includes the k weight. Unequal weights cannot be represented by the scalar prefactor in the uniform Hermitian rank-k update. Padding is never a physical band. The exchange maps use column-major global slots, so a lower bound on b times the AO count also works with noncontiguous columns and empty owners. Leave the inactive columns and their energies in the host state. Retain the existing host endpoint DMK, force, current and restart writers. Avoid the constant-width interval caches and reduced trial samples in the new branch. The first automatic path diagnostic prints `band_weights=per_k`.
+The weights include the k weight. The physical prefix controls the factorization's right-hand side count, the size of the metric, the weighted polar rotation, the density product and the current contribution. The exchange maps use column-major global slots. The host keeps inactive columns and their energies for outputs and restart. Scratch padding is cleared before a dense contraction so an unused nonfinite coefficient cannot contaminate the signal. The first weighted path diagnostic prints `band_weights=per_k`.
+
+## Reuse and observables
+
+At a given geometry the midpoint and endpoint overlap, transported left Hamiltonian and connection stay fixed throughout the SCF loop. Fold them once per electronic interval. Refold the new Hamiltonian on every full trial. A new interval rebuilds these operators. The plan can reuse the phase of a repeated lattice translation within one Fourier table. This does not apply to a time-dependent field factor or a displaced overlap. The short graph cache verifies the full ordered layout before reuse.
+
+On an eligible ordinary scalar trajectory, a k owner can form the accepted density matrix and evaluate the current and overlap force using the measured weights. The trace uses the physical prefix at each k. Force evaluation retains the full SCF correction, existing output mode and all force terms. Export requests still retain the corresponding host objects. Grid reduction, moving-basis corrections, polar normalization and checkpoint contents keep their existing meanings. See [launch planning](td10_layout.md) for the independent layout choice.
+
+## Distributed fallback
+
+A full-grid host step can distribute the large overlap, wavefunctions
+and matrix products independently of the smaller occupied metric. For
+at most 256 active columns, place the metric in a single block on BLACS
+coordinate (0,0). This is at most 1 MiB of complex input. Form the Gram
+and apply the resulting transform by collective GEMM. Only the owner
+factors the original metric, using the existing dense Hermitian solve and
+weighted polar rotation. All participants confirm success before updating
+any coefficient. A failed or singular solve leaves the input intact.
+
+An unrecognized or remapped world-rank order also uses one block at
+larger sizes. Such a run may use extra memory and time on the grid root.
+The ordinary row-major order retains distributed factorization above the
+cutoff. The rank check is collective. Never infer a grid root from the
+world rank. The local solve is included under the eigensystem timer.
+The distributed phase retains the five weighted SVD timers.
+
+Two failures motivated this separation. The older host solver can get
+[ScaLAPACK PZGESVD](https://www.netlib.org/scalapack/explore-html/dd/d2b/pzgesvd_8f_a50949973e078007154dfc1735d91941a.html)
+`INFO=N+1` on fractional occupations. The factors cannot be trusted.
+A separate reversed-grid experiment also yielded an incorrect spectrum
+at zero return status. The implementation chooses a solver before
+factorization. Neither failure is handled by ignoring a return code.
+The reversed-grid tests compare coefficients with a dense reference
+and measure post-transform orthogonality.
 
 ## Checks
 

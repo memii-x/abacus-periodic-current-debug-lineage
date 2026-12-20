@@ -4,6 +4,7 @@
 #include "source_base/vector3.h"
 
 #include <complex>
+#include <memory>
 #include <vector>
 
 class Parallel_Orbitals;
@@ -70,7 +71,7 @@ template<class T> class ZoneLayout
   public:
     ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout);
     ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orbitals& layout, ZoneBasis kind);
-    const ZoneMap& graph() const { return map_; }
+    const ZoneMap& graph() const { return *map_; }
     const std::vector<int>& keys() const { return local_keys_; }
     void validate(const hamilt::HContainer<T>& local) const;
     void gather(const hamilt::HContainer<T>& local, std::vector<ZoneScalar>& out) const;
@@ -80,7 +81,7 @@ template<class T> class ZoneLayout
   private:
     const Parallel_Orbitals& layout_;
     std::vector<int> local_keys_;
-    ZoneMap map_;
+    std::shared_ptr<const ZoneMap> map_;
 };
 #endif
 } // namespace module_rt

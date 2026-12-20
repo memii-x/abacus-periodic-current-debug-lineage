@@ -386,14 +386,14 @@ void PauliPanel::potential(const PanelTile& tile, const double* const* v, double
     }
 }
 
-void panel_merge(const std::vector<std::vector<double>>& partial, double* const* target,
-                 int rows, int cols, std::size_t offset, std::size_t reverse, std::size_t size)
+void panel_merge_block(const std::vector<std::vector<double>>& partial, double* const* target,
+                       int rows, int cols, std::size_t offset, std::size_t reverse, std::size_t size)
 {
     for (int i = 0; i < rows; ++i)
     {
         for (int s = 0; s < 4; ++s)
         {
-            double* result = target[s] + offset + i * cols;
+            double* result = target[s] + i * cols;
             for (int j = 0; j < cols; ++j)
             {
                 double value = 0;

@@ -301,7 +301,7 @@ struct ZoneStep::State
             {
                 if (iteration == 1)
                 {
-                    const bool fixed_right = reuse == Reuse::Right || prior_local_h != nullptr;
+                    const bool fixed_right = band_counts.empty() && (reuse == Reuse::Right || prior_local_h != nullptr);
                     math->bind_interval(sr, history_h, history_s, std::move(left), fixed_right);
                     ZoneBlocks{}.swap(history_h);
                     ZoneBlocks{}.swap(history_s);
@@ -436,7 +436,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
                 int high = t.occupied;
                 Parallel_Reduce::reduce_min(low);
                 Parallel_Reduce::reduce_max(high);
-                if (!low || low != high || reuse_ != Reuse::None)
+                if (!low || low != high || (reuse_ != Reuse::None && reuse_ != Reuse::Fold))
                 {
                     throw std::logic_error("Inconsistent scalar occupation layout");
                 }
@@ -588,9 +588,17 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
     {
         const State& t = *channels[spin];
         const bool expected_phase = representatives_ ? !t.delivered : t.delivered;
+        bool valid_weights = prefix(weights, t.offset, t.nk) == t.occupied;
+        if (single && !representatives_ && !t.band_counts.empty())
+        {
+            // A zero-padded exchange is rectangular. For the product and
+            // export the physical width must agree with the solved prefix.
+            std::vector<int> widths;
+            valid_weights = weighted_columns(weights, &widths) == t.occupied && widths == t.band_counts;
+        }
         ok = ok && &t.layout == &layout && t.pending && expected_phase && t.iteration == iteration
             && t.offset == spin * t.nk && total == spins * t.nk && weights.nc == t.bands
-            && t.occupied > 0 && prefix(weights, t.offset, t.nk) == t.occupied
+            && t.occupied > 0 && valid_weights
             && t.trial.coefficients.size() == std::size_t(t.wave->count()) * n * t.occupied;
         if (!representatives_)
         {
@@ -712,7 +720,8 @@ bool ZoneStep::dmk_channel(State& t, int step, int iteration, const ModuleBase::
 #endif
         auto* left = scratch[worker].data();
         auto* right = left + std::size_t(nr) * occ;
-        for (int b = 0; b < occ; ++b)
+        const int width = t.band_counts.empty() ? occ : t.band_counts[k];
+        for (int b = 0; b < width; ++b)
         {
             const auto* v = columns.data() + k * extent + b * n;
             const double w = weights(t.offset + k, b);
@@ -720,7 +729,7 @@ bool ZoneStep::dmk_channel(State& t, int step, int iteration, const ModuleBase::
             for (int j = 0; j < nc; ++j) { right[j + b * nc] = v[layout.local2global_col(j)]; }
         }
         auto* out = compare ? left + panel : blocks[t.offset + k].data();
-        BlasConnector::gemm_cm('N', 'T', nr, nc, occ, one, left, nr, right, nc, zero, out, nr);
+        BlasConnector::gemm_cm('N', 'T', nr, nc, width, one, left, nr, right, nc, zero, out, nr);
         if (compare)
         {
             for (std::size_t i = 0; i < local_size; ++i)
@@ -902,10 +911,11 @@ void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& lo
     }
 }
 
-void ZoneStep::probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& target)
+void ZoneStep::probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& target,
+                     const zone_sampling::Sample& sample)
 {
     if (!state_ || !feedback() || state_->pending || state_->delivered || state_->iteration < 1
-        || state_->iteration > 2 || state_->nk != zone_sampling::k_count)
+        || state_->iteration > 2 || state_->nk != sample.count || sample.indices.empty())
     {
         throw std::logic_error("A response requires a rejected full-zone trial");
     }
@@ -915,7 +925,7 @@ void ZoneStep::probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& targe
     bool ready = true;
     try
     {
-        t.math->probe(t.hr, t.trial.coefficients, response);
+        t.math->probe(t.hr, t.trial.coefficients, sample, response);
     }
     catch (const std::exception& cause)
     {

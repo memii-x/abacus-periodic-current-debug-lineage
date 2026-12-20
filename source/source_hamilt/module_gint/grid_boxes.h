@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <vector>
 
 namespace ModuleGint
@@ -125,7 +126,7 @@ class GridCuts
             return true;
         }
         const int nz = domain_.hi[2];
-        if ((ranks != 2 && ranks != 8) || nz < ranks) { return false; }
+        if (ranks < 2 || (ranks & (ranks - 1)) || nz < ranks) { return false; }
         fft.assign(ranks, domain_);
         double peak = 0.0;
         const auto first = [=](int r) { return r * (nz / ranks) + std::min(r, nz % ranks); };
@@ -194,35 +195,75 @@ class GridCuts
         return a && b ? std::max(a,b) : 0.0;
     }
 
-    // Assign boxes to FFT owners without trying all eight factorial
-    // permutations. Each mask holds the best reuse on the first r ranks.
+    // Hungarian assignment with negative retained volume as the cost.
+    // Search one augmenting path per FFT owner. The old subset table needed
+    // 2^ranks entries and a mask wide enough to represent the entire pool.
     static long long assign(const std::vector<GridBox>& fft, const std::vector<GridBox>& boxes,
                             std::vector<GridBox>& ordered)
     {
         const int ranks = static_cast<int>(fft.size());
-        const int states = 1 << ranks;
-        std::vector<long long> best(states, -1);
-        std::vector<int> choice(states, 0);
-        best[0] = 0;
-        for (int mask = 1; mask < states; ++mask)
+        const auto infinity = std::numeric_limits<long long>::max();
+        // Index zero is the temporary root. Boxes and owners are one-based.
+        std::vector<long long> row(ranks + 1);
+        std::vector<long long> col(ranks + 1);
+        std::vector<long long> gap(ranks + 1);
+        std::vector<int> matched(ranks + 1);
+        std::vector<int> previous(ranks + 1);
+        std::vector<char> used(ranks + 1);
+        for (int owner = 1; owner <= ranks; ++owner)
         {
-            int rank = -1;
-            for (int m = mask; m; m &= m-1) { ++rank; }
-            for (int i = 0; i < ranks; ++i)
+            std::fill(gap.begin(), gap.end(), infinity);
+            std::fill(used.begin(), used.end(), 0);
+            matched[0] = owner;
+            int box = 0;
+            do
             {
-                const int bit = 1 << i;
-                if (!(mask & bit)) { continue; }
-                const auto score = best[mask ^ bit] + fft[rank].overlap(boxes[i]).volume();
-                if (score > best[mask]) { best[mask] = score; choice[mask] = i; }
-            }
+                used[box] = 1;
+                const int r = matched[box];
+                int next = 0;
+                long long step = infinity;
+                for (int j = 1; j <= ranks; ++j)
+                {
+                    if (used[j]) { continue; }
+                    const long long cost = -fft[r - 1].overlap(boxes[j - 1]).volume();
+                    const long long delta = cost - row[r] - col[j];
+                    if (delta < gap[j])
+                    {
+                        gap[j] = delta;
+                        previous[j] = box;
+                    }
+                    if (gap[j] < step)
+                    {
+                        step = gap[j];
+                        next = j;
+                    }
+                }
+                for (int j = 0; j <= ranks; ++j)
+                {
+                    if (used[j])
+                    {
+                        row[matched[j]] += step;
+                        col[j] -= step;
+                    }
+                    else { gap[j] -= step; }
+                }
+                box = next;
+            } while (matched[box]);
+            do
+            {
+                const int from = previous[box];
+                matched[box] = matched[from];
+                box = from;
+            } while (box);
         }
-        int mask = states - 1;
-        for (int r = ranks - 1; r >= 0; --r)
+        long long retained = 0;
+        for (int j = 1; j <= ranks; ++j)
         {
-            ordered[r] = boxes[choice[mask]];
-            mask ^= 1 << choice[mask];
+            const int r = matched[j] - 1;
+            ordered[r] = boxes[j - 1];
+            retained += fft[r].overlap(ordered[r]).volume();
         }
-        return best.back();
+        return retained;
     }
 
     std::size_t index(int x, int y, int z) const { return (x * sy_ + y) * sz_ + z; }

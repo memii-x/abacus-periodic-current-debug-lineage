@@ -207,6 +207,26 @@ TEST(PauliPanel, NativeSpinLayoutAndSpatialTriangle)
     }
 }
 
+TEST(PauliPanel, PackedPotentialWritesTheRequestedNativeBlock)
+{
+    std::vector<std::vector<double>> partial(2, std::vector<double>(4 * 8));
+    std::array<std::array<double, 14>, 4> host{};
+    double* target[4];
+    for (int channel = 0; channel < 4; ++channel)
+    {
+        target[channel] = host[channel].data() + 7;
+        partial[1][4 * 2 + (4 + channel) * 3 + 2] = 1.25 + channel;
+    }
+    ModuleGint::panel_merge_block(partial, target, 2, 3, 2, 8, 8);
+    for (int channel = 0; channel < 4; ++channel)
+    {
+        for (int i = 0; i < 14; ++i)
+        {
+            EXPECT_DOUBLE_EQ(host[channel][i], i == 12 ? 1.25 + channel : 0.);
+        }
+    }
+}
+
 TEST(PauliPanel, OppositeSameAtomImagesTransposeOnlySpatialIndices)
 {
     std::vector<std::vector<double>> partial(2, std::vector<double>(48));
@@ -218,9 +238,11 @@ TEST(PauliPanel, OppositeSameAtomImagesTransposeOnlySpatialIndices)
         partial[1][16 + 8 + 2 * s] = -2 - 2 * s;
         partial[1][32 + 2 * s + 1] = 5 + s;
     }
-    ModuleGint::panel_merge(partial, target, 2, 2, 0, 4, 12);
-    ModuleGint::panel_merge(partial, target, 2, 2, 4, 0, 12);
-    ModuleGint::panel_merge(partial, target, 2, 2, 8, 12, 12);
+    ModuleGint::panel_merge_block(partial, target, 2, 2, 0, 4, 12);
+    for (auto& channel : target) { channel += 4; }
+    ModuleGint::panel_merge_block(partial, target, 2, 2, 4, 0, 12);
+    for (auto& channel : target) { channel += 4; }
+    ModuleGint::panel_merge_block(partial, target, 2, 2, 8, 12, 12);
     for (int s = 0; s < 4; ++s)
     {
         EXPECT_DOUBLE_EQ(out[s][1], 1 - s);

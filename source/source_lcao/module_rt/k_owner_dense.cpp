@@ -240,19 +240,29 @@ void DenseKWorkspace::propagate_bound(double dt_au, double* energy_ry, const Sca
     advance(dt_au, energy_ry, left_c, end_s + square, fixed, end_s, nullptr, h, nullptr, nullptr);
 }
 
-void DenseKWorkspace::propagate_weighted(double dt_au, double* energy_ry, const std::vector<double>& weights)
+void DenseKWorkspace::propagate_weighted(double dt_au, double* energy_ry, const Scalar* left,
+                                          const std::vector<double>& weights, const DenseInterval* fixed)
 {
-    if (weights.size() != static_cast<std::size_t>(bands))
+    if (weights.empty() || weights.size() > static_cast<std::size_t>(bands))
     {
         throw std::invalid_argument("Weighted dense k column count");
     }
     const std::size_t square = std::size_t(n) * n;
-    const Scalar* left_c = input.data() + 6 * square;
     const Scalar* left_h = input.data() + 4 * square;
     const Scalar* end_s = input.data() + 3 * square;
+    const Scalar* mid = nullptr;
+    if (fixed)
+    {
+        if (fixed->h_left.size() != square || !fixed->right.empty())
+        {
+            throw std::invalid_argument("Invalid variable-width interval");
+        }
+        left_h = fixed->h_left.data();
+        mid = expand_metric(fixed->midpoint, n, input.data() + square);
+        end_s = expand_metric(fixed->arrival, n, input.data() + 3 * square);
+    }
     const TrialHamiltonian h{input.data(), input.data() + 2 * square};
-    // An inverse square root alone omits the unequal-weight SVD rotation.
-    advance(dt_au, energy_ry, left_c, left_h, nullptr, end_s, nullptr, h, nullptr, &weights);
+    advance(dt_au, energy_ry, left, left_h, mid, end_s, nullptr, h, nullptr, &weights);
 }
 
 void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* left_c, const Scalar* left_h,
@@ -261,6 +271,11 @@ void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* lef
                               const std::vector<double>* weights)
 {
 
+    const int width = weights ? static_cast<int>(weights->size()) : bands;
+    // Keep the maximum-width workspace valid when the next tile is wider.
+    Values small_gram;
+    if (width != bands) { small_gram.resize(std::size_t(width) * width); }
+    auto& metric = width == bands ? gram : small_gram;
     const std::size_t square = std::size_t(n) * n;
     Scalar* a = trial.stage;
     Scalar* b = input.data() + square;
@@ -288,10 +303,10 @@ void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* lef
     }
     else
     {
-        BlasConnector::gemm_cm('N', 'N', n, bands, n, one, b, n, left_c, n, zero, rhs.data(), n);
+        BlasConnector::gemm_cm('N', 'N', n, width, n, one, b, n, left_c, n, zero, rhs.data(), n);
     }
     int info = 0;
-    rt_lapack::gesv(&n, &bands, a, &n, pivots.data(), rhs.data(), &n, &info);
+    rt_lapack::gesv(&n, &width, a, &n, pivots.data(), rhs.data(), &n, &info);
     if (info != 0)
     {
         const std::string message = "Dense k CN ZGESV info=" + std::to_string(info);
@@ -306,13 +321,13 @@ void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* lef
             rhs[i] -= left_c[i];
         }
     }
-    BlasConnector::gemm_cm('N', 'N', n, bands, n, one, end_s, n, rhs.data(), n, zero, tmp.data(), n);
-    BlasConnector::gemm_cm('C', 'N', bands, bands, n, one, rhs.data(), n, tmp.data(), n, zero, gram.data(), bands);
+    BlasConnector::gemm_cm('N', 'N', n, width, n, one, end_s, n, rhs.data(), n, zero, tmp.data(), n);
+    BlasConnector::gemm_cm('C', 'N', width, width, n, one, rhs.data(), n, tmp.data(), n, zero, metric.data(), width);
     // The CN factorization and right operator are dead. Use their slots for
     // E^2 and the transform. The result columns are scratch until the last GEMM.
     if (series)
     {
-        series->used = inverse_root_series(bands, gram.data(), tmp.data(), a, b, result.data(),
+        series->used = inverse_root_series(width, metric.data(), tmp.data(), a, b, result.data(),
                                            series->defect_squared);
     }
     const Scalar* transform = b;
@@ -321,16 +336,16 @@ void DenseKWorkspace::advance(double dt_au, double* energy_ry, const Scalar* lef
     {
         const std::vector<double> equal_weights;
         const auto& occupations = weights ? *weights : equal_weights;
-        spectral = occupied_metric_transform(bands, gram, occupations, 1.0e-12, true, nullptr);
+        spectral = occupied_metric_transform(width, metric, occupations, 1.0e-12, true, nullptr);
         transform = spectral.data();
     }
-    BlasConnector::gemm_cm('N', 'N', n, bands, bands, one, rhs.data(), n, transform, bands,
+    BlasConnector::gemm_cm('N', 'N', n, width, width, one, rhs.data(), n, transform, width,
                            zero, result.data(), n);
 
     if(!energy_ry)return;
     // The caller excludes Eij output. Only its real diagonal is consumed.
-    BlasConnector::gemm_cm('N', 'N', n, bands, n, one, end_h, n, result.data(), n, zero, tmp.data(), n);
-    for (int j = 0; j < bands; ++j)
+    BlasConnector::gemm_cm('N', 'N', n, width, n, one, end_h, n, result.data(), n, zero, tmp.data(), n);
+    for (int j = 0; j < width; ++j)
     {
         double e = 0.0;
         for (int i = 0; i < n; ++i)

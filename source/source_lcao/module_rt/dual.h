@@ -17,6 +17,8 @@ struct Dual {
     int n = 0;
     int tiles = 0;
     int kept = 0;
+    int global_tiles = 0;
+    int layers = 0;
     std::vector<int> global;
     bool compatible = false;
     int idx[27]={};
@@ -69,22 +71,26 @@ struct Dual {
         }
         tiles = static_cast<int>(local.size());
         current = local.data();
-        compatible = tiles > 0 && n == 125 * tiles && global.size() == local.size();
+        compatible = tiles > 0 && n == 125LL * tiles && global.size() == local.size()
+            && global_tiles > 0 && layers > 0;
     }
-    void enable(MPI_Comm comm)
+    bool enable(MPI_Comm comm)
     {
         namespace sampling = module_rt::zone_sampling;
         demand(!active && !capture && current);
         // A rebuilt local panel may have a new address on only one rank.
-        std::vector<int> coverage(sampling::tile_count);
+        int limits[] = {global_tiles, -global_tiles, layers, -layers};
+        Parallel_Reduce::reduce_comm_in_place(limits, 4, MPI_MAX, comm);
+        if (limits[0] != -limits[1] || limits[2] != -limits[3]) { return false; }
+        std::vector<int> coverage(global_tiles);
         for (const int id : global)
         {
             ++coverage[id];
         }
-        Parallel_Reduce::reduce_comm_in_place(coverage.data(), sampling::tile_count, MPI_SUM, comm);
+        Parallel_Reduce::reduce_comm_in_place(coverage.data(), global_tiles, MPI_SUM, comm);
         for (const int count : coverage)
         {
-            demand(count == 1);
+            if (count != 1) { return false; }
         }
         if (geometry != current)
         {
@@ -95,7 +101,7 @@ struct Dual {
                 small.push_back(compress(geometry[i]));
             }
         }
-        std::vector<double> scores(sampling::tile_count);
+        std::vector<double> scores(global_tiles);
         for (int i = 0; i < tiles; ++i)
         {
             const auto& t=geometry[i];double total=0.;
@@ -110,8 +116,8 @@ struct Dual {
             }
             scores[global[i]] = total;
         }
-        Parallel_Reduce::reduce_comm_in_place(scores.data(), sampling::tile_count, MPI_SUM, comm);
-        const auto flags = sampling::exact_tiles(scores);
+        Parallel_Reduce::reduce_comm_in_place(scores.data(), global_tiles, MPI_SUM, comm);
+        const auto flags = sampling::exact_tiles(scores, layers);
         exact.resize(tiles);
         kept = 0;
         for (int i = 0; i < tiles; ++i)
@@ -120,6 +126,7 @@ struct Dual {
             kept += exact[i];
         }
         active=true;
+        return true;
     }
     void disable(int count){
         demand(active && cd==count && cv==count);

@@ -6,46 +6,96 @@
 #include <iostream>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
 #include <vector>
 
 using namespace module_rt::zone_sampling;
 
 namespace
 {
+constexpr int k_count = 8 * 8 * 12;
+constexpr int blocks_z = 8;
+constexpr int tile_count = 12 * 12 * blocks_z;
+constexpr int full_count = tile_count / 4;
+
+std::vector<WeightedPoint> mesh(int nx, int ny, int nz, double offset)
+{
+    std::vector<WeightedPoint> result;
+    for (int k = 0; k < nz; ++k)
+    {
+        for (int j = 0; j < ny; ++j)
+        {
+            for (int i = 0; i < nx; ++i)
+            {
+                result.push_back({{(i + offset) / nx, (j + offset) / ny, (k + offset) / nz,
+                                   1.0 / (nx * ny * nz)}});
+            }
+        }
+    }
+    return result;
+}
+
 void check_k()
 {
+    // Preserve the established 8 x 8 x 12 diagonal exactly.
     std::vector<int> reference;
     for (int id = 0; id < k_count; ++id)
     {
-        const double x = (id % 8) / 8.;
-        const double y = (id / 8 % 8) / 8.;
-        const double z = (id / 64) / 12.;
-        assert(matches(id, x, y, z, 1. / k_count));
-        assert(!matches(id, y, x, z, 1. / 767));
-        assert(!matches(id, x + 0.5, y, z, 1. / k_count));
-        if (id % 8 == (3 * ((id / 8) % 8) + 2 * (id / 64)) % 8)
-        {
-            reference.push_back(id);
-        }
+        if (id % 8 == (3 * ((id / 8) % 8) + 2 * (id / 64)) % 8) { reference.push_back(id); }
     }
-    assert(reference.size() == sample_count);
-    for (int ranks : {1, 2, 3, 4, 5, 7, 8, 11, 17, 97, 768})
+    const auto sample = select_points(mesh(8, 8, 12, 0.0));
+    assert(sample.indices == reference && sample.stride == 8);
+    for (auto points : {mesh(8, 8, 12, 0.0), mesh(6, 6, 6, 0.5), mesh(3, 8, 12, 0.0),
+                        mesh(5, 7, 8, 0.5), mesh(16, 12, 1, 0.0), mesh(12, 12, 4, 0.25)})
     {
-        std::vector<int> ids;
-        for (int rank = 0; rank < ranks; ++rank)
+        const auto expected = select_points(points);
+        assert(expected.indices.size() >= 32);
+        assert(expected.indices.size() * expected.stride == points.size());
+        const int n = static_cast<int>(points.size());
+        for (int ranks : {1, 2, 3, 4, 5, 7, 8, 11, 17, 97, 768})
         {
-            const int start = k_count * rank / ranks;
-            const int end = k_count * (rank + 1) / ranks;
-            const auto local = local_indices(start, end - start);
-            for (int point : local)
+            std::vector<int> ids;
+            for (int rank = 0; rank < ranks; ++rank)
             {
-                assert(point >= 0 && point < end - start);
-                ids.push_back(point + start);
+                const int start = n * rank / ranks;
+                const int end = n * (rank + 1) / ranks;
+                for (const int point : expected.local(start, end - start))
+                {
+                    assert(point >= 0 && point < end - start);
+                    ids.push_back(point + start);
+                }
             }
+            assert(ids == expected.indices);
         }
-        assert(ids == reference);
-        assert(ids.size() * k_stride == k_count);
+        std::reverse(points.begin(), points.end());
+        for (auto& point : points)
+        {
+            for (int i = 0; i < 3; ++i) { point[i] -= point[i] > 0.5 ? 1.0 : 0.0; }
+        }
+        auto permuted = select_points(points).indices;
+        for (int& id : permuted) { id = n - 1 - id; }
+        std::reverse(permuted.begin(), permuted.end());
+        assert(permuted == expected.indices);
+
+        auto other = points;
+        other[1] = other[0];
+        assert(select_points(other).indices.empty());
+        other = points;
+        other[0][3] *= 0.5;
+        assert(select_points(other).indices.empty());
+        other = points;
+        other[1][0] += 0.001;
+        assert(select_points(other).indices.empty());
+        other[1][0] = std::numeric_limits<double>::quiet_NaN();
+        assert(select_points(other).indices.empty());
     }
+    assert(select_points(mesh(4, 4, 4, 0.0)).indices.empty());
+    assert(select_points(mesh(11, 11, 11, 0.0)).indices.empty());
+    assert(select_points({}).indices.empty());
+    bool rejected = false;
+    try { sample.local(-1, 2); }
+    catch (const std::out_of_range&) { rejected = true; }
+    assert(rejected);
 }
 
 void check_mesh()
@@ -70,7 +120,7 @@ void check_mesh()
                 reference[i / 2 * 8 + 2 * rank + i % 2] = 1;
             }
         }
-        const auto mask = exact_tiles(score);
+        const auto mask = exact_tiles(score, blocks_z);
         assert(mask == reference);
         assert(std::accumulate(mask.begin(), mask.end(), 0) == full_count);
         for (int ranks : {1, 2, 3, 4, 5, 8})
@@ -86,13 +136,25 @@ void check_mesh()
                     }
                 }
             }
-            assert(exact_tiles(combined) == reference);
+            assert(exact_tiles(combined, blocks_z) == reference);
         }
     }
 }
 
 void check_policy()
 {
+    assert(return_to_full(2.e-8, .15, 1.e-8));
+    assert(!return_to_full(2.e-8, .25, 1.e-8));
+    assert(!return_to_full(1.e-9, .60, 1.e-8));
+    assert(!return_to_full(std::numeric_limits<double>::infinity(), 0.0, 1.e-8));
+    assert(!return_to_full(.1, std::numeric_limits<double>::quiet_NaN(), 1.e-8));
+    const auto odd = exact_tiles(std::vector<double>(21, 0.0), 3);
+    assert(std::accumulate(odd.begin(), odd.end(), 0) == 6);
+    assert(odd[0] && odd[1] && odd[2] && odd[3] && odd[4] && odd[5]);
+    bool rejected = false;
+    try { exact_tiles({2.0, 1.0, 2.0}, 2); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected);
     Support cfg;
     cfg.zone = cfg.readout = cfg.interval = cfg.paired_grid = cfg.compatible_mesh = true;
     for (bool predict : {false, true})
@@ -121,5 +183,5 @@ int main()
     check_k();
     check_mesh();
     check_policy();
-    std::cout << "96 k, 288 exact tiles, 6 choices and component fallbacks verified\n";
+    std::cout << "Uniform, shifted, permuted and irregular k lists, mesh and policy checks passed\n";
 }

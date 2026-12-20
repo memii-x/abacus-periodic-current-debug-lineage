@@ -1,6 +1,7 @@
 #ifndef MODULE_RT_ZONE_SAMPLING_H
 #define MODULE_RT_ZONE_SAMPLING_H
 
+#include <array>
 #include <vector>
 
 namespace module_rt
@@ -10,10 +11,23 @@ namespace zone_sampling
 {
 enum class Handoff { Off, Check, Fast };
 
+// Fractional coordinates and the weight of one occupied band. Never
+// modify the host list or the weights of a full propagation.
+using WeightedPoint = std::array<double, 4>;
+
+struct Sample
+{
+    int count = 0;
+    int stride = 0;
+    std::vector<int> indices;
+    std::vector<int> local(int first, int length) const;
+};
+
 struct Policy
 {
-    Handoff handoff;
-    bool micro;
+    Handoff handoff = Handoff::Off;
+    bool micro = false;
+    Sample sample;
 };
 
 struct Support
@@ -28,15 +42,9 @@ struct Support
 
 Policy choose(const Support& support, const char* handoff);
 
-constexpr int k_count = 8 * 8 * 12;
-constexpr int k_stride = 8;
-constexpr int sample_count = k_count / k_stride;
-constexpr int blocks_z = 8;
-constexpr int tile_count = 12 * 12 * blocks_z;
-constexpr int full_count = tile_count / 4;
-bool matches(int id, double x, double y, double z, double weight);
-std::vector<int> local_indices(int first, int count);
-std::vector<int> exact_tiles(const std::vector<double>& scores);
+Sample select_points(const std::vector<WeightedPoint>& points);
+std::vector<int> exact_tiles(const std::vector<double>& scores, int layers);
+bool return_to_full(double correction, double contraction, double threshold);
 } // namespace zone_sampling
 } // namespace module_rt
 #endif

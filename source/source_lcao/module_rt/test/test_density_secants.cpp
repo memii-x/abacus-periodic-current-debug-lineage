@@ -1135,7 +1135,7 @@ TEST(GridCutsTest, SplitUnevenSlabsWithEmptyOwners)
     const ModuleGint::GridCuts cuts(8, 8, nz, widths);
     std::vector<GridBox> src, dst;
     EXPECT_FALSE(cuts.plan(3, src, dst));
-    for (const int ranks : {2,4,8})
+    for (const int ranks : {2,4,8,16})
     {
         ASSERT_TRUE(cuts.plan(ranks, src, dst));
         ASSERT_EQ(src.size(), ranks);

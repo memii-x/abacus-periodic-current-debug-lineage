@@ -9,6 +9,7 @@
 namespace module_rt
 {
 struct FixedSewingStep;
+namespace zone_sampling { struct Sample; }
 using ZoneBlocks = std::vector<ZoneScalar>;
 
 // Coefficients and energies for this rank's consecutive k points only.
@@ -89,7 +90,8 @@ class ZoneMath
     {
         return !plane_ && !shape_.points.empty() && graphs_.h.kind() == ZoneBasis::Scalar;
     }
-    void probe(const ZoneBlocks&,const ZoneBlocks&,std::vector<double>&);
+    void probe(const ZoneBlocks& h, const ZoneBlocks& anchor, const zone_sampling::Sample& sample,
+               std::vector<double>& out);
 
   private:
     friend class ZoneMathRecoveryTest;
@@ -103,7 +105,6 @@ class ZoneMath
         ZoneBlocks output;
         std::vector<double> phase;
     };
-    Table phases(const ZoneMap& graph, const ZoneVector& field, bool old) const;
     void fold_blocks(const ZoneMap&, const Table&, const ZoneBlocks&, int, const int*, bool);
     void fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot, const int* ids);
     void sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous,

@@ -959,7 +959,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     auto& route=ac::shared();
     using module_rt::zone_sampling::Handoff;
     const bool handoff = interval.handoff != Handoff::Off;
-    bool micro_enabled = interval.micro;
+    const bool micro_enabled = interval.micro;
+    bool sample_grid = micro_enabled;
     const bool moving = use_td_moving_gauge && istep > 0 && this->inp_->estep_per_md > 1;
     if ((estep == 0 || moving) && (handoff || micro_enabled))
     {
@@ -1475,7 +1476,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             this->p_hamilt->updateHk(0);
         }
 #endif
-        const bool take = micro_enabled && iter <= 2;
+        const bool take = sample_grid && iter <= 2;
         if(take)spatial_probe::dual().start(this->chr.rho,this->chr.nrxx);
 
         // 4) Use Hamiltonian to obtain charge density
@@ -1529,7 +1530,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         {
             int missing = !spatial_probe::dual().complete(this->chr.rho);
             Parallel_Reduce::reduce_all(missing);
-            micro_enabled = missing == 0;
+            // A different FFT slab or an empty panel does not invalidate
+            // a physical k subset. Use the full grid for its trial maps.
+            sample_grid = missing == 0;
         }
 
         if (trace.is_open())
@@ -1651,14 +1654,19 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             && iter <= 2 && iter < this->maxniter)
         {
             const auto start=ac::now();
-            spatial_probe::dual().enable(this->pv.comm());
+            auto& grid_trial = spatial_probe::dual();
+            sample_grid = sample_grid && grid_trial.enable(this->pv.comm());
             const auto n=this->chr.nrxx;
             for(int j=0;j<4;++j)
                 std::copy_n(this->chr.rho_save[j],n,this->chr.rho[j]);
             this->pelec->pot->update_from_charge(&this->chr,&ucell);
             if(iter==1)mix_trial.save(mix_trial.y0,this->chr.rho,n);
             const bool follow = moving || this->drho * mix_trial.rate >= this->scf_thr;
-            const int micro = iter == 1 ? 3 : int(follow);
+            int micro = iter == 1 ? 3 : int(follow);
+            // At an ionic endpoint SCC forces depend on the last input
+            // potential. Preserve the full response sequence on this step.
+            const bool interior = moving && estep + 1 < estep_max;
+            const bool adapt = interior && input.scf_thr_type == 2 && iter == 1 && input.nelec > 0.0;
             const double anchor=ac::now();
             double pack=0,solve=0,grid=0;
             for(int i=0;i<micro;++i)
@@ -1669,7 +1677,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                 this->p_hamilt->updateHk(this->kv.get_nks()-1);
                 auto* ham=static_cast<hamilt::HamiltLCAO<std::complex<double>,TR>*>(this->p_hamilt);
                 const auto fold=ac::now();
-                this->zone_->probe(*module_rt::complex_bank(ham->getHR()),*this->dmat.dm);
+                this->zone_->probe(*module_rt::complex_bank(ham->getHR()), *this->dmat.dm, interval.sample);
                 const auto rho=ac::now();
                 LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr,
                                     this->inp_->nelec, ucell.omega, false);
@@ -1680,16 +1688,29 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                     mix_trial.save(mix_trial.estimate,this->chr.rho,n);
                 }
                 if(iter==1&&i==2)mix_trial.save(mix_trial.third,this->chr.rho,n);
+                if (adapt && i < 2)
+                {
+                    const double scale = ucell.omega / this->pw_rho->nxyz / input.nelec;
+                    const bool second = i == 1;
+                    const auto comm = this->pv.comm();
+                    const double delta = mix_trial.predicted_change(second, scale, comm);
+                    const double decay = second ? mix_trial.rate : delta / this->drho;
+                    if (module_rt::zone_sampling::return_to_full(delta, decay, this->scf_thr))
+                    {
+                        micro = i + 1;
+                    }
+                }
                 this->pelec->pot->update_from_charge(&this->chr,&ucell);
                 pack+=fold-init;solve+=rho-fold;grid+=ac::now()-rho;
             }
-            spatial_probe::dual().disable(micro);
+            if (sample_grid) { grid_trial.disable(micro); }
             std::ostringstream info;
             info << std::scientific << std::setprecision(11) << "TD_PROBE q=" << totstep << " it=" << iter
-                << " anchor_k=" << module_rt::zone_sampling::k_count
-                << " sample=" << (micro ? module_rt::zone_sampling::sample_count : 0)
-                << " exact_blocks=" << spatial_probe::dual().kept
-                << " compact_blocks=" << spatial_probe::dual().tiles - spatial_probe::dual().kept
+                << " anchor_k=" << interval.sample.count
+                << " sample=" << (micro ? interval.sample.indices.size() : 0)
+                << " grid=" << (sample_grid ? "paired" : "full")
+                << " exact_blocks=" << (sample_grid ? grid_trial.kept : grid_trial.tiles)
+                << " compact_blocks=" << (sample_grid ? grid_trial.tiles - grid_trial.kept : 0)
                 << " repeats=" << micro << " begin_s=" << (anchor-start)
                 << " hr_s=" << pack << " delta_s=" << solve << " rho_v_s=" << grid << " total_s=" << ac::now()-start;
             std::cout<<info.str()<<std::endl;
@@ -2323,14 +2344,20 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         }
         facts.joint = (history && prediction && std::string(prediction) == "joint")
                       || motion == module_rt::zone_policy::Motion::Predict;
-        facts.compatible_mesh = facts.joint && this->kv.get_nks() == sampling::k_count
-                                && this->pelec->wg.nr == sampling::k_count && this->pelec->wg.nc > 0
-                                && this->pw_rho->nxyz == sampling::tile_count * 125;
-        for (int k = 0; facts.compatible_mesh && k < sampling::k_count; ++k)
+        const int nk = this->kv.get_nks();
+        sampling::Sample sample;
+        if (facts.zone && facts.joint && facts.interval && facts.paired_grid && this->pelec->wg.nr == nk
+            && this->pelec->wg.nc > 0 && this->kv.kvec_d.size() >= static_cast<std::size_t>(nk))
         {
-            const auto& point = this->kv.kvec_d[k];
-            const double weight = this->pelec->wg(k, 0);
-            facts.compatible_mesh = sampling::matches(k, point.x, point.y, point.z, weight);
+            std::vector<sampling::WeightedPoint> points;
+            points.reserve(nk);
+            for (int k = 0; k < nk; ++k)
+            {
+                const auto& point = this->kv.kvec_d[k];
+                points.push_back({{point.x, point.y, point.z, this->pelec->wg(k, 0)}});
+            }
+            sample = sampling::select_points(points);
+            facts.compatible_mesh = !sample.indices.empty();
         }
         const char* request = std::getenv("TD_HANDOFF");
         if (automatic && !request) { request = "fast"; }
@@ -2340,6 +2367,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
                          interval.handoff != sampling::Handoff::Fast};
         Parallel_Reduce::reduce_all(missing, 3);
         interval.micro = missing[0] == 0;
+        if (interval.micro) { interval.sample = std::move(sample); }
         if (missing[1] && missing[2])
         {
             interval.handoff = sampling::Handoff::Off;
@@ -2994,7 +3022,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     }
     // Ordinary scalar hybrid propagation consumes the real-space snapshot.
     // Refresh the arrival operator and retain every wavefunction column.
-    // A response worker, checkpoint or explicit H/S export keeps the dense copy.
+    // The scalar checkpoint writes the full wave and charge history. It
+    // never consumes the dense k-space history. Keep it for matrix exports.
     if (conv_esolver && !replay && !save_endpoint && this->zone_ && this->zone_->feedback()
         && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && input.td_stype == 2 && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
@@ -3002,7 +3031,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         && !input.dft_plus_u && !input.deepks_scf && !this->exx_info_.info_global.cal_exx
         && !input.berry_phase && !input.td_sewing_diagnostics
         && input.out_hsk[0] == 0 && input.out_hsr[0] == 0
-        && (input.out_freq_td <= 0 || istep % input.out_freq_td != 0))
+        && (input.out_freq_td <= 0 || istep % input.out_freq_td != 0
+            || !module_rt::zone_policy::needs_matrix_output(input)))
     {
         const char* option = std::getenv("ABACUS_RT_HISTORY");
         const auto& previous = this->real_space_hs_history_;

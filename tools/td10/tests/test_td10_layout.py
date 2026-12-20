@@ -72,7 +72,7 @@ class LayoutTest(unittest.TestCase):
         self.run_case("md_restart 1\ntd_kpoint_symmetry 1", None, "Native restart")
         self.run_case("td_scf_thr nan", None, "must be finite")
 
-    def test_gaussian_uses_host_policy(self):
+    def test_gaussian_large_band_count(self):
         gauss = "smearing_method gaussian\nnbands 24\nscf_thr 1e-6\nnz 375"
         self.run_case(gauss, "8 8", "Gaussian, dense", cores=64, mesh="18 18 1")
         self.run_case(gauss, "4 8", "Gaussian, conservative")
@@ -92,6 +92,17 @@ class LayoutTest(unittest.TestCase):
             self.run_case(info, "4 8", "uneven shallow", orbital=header)
         self.run_case(info+"\nbz 5", "4 8", "uneven shallow", orbital=wide)
         self.run_case(info+"\nnbands 2", "4 8", "band blocks", orbital=wide)
+
+    def test_gaussian_short_solves(self):
+        info = "smearing_method gaussian\nnbands 14\nnz 50\norbital_dir OrbDir\ntd_scf_thr 1e-8"
+        wide = ("Radius Cutoff(a.u.) 9\nNumber of Sorbital--> 2\nNumber of Porbital--> 2\n"
+                "Number of Dorbital--> 2\nNumber of Forbital--> 1\n")
+        self.run_case(info, "8 4", "narrow bands", orbital=wide, mesh="6 6 6")
+        self.run_case(info, "16 4", "narrow bands", cores=64, orbital=wide, mesh="7 7 7")
+        self.run_case(info, "4 16", "conservative", cores=64, orbital=wide, mesh="4 4 4")
+        self.run_case(info, "4 16", "conservative", cores=64, mesh="7 7 7")
+        for item in ("nbands 24", "bz 5", "nz 30", "symmetry 0", "mixing_tau 1"):
+            self.run_case(info+"\n"+item, "4 16", "conservative", cores=64, orbital=wide, mesh="7 7 7")
 
     def test_force_and_k_balance(self):
         one = "estep_per_md 1\nnbands 100\ncal_force 1\nnz 480"

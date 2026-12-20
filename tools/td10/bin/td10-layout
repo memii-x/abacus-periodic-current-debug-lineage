@@ -156,15 +156,27 @@ def scalar_teams(cores, inp, nk, threshold):
     ordinary_tiles = (inp.get("symmetry") == "-1" and inp.get("md_type") == "nve"
                       and not any(positive_int(inp, k) for k in ("bx", "by", "bz")))
     reason = "ordinary scalar grid"
+    retiled = False
     if inp.get("smearing_method") == "gaussian":
-        # Gaussian trials use the host mixer even at tight thresholds.
-        # Do not infer a truncated band count from the smearing type.
+        # The frozen weights and actual occupied widths are not yet known.
+        # Use the requested band count only as an upper bound.
         goal = 4
         reason = "Gaussian, conservative starting layout"
         if (cores == 64 and moving and nk >= 64 and layers8 and layers8 >= 16
                 and bands >= 4 and ordinary_tiles):
             goal = 8
             reason = "Gaussian, dense k mesh and enough grid groups for 8 ranks"
+        # Short per-k solves scale by keeping several independent k points
+        # on each four-thread team. Shallow extended panels can be retiled.
+        # Reserve at least eight k points and 1.5 tile groups per team.
+        teams = cores // 4
+        if (cores in (32, 64) and moving and ordinary_tiles and 4 <= bands <= 16
+                and nz and nk >= 8 * teams):
+            capacity = retile_capacity(inp, nz, teams)
+            if capacity and 2 * capacity >= 3 * teams:
+                goal = teams
+                retiled = True
+                reason = "Gaussian, narrow bands and retiling possible up to %d z groups" % capacity
     elif cores == 32 and moving:
         if threshold > 1.e-8:
             reason += ", moving substeps with RT threshold > 1e-8 (max 4 MPI)"
@@ -185,12 +197,12 @@ def scalar_teams(cores, inp, nk, threshold):
         if cores == 32 and bands >= 48 and 64 <= nk < 128:
             goal = 4
             reason = "many bands and force every electronic step"
-    while nz and goal > 1:
+    while nz and goal > 1 and not retiled:
         layers = z_layers(nz, goal, bz)
         if layers is None or layers >= goal:
             break
         goal //= 2
-    if nz and goal == 8 and cores == 32:
+    if nz and goal == 8 and cores == 32 and not retiled:
         layers = z_layers(nz, goal, bz)
         if layers and layers < 2*goal and layers % goal:
             # For small band blocks, fewer threads per rank can repay
@@ -245,14 +257,14 @@ def choose(cores, inp, site):
         if os.getenv("ABACUS_RT_ZONE", "auto") == "auto" and not any(
                 k in os.environ for k in ("ABACUS_RT_SLAB", "ABACUS_RT_GRID")):
             goal, reason = scalar_teams(cores, inp, nk, threshold)
-    choices = [n for n in (1, 2, 4, 8) if n <= goal and cores % n == 0 and (n == 1 or cores // n >= 2)]
+    choices = [n for n in (1, 2, 4, 8, 16) if n <= goal and cores % n == 0 and (n == 1 or cores // n >= 2)]
     # The LCAO block-cyclic grid needs at least one band block per
     # process column even at the minimum block size (two for spinors).
     bands = positive_int(inp, "nbands")
     if bands > 0 and inp.get("basis_type") == "lcao":
         block = 2 if inp.get("nspin") == "4" else 1
         blocks = (bands + block - 1) // block
-        columns = {1: 1, 2: 2, 4: 2, 8: 4}
+        columns = {1: 1, 2: 2, 4: 2, 8: 4, 16: 4}
         usable = [n for n in choices if columns[n] <= blocks]
         if max(usable) < max(choices):
             reason = "limited by the number of band blocks"

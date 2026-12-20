@@ -68,7 +68,8 @@ class ZoneStep
                            const CollinearBanks& banks, Density& target,
                            const Wave& previous, Wave& wave, ModuleBase::matrix& energies);
     void propose(int iteration, const ZoneBanks& banks, Wave& wave, ModuleBase::matrix& energies);
-    void probe(const hamilt::HContainer<ZoneScalar>& fresh,Density& target);
+    void probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& target,
+               const zone_sampling::Sample& sample);
     // Returns true only when this trial's representative DMK has been supplied.
     bool representative_dmk(int step, int iteration, const ModuleBase::matrix& weights,
                             const Wave& wave, Density& target, std::ostream& log) const;

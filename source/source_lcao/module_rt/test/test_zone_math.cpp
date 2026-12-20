@@ -2,6 +2,7 @@
 #include "source_base/matrix.h"
 #include "source_lcao/module_rt/zone_columns.h"
 #include "source_lcao/module_rt/zone_math.h"
+#include "source_lcao/module_rt/zone_sampling.h"
 #include "source_lcao/module_rt/fixed_sewing_frame.h"
 #include "source_lcao/module_rt/zone_wave.h"
 #include "source_base/parallel_global.h"
@@ -478,6 +479,29 @@ void check_moving_columns(bool weighted)
     ASSERT_EQ(out.coefficients.size(), 4u * nk);
     ASSERT_EQ(out.energies.size(), 2u * nk);
     ASSERT_EQ(out.pauli.size(), 4u);
+    ZoneMath bound(shape, graphs, fields);
+    bound.set_connection({0., {0., .12}, {0., -.03}, 0.});
+    bound.bind_interval(s, old_h, old_s, previous, false);
+    ZoneTrial cached;
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        bound.propose_interval(h, cached);
+        ASSERT_EQ(cached.coefficients.size(), out.coefficients.size());
+        ASSERT_EQ(cached.energies.size(), out.energies.size());
+        ASSERT_EQ(cached.pauli.size(), out.pauli.size());
+        for (std::size_t i = 0; i < out.coefficients.size(); ++i)
+        {
+            EXPECT_LE(std::abs(cached.coefficients[i] - out.coefficients[i]), 1.e-13);
+        }
+        for (std::size_t i = 0; i < out.energies.size(); ++i)
+        {
+            EXPECT_NEAR(cached.energies[i], out.energies[i], 1.e-13);
+        }
+        for (std::size_t i = 0; i < out.pauli.size(); ++i)
+        {
+            EXPECT_NEAR(cached.pauli[i], out.pauli[i], 1.e-13);
+        }
+    }
     double density[4] = {};
     for (int k = 0; k < nk; ++k)
     {
@@ -529,7 +553,7 @@ TEST(ZoneMath, InvalidWeightedPrefixAndUnsupportedReuse)
     EXPECT_THROW(ZoneMath(shape, graphs, fields, true, false), std::invalid_argument);
     EXPECT_THROW(ZoneMath(shape, graphs, fields, false, true), std::invalid_argument);
     ZoneMath full(shape, graphs, fields);
-    EXPECT_THROW(full.bind_interval({1.}, {0.}, {1.}, {1.}, false), std::invalid_argument);
+    EXPECT_THROW(full.bind_interval({1.}, {0.}, {1.}, {1.}, true), std::invalid_argument);
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const std::vector<std::vector<double>> bad{{}, {0.}, {-.2}, {nan}, {.1, .3}};
     for (const auto& prefix : bad)
@@ -683,6 +707,88 @@ static void check_interval(module_rt::ZoneBasis kind)
             {
                 EXPECT_NEAR(out.pauli[i], ref.pauli[i], 1.e-12);
             }
+        }
+    }
+}
+
+TEST(ZoneMath, ResponseUsesPhysicalSubsetAndLeavesNextFullMapIntact)
+{
+    using namespace module_rt;
+    // The subset is defined on a shifted 6^3 grid. Test a nonzero
+    // global offset, a short tail and an owner with no sampled points.
+    std::vector<zone_sampling::WeightedPoint> points;
+    const int nk = 216;
+    for (int i = 0; i < nk; ++i)
+    {
+        points.push_back({{(i % 6 + .5) / 6, ((i / 6) % 6 + .5) / 6, (i / 36 + .5) / 6, 1.0 / nk}});
+    }
+    const auto sample = zone_sampling::select_points(points);
+    ASSERT_EQ(sample.indices.size(), 36u);
+    const std::vector<int> records = {12,1, 0,0,2,2,3, 0,1,0,1, 0,0,0, -1,1,0, 1,-1,0};
+    const ZoneMap map(2, records, 0, ZoneBasis::Spinor);
+    const ZoneGeometry graphs{map, map, map, map, map};
+    const ZonePhases fields{{1,0,0}, {0,1,0}, {0,0,1}, 2, {.13,-.02,0}, {.17,.01,0}};
+    ZoneBlocks s;
+    ZoneBlocks h;
+    map.unpack({1,0,0,1, .005,0,0,.005, .005,0,0,.005}, s);
+    map.unpack({.15,{.02,.04},{.02,-.04},-.2, .08,.12,.13,.04, .08,.13,.12,.04}, h);
+    auto changed = h;
+    changed[4] += .043;
+    changed[7] -= .028;
+    for (int length : {1, 17, 214})
+    {
+        ZoneDimensions all{2,1,1,.1,{},{}};
+        ZoneDimensions subset{2,1,0,.1,{},{}};
+        ZoneBlocks full_left;
+        ZoneBlocks sampled_left;
+        const auto local = sample.local(1, length);
+        if (length == 1) { ASSERT_TRUE(local.empty()); }
+        for (int i = 0; i < length; ++i)
+        {
+            const auto& p = points[i + 1];
+            all.points.emplace_back(p[0],p[1],p[2]);
+            all.weights.push_back(p[3]);
+            full_left.emplace_back(.55,.002*i);
+            full_left.emplace_back(.003*i,.2);
+            if (std::binary_search(local.begin(), local.end(), i))
+            {
+                subset.points.push_back(all.points.back());
+                subset.weights.push_back(p[3] * sample.stride);
+                sampled_left.insert(sampled_left.end(), full_left.end() - 2, full_left.end());
+            }
+        }
+        ZoneMath trial(all, graphs, fields, true, false);
+        trial.bind_interval(s, h, s, full_left, true);
+        ZoneTrial anchor;
+        ZoneTrial after;
+        ZoneTrial exact;
+        trial.propose_interval(h, anchor);
+        std::vector<double> delta;
+        trial.probe(changed, anchor.coefficients, sample, delta);
+        if (local.empty())
+        {
+            for (const auto value : delta) { EXPECT_EQ(value, 0.0); }
+        }
+        else
+        {
+            ZoneMath sampled(subset, graphs, fields);
+            ZoneTrial first;
+            ZoneTrial second;
+            sampled.propose({h, s, h, s}, sampled_left, first);
+            sampled.propose({changed, s, h, s}, sampled_left, second);
+            ASSERT_EQ(delta.size(), first.pauli.size());
+            for (std::size_t j = 0; j < delta.size(); ++j)
+            {
+                EXPECT_NEAR(delta[j], second.pauli[j] - first.pauli[j], 1.e-12);
+            }
+        }
+        trial.propose_interval(changed, after);
+        ZoneMath reference(all, graphs, fields);
+        reference.propose({changed, s, h, s}, full_left, exact);
+        ASSERT_EQ(after.pauli.size(), exact.pauli.size());
+        for (std::size_t j = 0; j < after.pauli.size(); ++j)
+        {
+            EXPECT_NEAR(after.pauli[j], exact.pauli[j], 1.e-12);
         }
     }
 }

@@ -241,6 +241,13 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
                 for (int b = 0; b < frame.bands; ++b)
                 {
                     frame.weights.push_back(weights(k, b));
+                    // A rectangular transfer can include an unpropagated tail.
+                    // Clear it only in this scratch copy before the H/S solves.
+                    if (weights(k, b) == 0.0)
+                    {
+                        const std::size_t offset = i * extent + std::size_t(b) * frame.n;
+                        std::fill_n(columns.data() + offset, frame.n, ZoneScalar{});
+                    }
                 }
             }
             if (rows.empty()) { continue; }

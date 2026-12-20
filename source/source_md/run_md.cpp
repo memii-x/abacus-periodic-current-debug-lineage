@@ -4,6 +4,7 @@
 #include "source_lcao/module_rt/zone_policy.h"
 #include "source_base/spatial_kernel_scope.h"
 #include "source_basis/module_pw/stick_scope.h"
+#include <chrono>
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -98,6 +99,11 @@ void md_line(MDCell& mdcell,
 {
     ModuleBase::TITLE("Run_MD", "md_line");
     ModuleBase::timer::start("Run_MD", "md_line");
+    // Keep the same interval even when the percentage-filtered timer
+    // table omits a short setup in a long propagation.
+    using WallClock = std::chrono::steady_clock;
+    const auto start = WallClock::now();
+    double setup_seconds = 0.0;
     ModuleIO::CurrentStreams current_streams;
     /// determine the md_type
     MD_base* mdrun = nullptr;
@@ -215,7 +221,9 @@ void md_line(MDCell& mdcell,
 
         if (mdrun->step_ == 0)
         {
+            const auto before_setup = WallClock::now();
             mdrun->setup(p_esolver, param_in.globalv.global_readin_dir, decomp);
+            setup_seconds += std::chrono::duration<double>(WallClock::now() - before_setup).count();
         }
         else
         {
@@ -346,6 +354,12 @@ void md_line(MDCell& mdcell,
     ModuleBase::timer::end("Run_MD", "close_current");
     if (close_failed) { ModuleBase::WARNING_QUIT("Run_MD", "Cannot close per-k current files"); }
     ModuleBase::timer::end("Run_MD", "md_line");
+    if (my_rank == 0 && input.esolver_type == "tddft")
+    {
+        const double elapsed = std::chrono::duration<double>(WallClock::now() - start).count();
+        std::printf("RT_MD_TIMING md_line=%.9f setup=%.9f advance=%.9f\n",
+                    elapsed, setup_seconds, elapsed - setup_seconds);
+    }
     return;
 }
 

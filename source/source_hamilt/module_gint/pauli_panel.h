@@ -62,7 +62,9 @@ struct PauliPanel
 bool panel_density_13(const PanelTile& tile, const double* dm, double* work, double* rho);
 
 void panel_diagonal(double* block, int n);
-void panel_merge(const std::vector<std::vector<double>>& partial, double* const* target,
-                 int rows, int cols, std::size_t offset, std::size_t reverse, std::size_t size);
+// The target pointers start at the native block. Both offsets address the
+// packed buffers in spatial elements. A missing reverse equals size.
+void panel_merge_block(const std::vector<std::vector<double>>& partial, double* const* target,
+                       int rows, int cols, std::size_t offset, std::size_t reverse, std::size_t size);
 } // namespace ModuleGint
 #endif

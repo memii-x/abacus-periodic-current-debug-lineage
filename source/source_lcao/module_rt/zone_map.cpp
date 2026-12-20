@@ -241,7 +241,11 @@ void ZoneMap::unpack(const std::vector<ZoneScalar>& values, std::vector<ZoneScal
         throw std::invalid_argument("Zone operator length");
     }
     out.resize(values.size());
-    for (std::size_t i = 0; i < values.size(); ++i)
+    // The checked AO permutation gives each destination exactly one writer.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(values.size() >= 65536)
+#endif
+    for (int i = 0; i < static_cast<int>(values.size()); ++i)
     {
         out[permutation_[i]] = values[i];
     }
@@ -387,24 +391,40 @@ bool real_banks()
 
 // A permutation depends only on the complete rank-ordered AO description.
 // No pointers, communicator or operator values survive from an earlier call.
-struct ScalarIndex
+struct RecentGraphs
 {
-    int rank = -1;
-    int basis = 0;
-    std::vector<int> keys;
-    ZoneMap mapping;
-
-    const ZoneMap& lookup(int n, int owner, const std::vector<int>& records)
+    struct Entry
     {
-        if (rank != owner || basis != n || keys != records)
+        int rank = -1;
+        int basis = 0;
+        std::vector<int> keys;
+        std::shared_ptr<const ZoneMap> map;
+    };
+    // H and S can have different image sets. A rebuilt layout may evict
+    // either entry without invalidating a live map on the previous endpoint.
+    std::array<Entry, 2> entries;
+    int recent = 0;
+
+    std::shared_ptr<const ZoneMap> lookup(int n, int owner, std::vector<int> records, ZoneBasis kind)
+    {
+        for (int j = 0; j < 2; ++j)
         {
-            rank = -1;
-            mapping = ZoneMap(n, records, owner, ZoneBasis::Scalar);
-            keys = records;
-            basis = n;
-            rank = owner;
+            const auto& entry = entries[j];
+            if (entry.map && entry.rank == owner && entry.basis == n
+                && entry.map->kind() == kind && entry.keys == records)
+            {
+                recent = j;
+                return entry.map;
+            }
         }
-        return mapping;
+        auto next = std::make_shared<const ZoneMap>(n, records, owner, kind);
+        recent = 1 - recent;
+        auto& entry = entries[recent];
+        entry.keys = std::move(records);
+        entry.basis = n;
+        entry.rank = owner;
+        entry.map = next;
+        return next;
     }
 };
 
@@ -475,16 +495,15 @@ ZoneLayout<T>::ZoneLayout(const hamilt::HContainer<T>& local, const Parallel_Orb
     int size = 0;
     int rank = 0;
     Parallel_Reduce::communicator_info(layout_.comm(), size, rank);
-    const auto records = Parallel_Reduce::allgather_comm(local_keys_, layout_.comm());
+    auto records = Parallel_Reduce::allgather_comm(local_keys_, layout_.comm());
     const int n = layout_.get_global_row_size();
-    if (kind == ZoneBasis::Scalar && real_banks())
+    if (real_banks())
     {
-        // Only the latest graph, so a new decomposition cannot grow the cache.
-        static thread_local ScalarIndex previous;
-        map_ = previous.lookup(n, rank, records);
+        static thread_local RecentGraphs previous;
+        map_ = previous.lookup(n, rank, std::move(records), kind);
         return;
     }
-    map_ = ZoneMap(n, records, rank, kind);
+    map_ = std::make_shared<const ZoneMap>(n, records, rank, kind);
 }
 
 template<class T>
@@ -528,35 +547,35 @@ void ZoneLayout<ZoneScalar>::gather(const hamilt::HContainer<ZoneScalar>& local,
 {
     const auto packed = values(local);
     const auto gathered = Parallel_Reduce::allgather_comm(packed, layout_.comm());
-    map_.unpack(gathered, out);
+    map_->unpack(gathered, out);
 }
 
 template<>
 void ZoneLayout<double>::gather(const hamilt::HContainer<double>& local, std::vector<ZoneScalar>& out) const
 {
     const auto real = values(local);
-    int exchange_real = map_.kind() == ZoneBasis::Scalar && real_banks();
-    if (map_.kind() == ZoneBasis::Scalar)
+    int exchange_real = map_->kind() == ZoneBasis::Scalar && real_banks();
+    if (map_->kind() == ZoneBasis::Scalar)
     {
         // MPI type signatures must agree even with dissimilar rank environments.
         Parallel_Reduce::reduce_comm_in_place(&exchange_real, 1, MPI_MIN, layout_.comm());
     }
     if (exchange_real)
     {
-        map_.unpack_real(Parallel_Reduce::allgather_comm(real, layout_.comm()), out);
+        map_->unpack_real(Parallel_Reduce::allgather_comm(real, layout_.comm()), out);
         return;
     }
     const std::vector<ZoneScalar> packed(real.begin(), real.end());
     const auto gathered = Parallel_Reduce::allgather_comm(packed, layout_.comm());
-    map_.unpack(gathered, out);
+    map_->unpack(gathered, out);
 }
 
 template<class T>
 void ZoneLayout<T>::distribute(std::vector<double>& contributions, std::vector<double>& local) const
 {
-    const int size = map_.size();
+    const int size = map_->size();
     Parallel_Reduce::reduce_comm_in_place(contributions.data(), size, MPI_SUM, layout_.comm());
-    map_.extract(contributions, local);
+    map_->extract(contributions, local);
 }
 
 template class ZoneLayout<ZoneScalar>;
