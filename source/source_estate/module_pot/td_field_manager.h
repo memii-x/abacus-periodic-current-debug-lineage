@@ -46,6 +46,8 @@ class TDFieldManager
     const ModuleBase::Vector3<double>& A_right_ha() const;
     /** @brief Return the endpoint average or supplied file sample used for propagation, in Hartree units. */
     const ModuleBase::Vector3<double>& A_prop_ha() const;
+    /// Field used for the last completed interval, for the isolated C5 comparison.
+    const ModuleBase::Vector3<double>& previous_A_prop_ha() const;
     /** @brief Coefficient-state A: integrated endpoint, or legacy file-sample alias.
      * A file of stage samples cannot supply an independently resolved endpoint.
      */
@@ -117,6 +119,7 @@ class TDFieldManager
     ModuleBase::Vector3<double> A_left_ha_;
     ModuleBase::Vector3<double> A_right_ha_;
     ModuleBase::Vector3<double> A_prop_ha_;
+    ModuleBase::Vector3<double> previous_A_prop_ha_;
     ModuleBase::Vector3<double> efield_ha_;
     void sample_field(const int step);
     void select_A_prop();

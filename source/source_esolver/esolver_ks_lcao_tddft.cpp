@@ -2421,7 +2421,12 @@ void ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>::propose_zone(
     auto* ham = static_cast<hamilt::HamiltLCAO<std::complex<double>, double>*>(this->p_hamilt);
     const auto h = ham->getHR_vector();
     module_rt::ZonePhases fields{cell.a1, cell.a2, cell.a3, cell.lat0,
-                                 td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha(), {}};
+                                 td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha(), {}, {}};
+    const char* fold = std::getenv("TD10_C5_FOLD");
+    if (fold && std::string(fold) == "previous")
+    {
+        fields.history_stage = std::make_shared<const module_rt::ZoneVector>(td_field_manager_->previous_A_prop_ha());
+    }
     if (frame && iteration == 1)
     {
         fields.frame = std::make_shared<const module_rt::FixedSewingStep>(*frame);

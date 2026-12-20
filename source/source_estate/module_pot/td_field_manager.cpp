@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -152,9 +153,15 @@ void TDFieldManager::advance_interval(const int left_step, const int sample_step
     {
         ModuleBase::WARNING_QUIT("TDFieldManager::prepare_interval", "Invalid field interval sequence.");
     }
+    previous_A_prop_ha_ = A_prop_ha_;
     A_left_ha_ = A_right_ha_;
     if (A_samples_ha_.empty() && enabled_ && activation_step >= start_step_ && activation_step <= end_step_)
     {
+        // C5 diagnostic only. Leave the E sample, activation and checkpoint labels unchanged.
+        const char* interval = std::getenv("TD10_C5_INTERVAL");
+        const bool shift = gauge_ == 2 && sample_step == left_step + 1
+                           && interval && std::string(interval) == "next";
+        const int first = shift ? sample_step : left_step;
         for (const TDField& field: fields_)
         {
             const int subdivisions = field.subdivisions();
@@ -162,8 +169,8 @@ void TDFieldManager::advance_interval(const int left_step, const int sample_step
             std::vector<double> samples(subdivisions + 1);
             for (int node = 0; node <= subdivisions; ++node)
             {
-                const double time_ha = (left_step + static_cast<double>(node) / subdivisions) * dt_ha_;
-                const TDFieldSample sample(left_step, node, subdivisions, time_ha);
+                const double time_ha = (first + static_cast<double>(node) / subdivisions) * dt_ha_;
+                const TDFieldSample sample(first, node, subdivisions, time_ha);
                 samples[node] = field.electric_field(sample);
             }
             double integral = 0.0;
@@ -344,6 +351,10 @@ const ModuleBase::Vector3<double>& TDFieldManager::A_right_ha() const
 const ModuleBase::Vector3<double>& TDFieldManager::A_prop_ha() const
 {
     return A_prop_ha_;
+}
+const ModuleBase::Vector3<double>& TDFieldManager::previous_A_prop_ha() const
+{
+    return previous_A_prop_ha_;
 }
 const ModuleBase::Vector3<double>& TDFieldManager::A_state_ha() const
 {

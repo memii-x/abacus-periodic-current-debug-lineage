@@ -226,6 +226,9 @@ TEST(TDFieldManagerTest, ArrivalGroundStateAndEndpointTimeline)
     manager->prepare_arrival(1);
     EXPECT_NEAR(manager->A_state_ha()[0], -field, 1e-14);
     manager->prepare_arrival(2);
+    EXPECT_NEAR(manager->previous_A_prop_ha()[0], -0.5 * field, 1e-14);
+    manager->prepare_arrival(2);
+    EXPECT_NEAR(manager->previous_A_prop_ha()[0], -0.5 * field, 1e-14);
     EXPECT_NEAR(manager->A_prop_ha()[0], -1.5 * field, 1e-14);
     EXPECT_NEAR(manager->A_state_ha()[0], -2.0 * field, 1e-14);
     const std::string part = "td_field_arrival_running_Restart_td.txt.part";
@@ -245,6 +248,8 @@ TEST(TDFieldManagerTest, ArrivalGroundStateAndEndpointTimeline)
     EXPECT_EQ(resumed->A_state_ha(), manager->A_state_ha());
     resumed->prepare_arrival(3);
     manager->prepare_arrival(3);
+    EXPECT_NEAR(resumed->previous_A_prop_ha()[0], -1.5 * field, 1e-14);
+    EXPECT_EQ(resumed->previous_A_prop_ha(), manager->previous_A_prop_ha());
     EXPECT_NEAR(manager->A_prop_ha()[0], -2.0 * field, 1e-14);
     EXPECT_NEAR(manager->A_state_ha()[0], -2.0 * field, 1e-14);
     EXPECT_EQ(resumed->A_state_ha(), manager->A_state_ha());

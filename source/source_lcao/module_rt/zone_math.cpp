@@ -226,8 +226,9 @@ ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, cons
     stage_s_ = phases(graphs_.s, fields_.stage, false);
     arrival_h_ = phases(graphs_.h, fields_.arrival, false);
     arrival_s_ = phases(graphs_.s, fields_.arrival, false);
-    left_h_ = phases(graphs_.old_h, fields_.stage, true);
-    left_s_ = phases(graphs_.old_s, fields_.stage, true);
+    const auto& history = fields_.history_stage ? *fields_.history_stage : fields_.stage;
+    left_h_ = phases(graphs_.old_h, history, true);
+    left_s_ = phases(graphs_.old_s, history, true);
     density_ = phases(graphs_.density, fields_.arrival, false);
 }
 

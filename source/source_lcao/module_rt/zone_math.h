@@ -49,6 +49,7 @@ struct ZonePhases
     ZoneVector stage;
     ZoneVector arrival;
     std::shared_ptr<const FixedSewingStep> frame;
+    std::shared_ptr<const ZoneVector> history_stage;
 };
 
 struct ZoneDimensions
