@@ -184,14 +184,14 @@ bool ModuleIO::read_wfc_nao(
     }
     std::ifstream archive;
     auto storage = wfc_tar::Storage::Files;
-    if (myrank == 0 && istep >= 0 && nspin == 1 && binary && !gamma_only)
+    if (myrank == 0 && istep >= 0 && binary && !gamma_only)
     {
         storage = wfc_tar::inspect(readin_dir, istep, false);
         if (storage == wfc_tar::Storage::Archive)
         {
             const std::string path = wfc_tar::path(readin_dir, istep);
             archive.open(path.c_str(), std::ios::binary);
-            if (!archive || !wfc_tar::full_grid(ik2iktot, nk, nkstot))
+            if (!archive || (nspin == 2 && nkstot % 2 != 0) || !wfc_tar::full_grid(ik2iktot, nk, nkstot))
             {
                 storage = wfc_tar::Storage::Conflict;
             }

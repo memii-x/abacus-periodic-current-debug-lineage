@@ -31,6 +31,9 @@ protected:
     int my_rank = 0;
     int nproc = 1;
     std::string binary_test_dir;
+#ifndef _WIN32
+    void check_packed(int spin);
+#endif
 
     void SetUp() override
     {
@@ -366,15 +369,17 @@ TEST_F(ReadWfcNaoTest, AbandonedTemporaryAndFailedArchive)
     EXPECT_EQ(1, failed);
 }
 
-TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
+void ReadWfcNaoTest::check_packed(const int spin)
 {
-    const int nk = 3;
+    const int mesh = 3;
+    const int nk = spin == 2 ? mesh * 2 : mesh;
     const int nbands = 2;
     const int nlocal = 3;
     const int step = 6;
     Parallel_Orbitals para;
     initialize_parallel_orbitals(para, nlocal, nbands);
-    const std::vector<int> mapping = {0, 1, 2};
+    std::vector<int> mapping(nk);
+    for (int k = 0; k < nk; ++k) { mapping[k] = k; }
     std::vector<ModuleBase::Vector3<double>> points(nk);
     ModuleBase::matrix energies(nk, nbands);
     ModuleBase::matrix weights(nk, nbands);
@@ -382,7 +387,7 @@ TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
     original.resize(nk, para.ncol_bands, para.nrow_bands);
     for (int k = 0; k < nk; ++k)
     {
-        points[k].x = k * 0.125;
+        points[k].x = (k % mesh) * 0.125;
         for (int b = 0; b < nbands; ++b)
         {
             energies(k, b) = k + 0.1 * b;
@@ -409,12 +414,12 @@ TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
     setenv("ABACUS_RT_ZONE", "auto", 1);
     setenv("ABACUS_RT_WFC", "tar", 1);
     ModuleIO::write_wfc_nao_to_dir(binary_test_dir, 2, false, original, energies, weights, points,
-                                    mapping, nk, para, 1, step);
+                                    mapping, nk, para, spin, step);
     {
         ModuleIO::wfc_tar::FrameOutput frame;
         frame.allow(true);
         ModuleIO::write_wfc_nao_to_dir(directory, 2, false, original, energies, weights, points,
-                                        mapping, nk, para, 1, step, true);
+                                        mapping, nk, para, spin, step, true);
         EXPECT_TRUE(frame.pending());
         if (my_rank == 0)
         {
@@ -449,12 +454,12 @@ TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
     ModuleBase::matrix wg(nk, nbands);
     psi::Psi<std::complex<double>> restored;
     const auto load = [&]() {
-        return ModuleIO::read_wfc_nao(binary_test_dir, para, restored, ekb, wg, mapping, nk, 1, true, 0, step);
+        return ModuleIO::read_wfc_nao(binary_test_dir, para, restored, ekb, wg, mapping, nk, spin, true, 0, step);
     };
     ASSERT_TRUE(load());
     const auto check_k = [&](const std::vector<ModuleBase::Vector3<double>>& expected)
     {
-        return ModuleIO::read_wfc_nao(binary_test_dir, para, restored, ekb, wg, mapping, nk, 1, true, 0, step, &expected);
+        return ModuleIO::read_wfc_nao(binary_test_dir, para, restored, ekb, wg, mapping, nk, spin, true, 0, step, &expected);
     };
     auto changed = points;
     std::swap(changed[1], changed[2]);
@@ -482,13 +487,17 @@ TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
         }
     }
 
-    const std::string conflict = directory + "wfk3g7_nao.dat";
+    const auto member = [spin, mesh](int record) {
+        const std::string suffix = spin == 1 ? "" : (spin == 4 ? "s4" : (record <= mesh ? "s1" : "s2"));
+        return "wfk" + std::to_string((record - 1) % mesh + 1) + suffix + "g7_nao.dat";
+    };
+    const std::string conflict = directory + member(nk);
     if (my_rank == 0)
     {
         std::ifstream packed(tar, std::ios::binary);
         for (int k = 1; k <= nk; ++k)
         {
-            const auto file = binary_test_dir + "wfk" + std::to_string(k) + "g7_nao.dat";
+            const auto file = binary_test_dir + member(k);
             std::ifstream loose(file, std::ios::binary);
             const std::string bytes((std::istreambuf_iterator<char>(loose)), std::istreambuf_iterator<char>());
             EXPECT_FALSE(bytes.empty());
@@ -529,6 +538,10 @@ TEST_F(ReadWfcNaoTest, ReadPackedGeneration)
         std::remove(directory.c_str());
     }
 }
+
+TEST_F(ReadWfcNaoTest, ReadPackedGeneration) { check_packed(1); }
+TEST_F(ReadWfcNaoTest, ReadPackedCollinear) { check_packed(2); }
+TEST_F(ReadWfcNaoTest, ReadPackedSpinor) { check_packed(4); }
 #endif
 
 TEST_F(ReadWfcNaoTest, ReadBinaryPart)

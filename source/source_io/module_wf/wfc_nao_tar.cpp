@@ -30,8 +30,15 @@ std::string suffix(int step)
 bool loose_name(const std::string& name, const std::string& tail)
 {
     const auto split = name.find_first_not_of("0123456789", 3);
-    return name.compare(0, 3, "wfk") == 0 && split != std::string::npos && split > 3
-           && name.compare(split, std::string::npos, tail) == 0;
+    if (name.compare(0, 3, "wfk") != 0 || split == std::string::npos || split == 3)
+    {
+        return false;
+    }
+    // Both spin channels and spinors share one generation with the
+    // scalar naming scheme. A matching loose record makes it ambiguous.
+    const auto first = name.compare(split, 2, "s1") == 0 || name.compare(split, 2, "s2") == 0
+                       || name.compare(split, 2, "s4") == 0 ? split + 2 : split;
+    return name.compare(first, std::string::npos, tail) == 0;
 }
 
 // One directory listing per archive. Probing every possible k individually

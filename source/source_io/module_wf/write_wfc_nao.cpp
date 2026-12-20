@@ -365,9 +365,12 @@ void write_wfc_nao_to_dir(const std::string& dir,
     const char* request = std::getenv("ABACUS_RT_WFC");
     const bool automatic = zone && std::strcmp(zone, "auto") == 0;
     const bool tar = request && std::strcmp(request, "tar") == 0;
-    const bool scalar_generation = nspin == 1 && !gamma_only && writeBinary && !out_app_flag && istep >= 0;
+    // A collinear file carries a global record number but a spin-local name.
+    // As for loose output, the two complete channels follow one another.
+    const bool spin_layout = nspin == 1 || nspin == 4 || (nspin == 2 && nkstot % 2 == 0);
+    const bool binary_generation = spin_layout && !gamma_only && writeBinary && !out_app_flag && istep >= 0;
     const auto bytes = wfc_tar::record_size(nlocal, nbands);
-    const bool archive = scalar_generation && ordinary_grid && automatic && tar && bytes
+    const bool archive = binary_generation && ordinary_grid && automatic && tar && bytes
                          && wfc_tar::full_grid(ik2iktot, nk, nkstot);
     int batch = 1;
 #ifdef __MPI
@@ -393,7 +396,7 @@ void write_wfc_nao_to_dir(const std::string& dir,
     bool overlap = archive && frame && frame->available();
     std::shared_ptr<wfc_tar::Writer> output;
     std::unique_ptr<ComplexWfcBuffer> buffer;
-    if (scalar_generation)
+    if (binary_generation)
     {
         if (myid == 0)
         {
