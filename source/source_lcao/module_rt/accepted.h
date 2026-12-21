@@ -17,7 +17,7 @@
 #include <string>
 #include <stdexcept>
 
-// A process owns a single solver. A geometry interval owns its trial buffers.
+// The solver owns the handoff. A geometry interval owns its trial buffers.
 namespace grid_transfer {struct Cache;}
 namespace project_u {struct Sites;}
 namespace ac {
@@ -193,6 +193,33 @@ struct Result {
     zone_sampling::Handoff mode_ = zone_sampling::Handoff::Off;
     bool read_current_ = false;
 };
-inline Result& shared(){static Result a;return a;}
+// Legacy operator callbacks have no solver argument. Bind only on the
+// calling thread during the electronic step. The slot never owns data.
+class OperatorScope
+{
+  public:
+    explicit OperatorScope(Result& owner)
+    {
+        previous_ = slot();
+        slot() = &owner;
+    }
+    ~OperatorScope() { slot() = previous_; }
+    OperatorScope(const OperatorScope&) = delete;
+    OperatorScope& operator=(const OperatorScope&) = delete;
+
+    static Result* current()
+    {
+        Result* owner = slot();
+        return owner && owner->fast() ? owner : nullptr;
+    }
+
+  private:
+    static Result*& slot()
+    {
+        static thread_local Result* owner = nullptr;
+        return owner;
+    }
+    Result* previous_;
+};
 }
 #endif

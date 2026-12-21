@@ -64,6 +64,7 @@ double error(double value, double reference)
 struct ZoneStep::State
 {
     const Parallel_Orbitals& layout;
+    ac::Result& owner_;
     int spin = 0;
     int offset = 0;
     int nk = 0;
@@ -104,7 +105,10 @@ struct ZoneStep::State
     double solve_s = 0.0;
     double distribute_s = 0.0;
 
-    explicit State(const Parallel_Orbitals& ao) : layout(ao) {}
+    State(const Parallel_Orbitals& ao, ac::Result& owner) : layout(ao), owner_(owner)
+    {
+        trial.keep_density = owner.active();
+    }
 
     void initialize(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous)
     {
@@ -123,7 +127,7 @@ struct ZoneStep::State
         }
         wave.reset(new ZoneWave(layout, nk, bands, occupied));
 
-        auto& a=ac::shared();
+        auto& a=owner_;
         if(a.fast()&&a.saved){
             ac::check(a.prev_step+1==a.q && a.prev_source==a.source && wave->first()==a.first && wave->count()==a.count
                       && occupied==a.bands && a.map && a.sm && a.dm,layout.comm(),"lost saved grid");
@@ -217,7 +221,7 @@ struct ZoneStep::State
                            old_s ? old_s->graph() : s->graph(), d->graph()};
         const bool series = reuse == Reuse::Series || reuse == Reuse::Both;
         const bool planes = reuse == Reuse::Plane || reuse == Reuse::Both;
-        auto& accepted = ac::shared();
+        auto& accepted = owner_;
         auto* workspace = !real_h && accepted.fast() ? &accepted.column_workspace : nullptr;
         math.reset(new ZoneMath(shape, geometry, setup.fields, series, planes, workspace));
         energies.resize(std::size_t(nk) * occupied);
@@ -368,20 +372,20 @@ struct ZoneStep::State
             distribute_s = std::chrono::duration<double>(Clock::now() - before_exchange).count();
         }
 
-        if(ac::shared().fast())grid_transfer::cache().bind(trial.pauli,d->graph(),{});
+        if(owner_.fast())grid_transfer::cache(owner_).bind(trial.pauli,d->graph(),{});
     }
 };
 
-ZoneStep::ZoneStep(int step, bool check, Reuse reuse, bool representatives)
-    : step_(step), check_(check), reuse_(reuse), representatives_(representatives) {}
+ZoneStep::ZoneStep(ac::Result& owner, int step, bool check, Reuse reuse, bool representatives)
+    : owner_(owner), step_(step), check_(check), reuse_(reuse), representatives_(representatives) {}
 ZoneStep::~ZoneStep() = default;
 
 void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
                      const hamilt::HContainer<ZoneScalar>& old_h, const hamilt::HContainer<ZoneScalar>& old_s)
 {
-    state_.reset(new State(setup.layout));
+    state_.reset(new State(setup.layout, owner_));
     State& t = *state_;
-    const auto start=ac::now();auto& a=ac::shared();
+    const auto start=ac::now();auto& a=owner_;
     t.initialize(setup, banks, previous);
 
     const bool carry=a.fast()&&a.saved;
@@ -454,7 +458,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
         {
             const auto old_h = banks.history.copy_hamiltonian(spin, step_ - 1, banks.source);
             const auto copied = Clock::now();
-            channels_.emplace_back(new State(setup.layout));
+            channels_.emplace_back(new State(setup.layout, owner_));
             State& t = *channels_.back();
             t.spin = spin;
             t.nk = total / spins;
@@ -726,9 +730,9 @@ bool ZoneStep::dmk_channel(State& t, int step, int iteration, const ModuleBase::
     if (failed) { return false; }
     if (share)
     {
-        if (!t.real_h && ac::shared().fast())
+        if (!t.real_h && owner_.fast())
         {
-            auto& work = ac::shared().column_workspace;
+            auto& work = owner_.column_workspace;
             // This final trial no longer needs its transformed operators.
             // The all-gather overwrites every active element before export.
             t.math->release_plane(work);
@@ -976,7 +980,7 @@ void ZoneStep::probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& targe
     collective(ready, "Failed to form trial response");
     t.d->distribute(response,local);
 
-    if(ac::shared().fast())grid_transfer::cache().bind(t.trial.pauli,t.d->graph(),std::move(response));
+    if(owner_.fast())grid_transfer::cache(owner_).bind(t.trial.pauli,t.d->graph(),std::move(response));
     for(std::size_t j=0; j<local.size(); ++j) local[j]+=t.local_density.at(j);
     target.import_zone_dmr(local,*target.get_dmr_ptr(1),t.layout);
 }
@@ -1009,13 +1013,13 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
         if (t.accepted_columns.empty())
         {
             // Native DMK builds do not call the shared-column exporter.
-            if (!t.real_h && ac::shared().fast()) { t.math->release_plane(ac::shared().column_workspace); }
+            if (!t.real_h && owner_.fast()) { t.math->release_plane(owner_.column_workspace); }
             t.wave->return_columns(t.trial.coefficients, wave, false);
         }
         else
         {
             t.wave->return_shared(t.accepted_columns, wave);
-            if (!t.real_h && ac::shared().fast()) { t.accepted_columns.swap(ac::shared().column_workspace); }
+            if (!t.real_h && owner_.fast()) { t.accepted_columns.swap(owner_.column_workspace); }
         }
         if (t.real_h && channels_.size() == 1 && EndpointBanks::active())
         {
@@ -1024,9 +1028,10 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
             banks.save(EndpointBanks::Kind::S, *t.real_s, t.sr, step_);
         }
 
-        auto& a=ac::shared();
+        auto& a=owner_;
         if (!t.real_h && a.active())
         {
+            a.d = std::move(t.trial.density);
             a.accept();
             a.first=t.wave->first();a.count=t.wave->count();a.bands=t.occupied;
             a.dmap=t.d->graph().pairs();

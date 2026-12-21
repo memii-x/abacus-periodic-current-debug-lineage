@@ -188,6 +188,7 @@ void append_state_phase(const hamilt::HContainer<TR>& matrix, const UnitCell& ce
 template <typename TR, typename Device>
 ESolver_KS_LCAO_TDDFT<TR, Device>::ESolver_KS_LCAO_TDDFT()
 {
+    handoff_.reset(new ac::Result);
     this->classname = "ESolver_rtTDDFT";
     this->basisname = "LCAO";
 }
@@ -229,6 +230,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->response_sequence_step_ = 0;
     this->fixed_occupied_set_.reset();
     this->totstep = -1;
+    *handoff_ = ac::Result{};
     this->restart_done = false;
     this->current_density_frame_ = ExxDensityFrame();
     this->occupied_orth_diagnostics_.close();
@@ -1039,7 +1041,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     auto previous_response = std::move(this->accepted_response_);
 
     trial_mix::Step mix_trial;
-    auto& route=ac::shared();
+    auto& route = *handoff_;
     using module_rt::zone_sampling::Handoff;
     const bool handoff = interval.handoff != Handoff::Off;
     const bool micro_enabled = interval.micro;
@@ -1053,6 +1055,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     }
     const bool carry = !moving && estep + 1 < estep_max;
     route.start(this->totstep + 1, interval, carry);
+    ac::OperatorScope operators(route);
 
     if(route.fast()&&route.saved){
         ac::check(route.prev_source==this->accepted_source_version_,this->pv.comm(),"left source mismatch");
@@ -2859,7 +2862,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const bool needs_trial_dmk = legacy_u || this->inp_->deepks_scf;
         const bool allow_native = std::is_same<TR, double>::value;
         const bool report = !this->zone_reported_;
-        this->zone_ = module_rt::ZoneStep::request(istep, report, compatible, allow_native, needs_trial_dmk,
+        this->zone_ = module_rt::ZoneStep::request(*handoff_, istep, report, compatible, allow_native, needs_trial_dmk,
                                                    frame, this->inp_->nspin, this->pelec->wg, this->pv);
         this->zone_reported_ = true;
         if (!this->zone_ || !this->zone_->feedback())
@@ -3133,7 +3136,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     const int completed_iteration = iter;
     ESolver_KS_LCAO<std::complex<double>, TR>::finish_lcao_trial(ucell, istep, iter, conv_esolver, direct);
 
-    auto& route=ac::shared();
+    auto& route = *handoff_;
     route.mark(3);
     route.gv+=route.diff(2,3);
     timing.finish();
@@ -3456,7 +3459,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(const bool save, const boo
 
     if (save)
     {
-        const bool dense = !real_history && !ac::shared().fast();
+        const bool dense = !real_history && !handoff_->fast();
         if (real_history && this->Hk_laststep.NumElements() != 0)
         {
             // Retire the old dense generation. The next step folds H(R), S(R)
@@ -3514,7 +3517,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(const bool save, const boo
             // Preserve the final Hamiltonian cursor and refresh the live
             // matrix pointers even when no dense copy will be consumed.
             if (real_history && ik + 1 < this->kv.get_nks()) { continue; }
-            if (ac::shared().fast())
+            if (handoff_->fast())
             {
                 if (ik + 1 == this->kv.get_nks()) { this->p_hamilt->updateHk(ik); }
                 continue;
@@ -3824,6 +3827,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
     else
     {
         ModuleIO::CurrentDmkProbe audit;
+        audit.handoff = handoff_.get();
         const char* request = std::getenv("ABACUS_RT_CURRENT");
 #ifdef __MPI
         if (!request && TD_info::out_current == 2
@@ -3876,7 +3880,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 const std::size_t extent = static_cast<std::size_t>(this->kv.get_nks()) * this->pv.nloc;
                 if (active.x == arriving.x && active.y == arriving.y && active.z == arriving.z
 
-                    && ((ac::shared().fast() && zone && mode=="zone" && ac::shared().accepted() && ac::shared().q==istep)
+                    && ((handoff_->fast() && zone && mode=="zone" && handoff_->accepted() && handoff_->q==istep)
                         || (this->Hk_laststep.NumElements()==extent && this->Sk_laststep.NumElements()==extent)))
                 {
                     audit.mode = mode == "check" ? ModuleIO::CurrentDmkProbe::Mode::Check
@@ -3887,13 +3891,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                                     : ModuleIO::CurrentDmkProbe::Mode::ZoneCheck;
                     }
                     audit.source = this->accepted_source_version_;
-                    audit.density = ac::shared().deferred ? nullptr : &this->dmat.dm->get_dmk_vec();
-                    audit.h = ac::shared().fast()?nullptr:this->Hk_laststep.template data<std::complex<double>>();
-                    audit.s = ac::shared().fast()?nullptr:this->Sk_laststep.template data<std::complex<double>>();
+                    audit.density = handoff_->deferred ? nullptr : &this->dmat.dm->get_dmk_vec();
+                    audit.h = handoff_->fast()?nullptr:this->Hk_laststep.template data<std::complex<double>>();
+                    audit.s = handoff_->fast()?nullptr:this->Sk_laststep.template data<std::complex<double>>();
                 }
             }
         }
-        ac::shared().mark(12);
+        handoff_->mark(12);
         ModuleIO::ctrl_output_td<TR>(ucell,
                                  this->chr.rho_save,
                                  this->chr.rhopw,
@@ -3912,7 +3916,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                  this->exx_nao,
                                  this->exx_info_,
                                  &audit);
-        ac::shared().mark(13);
+        handoff_->mark(13);
     }
 
     // Checkpoint indices follow the absolute electronic clock across restarts.

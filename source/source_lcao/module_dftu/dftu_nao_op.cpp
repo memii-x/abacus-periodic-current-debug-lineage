@@ -198,7 +198,8 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         const int spin_fold = (this->nspin == 4) ? 4 : 1;
         std::vector<double> occ(tlp1 * tlp1 * spin_fold, 0.0);
 
-        const bool accelerated=ac::shared().fast() && this->dmr_is_full_bz_ && this->nspin==4
+        auto* owner = ac::OperatorScope::current();
+        const bool accelerated = owner && this->dmr_is_full_bz_ && this->nspin==4
              && this->current_spin==0 && target_L==2 && !use_saved_occupation && !dmr_sym;
 
         // compute or load occupation matrix
@@ -210,7 +211,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
             if (dmr_sym) { dmr = dmr_sym->get_dmr_ptr(this->current_spin + 1); }
 
             if(accelerated){
-                project_u::forward(*this->ucell,*this->dftu,iat0,adjs,*pv,this->nlm_tot,*dmr,*this->hR,occ);
+                project_u::forward(*owner, *this->ucell,*this->dftu,iat0,adjs,*pv,this->nlm_tot,*dmr,*this->hR,occ);
             }else
             DFTU_LCAO::compute_occ_from_dmr(*this->ucell,
                                             *this->dftu,
@@ -242,7 +243,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
 
         // accumulate HR contributions from neighbor pairs
 
-        if(accelerated)project_u::reverse(*this->ucell,this->hR,this->nlm_tot,iat0,adjs,*pv,pot_onsite);
+        if(accelerated)project_u::reverse(*owner, *this->ucell,this->hR,this->nlm_tot,iat0,adjs,*pv,pot_onsite);
         else
         DFTU_LCAO::accumulate_hr_for_iat0<TR>(*this->ucell, this->hR, this->nlm_tot, iat0, adjs, *pv, pot_onsite);
     }

@@ -6,6 +6,7 @@
 #include <string>
 
 class UnitCell;
+namespace ac { struct Result; }
 namespace ModuleBase { class matrix; }
 
 namespace module_rt
@@ -21,6 +22,7 @@ struct ZoneReadout
     const ModuleBase::Vector3<hamilt::HContainer<double>*>& axes;
     const UnitCell& cell;
     ZoneVector field;
+    ac::Result* handoff;
 };
 
 // Collinear spin is a channel on the k list, not an AO index. H is the

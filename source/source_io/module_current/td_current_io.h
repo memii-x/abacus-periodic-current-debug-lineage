@@ -15,6 +15,7 @@
 #include <string>
 
 namespace ModuleRT { class UnitaryFullState; struct UnitaryStateIdentity; }
+namespace ac { struct Result; }
 namespace ModuleIO
 {
 class AcceptedCurrentDensity;
@@ -31,6 +32,7 @@ struct CurrentDmkProbe
 {
     enum class Mode { Off, Check, Dmk, Zone, ZoneCheck, Unsupported };
     Mode mode = Mode::Off;
+    ac::Result* handoff = nullptr;
     unsigned long long source = 0;
     const std::vector<std::vector<std::complex<double>>>* density = nullptr;
     const std::complex<double>* h = nullptr;

@@ -56,15 +56,15 @@ void gather_zone_frame(const ZoneReadout& endpoint, const ZoneWave& wave, Curren
     frame.lat0 = cell.lat0;
     frame.n = endpoint.layout.get_global_row_size();
 
-    auto& a=ac::shared();
+    auto* a = endpoint.handoff;
     const double start=ac::now();
     const auto comm=endpoint.layout.comm();
-    const bool transfer=a.fast() && a.pending_current();
-    if(a.active()){
-        ac::check(a.pending_current() && a.count==wave.count()&&a.first==wave.first()&&a.bands==frame.bands,
+    const bool transfer=a && a->fast() && a->pending_current();
+    if(a && a->active()){
+        ac::check(a->pending_current() && a->count==wave.count()&&a->first==wave.first()&&a->bands==frame.bands,
             comm,"unbound accepted columns");
     }
-    if(transfer)frame.coefficients=std::move(a.c);
+    if(transfer)frame.coefficients=std::move(a->c);
     else frame.coefficients = wave.gather(endpoint.wave);
     for (int i = 0; i < wave.count(); ++i)
     {
@@ -76,24 +76,24 @@ void gather_zone_frame(const ZoneReadout& endpoint, const ZoneWave& wave, Curren
         }
     }
     if(transfer){
-        frame.banks[0]=std::move(a.h);
-        frame.banks[1]=std::move(a.s);
+        frame.banks[0]=std::move(a->h);
+        frame.banks[1]=std::move(a->s);
     }else{
         import_bank(endpoint.h, endpoint.layout, frame.banks[0]);
         import_bank(endpoint.s, endpoint.layout, frame.banks[1]);
     }
     for(int d=0;d<3;++d){
-        if(transfer&&a.axes_set) frame.banks[2+d]=std::move(a.axes[d]);
+        if(transfer&&a->axes_set) frame.banks[2+d]=std::move(a->axes[d]);
         else import_bank(*endpoint.axes[d],endpoint.layout,frame.banks[2+d]);
     }
-    a.obs=ac::now()-start;
-    if(a.active()&&!a.fast()){
+    if (a) { a->obs = ac::now() - start; }
+    if(a && a->active()&&!a->fast()){
         const auto verify=ac::now();
-        ac::check(frame.coefficients==a.c&&frame.banks[1].values==a.s.values&&ac::same(frame.banks[1].pairs,a.s.pairs),comm,"changed S or C");
-        for(int d=0;d<3&&a.axes_set;d++) ac::check(a.axes[d].values==frame.banks[2+d].values&&ac::same(a.axes[d].pairs,frame.banks[2+d].pairs),comm,"changed X");
-        a.new_energy=a.energy(frame.banks[0],comm);
-        a.error=std::abs(a.new_energy-a.old_energy);
-        a.check_time=ac::now()-verify;
+        ac::check(frame.coefficients==a->c&&frame.banks[1].values==a->s.values&&ac::same(frame.banks[1].pairs,a->s.pairs),comm,"changed S or C");
+        for(int d=0;d<3&&a->axes_set;d++) ac::check(a->axes[d].values==frame.banks[2+d].values&&ac::same(a->axes[d].pairs,frame.banks[2+d].pairs),comm,"changed X");
+        a->new_energy=a->energy(frame.banks[0],comm);
+        a->error=std::abs(a->new_energy-a->old_energy);
+        a->check_time=ac::now()-verify;
     }
 }
 
@@ -355,8 +355,8 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
         }
         Parallel_Reduce::reduce_all(missing);
     }
-    auto& owner = ac::shared();
-    if (owner.active()) { owner.return_current(frame); }
+    auto* owner = endpoint.handoff;
+    if (owner && owner->active()) { owner->return_current(frame); }
     std::ostringstream log;
     log << std::scientific << std::setprecision(8) << " bands=" << frame.bands
         << " spin_group=" << timing.spin << " import_s=" << std::chrono::duration<double>(assembled - start).count()

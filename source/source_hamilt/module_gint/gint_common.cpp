@@ -155,10 +155,11 @@ void merge_hr_part_to_hR(const std::vector<HContainer<double>>& parts,
     ModuleBase::TITLE("Gint_k", "transfer_pvpR");
     ModuleBase::timer::start("Gint_k", "transfer_pvpR");
 
-    const bool route=ac::shared().fast()&&info.get_domag();
-    auto& plan=grid_transfer::cache();
-    if(route&&!ac::shared().compare_grid()){
-        plan.write(parts,*hR,false);
+    auto* owner = ac::OperatorScope::current();
+    const bool route = owner && info.get_domag();
+    if (route && !owner->compare_grid())
+    {
+        grid_transfer::cache(*owner).write(*owner, parts, *hR, false);
         ModuleBase::timer::end("Gint_k","transfer_pvpR");
         return;
     }
@@ -235,8 +236,9 @@ void merge_hr_part_to_hR(const std::vector<HContainer<double>>& parts,
     hr_gint_to_hR(packed, *hR);
 
     if(route){
-        plan.control+=ac::now()-trial_start;
-        plan.write(parts,*hR,true);
+        auto& plan = grid_transfer::cache(*owner);
+        plan.control += ac::now() - trial_start;
+        plan.write(*owner, parts, *hR, true);
     }
     ModuleBase::timer::end("Gint_k", "transfer_pvpR");
 }
@@ -390,9 +392,9 @@ gather_dm(const HContainer<TDM>& dm_src, HContainer<TGint>& dm_dst,
 void gather_pauli_dm(const GintInfo& info, const HContainer<double>& source, HContainer<double>& grid)
 {
 
-    auto& plan=grid_transfer::cache();
-    if(ac::shared().fast()&&plan.full)plan.read(source,grid);
-    else gather_dm(source,grid,info);
+    auto* owner = ac::OperatorScope::current();
+    if (owner && owner->transfer && owner->transfer->full) { owner->transfer->read(*owner, source, grid); }
+    else { gather_dm(source, grid, info); }
 }
 
 // gint_info should not have been a parameter, but it was added to initialize dm_gint_full

@@ -126,18 +126,18 @@ struct Site {
     }
 };
 struct Sites { std::map<int,Site> by_atom; };
-inline Site& at(int center){
-    auto& owner=ac::shared().project;
+inline Site& at(ac::Result& step, int center){
+    auto& owner=step.project;
     if(!owner)owner=std::make_shared<Sites>();
     return owner->by_atom[center];
 }
-template<class R>void forward(const UnitCell& cell,Plus_U_Base& hub,int center,const AdjacentAtomInfo& near,
+template<class R>void forward(ac::Result& step, const UnitCell& cell,Plus_U_Base& hub,int center,const AdjacentAtomInfo& near,
                  const Parallel_Orbitals& pv,const NlmTot& table,const Dip& d,hamilt::HContainer<R>& h,Real& occ){
-    auto& a=at(center);double start=ac::now();
+    auto& a=at(step, center);double start=ac::now();
     if(!a.calls){a.form(cell,pv,near,center,table,d,h);a.setup=ac::now()-start;start=ac::now();}
     a.project(d,occ);
     a.elapsed+=ac::now()-start;
-    if(ac::shared().compare_grid()){
+    if(step.compare_grid()){
         start=ac::now();
         Real reference(100);
         compute_occ_from_dmr(cell,hub,center,2,0,4,near,pv,table,d,reference);
@@ -146,10 +146,10 @@ template<class R>void forward(const UnitCell& cell,Plus_U_Base& hub,int center,c
     }
     hub.occmat().set_flat(center,2,0,occ);
 }
-template<class R>void reverse(const UnitCell& cell,hamilt::HContainer<R>* h,const NlmTot& table,int center,
+template<class R>void reverse(ac::Result& step, const UnitCell& cell,hamilt::HContainer<R>* h,const NlmTot& table,int center,
                              const AdjacentAtomInfo& near,const Parallel_Orbitals& pv,const std::vector<R>& pot){
-    auto& a=at(center);
-    const bool compare=ac::shared().compare_grid();
+    auto& a=at(step, center);
+    const bool compare=step.compare_grid();
     std::vector<R> ref;
     if(compare){
         const auto start=ac::now();
@@ -171,9 +171,9 @@ template<class R>void reverse(const UnitCell& cell,hamilt::HContainer<R>* h,cons
         a.test+=ac::now()-begin;
         if(a.e_hr>1.e-10||a.e_occ>1.e-10)throw std::logic_error("factored Hubbard discrepancy");
     }
-    if(ac::shared().accepted()){
+    if(step.accepted()){
         std::ostringstream r;
-        r<<std::scientific<<std::setprecision(13)<<"RT_PROJECT q="<<ac::shared().q<<" site="<<center
+        r<<std::scientific<<std::setprecision(13)<<"RT_PROJECT q="<<step.q<<" site="<<center
          <<" calls="<<a.calls<<" terms="<<a.partners<<" rows="<<a.slots.size()<<" occ="<<a.e_occ<<" h="<<a.e_hr
          <<" setup_s="<<a.setup<<" run_s="<<a.elapsed<<" verify_s="<<a.test;
         std::cout<<r.str()<<std::endl;

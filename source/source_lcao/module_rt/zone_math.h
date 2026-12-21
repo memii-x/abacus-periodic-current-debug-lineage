@@ -15,6 +15,9 @@ using ZoneBlocks = std::vector<ZoneScalar>;
 // Coefficients and energies for this rank's consecutive k points only.
 struct ZoneTrial
 {
+    // Keep the complex density private until the trial is accepted.
+    bool keep_density = false;
+    ZoneBlocks density;
     ZoneBlocks coefficients;
     std::vector<double> energies;
     std::vector<double> pauli;

@@ -61,7 +61,7 @@ struct Cache {
         }
         if (*std::min_element(take.begin(), take.end()) < 0) { throw std::logic_error("density map hole"); }
     }
-    void read(const D& source,D& grid){
+    void read(const ac::Result& step, const D& source,D& grid){
         const auto& pv=*source.get_paraV();auto start=ac::now();
         if (!density_ready)
         {
@@ -81,7 +81,7 @@ struct Cache {
             for(std::size_t i=0;i<take.size();i++)buf[i]=full[take[i]]+delta[take[i]];
         }
         td+=ac::now()-start;rho_calls++;
-        if(ac::shared().compare_grid()){
+        if(step.compare_grid()){
             start=ac::now();
             V probe;
             if (!take.empty()) { probe.assign(buf, buf + take.size()); }
@@ -157,7 +157,7 @@ struct Cache {
             }
         }
     }
-    void write(const std::vector<D>& parts,H& dst,bool check){
+    void write(const ac::Result& step, const std::vector<D>& parts,H& dst,bool check){
         const auto comm=dst.get_paraV()->comm();
         auto start=ac::now();
         if(values.empty()){prepare_h(parts[0],dst);init+=ac::now()-start;start=ac::now();}
@@ -186,16 +186,16 @@ struct Cache {
             control+=ac::now()-start;++checked;
             if(eh>1.e-10)throw std::logic_error("grid potential mismatch");
         }
-        if(ac::shared().accepted()){
-            std::ostringstream r;r<<std::scientific<<std::setprecision(13)<<"RT_ROUTE q="<<ac::shared().q<<" nH="<<h_calls
+        if(step.accepted()){
+            std::ostringstream r;r<<std::scientific<<std::setprecision(13)<<"RT_ROUTE q="<<step.q<<" nH="<<h_calls
                <<" nD="<<rho_calls<<" grid="<<raw<<" ncheck="<<checked<<" H="<<eh<<" D="<<ed<<" setup_s="<<init
                <<" potential_s="<<th<<" density_s="<<td<<" verify_s="<<control;
             std::cout<<r.str()<<std::endl;
         }
     }
 };
-inline Cache& cache(){
-    auto& owner=ac::shared().transfer;
+inline Cache& cache(ac::Result& step){
+    auto& owner=step.transfer;
     if(!owner)owner=std::make_shared<Cache>();
     return *owner;
 }

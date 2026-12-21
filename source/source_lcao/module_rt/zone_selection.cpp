@@ -144,7 +144,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     return true;
 }
 
-std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool report, bool compatible, bool allow_native,
+std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, bool report, bool compatible, bool allow_native,
                                             bool needs_trial_dmk, Frame frame, int spins,
                                             const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
 {
@@ -220,7 +220,7 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool report, bool compatib
     // Neither an equal-weight Lowdin series nor a padded right side applies.
     if (weighted && reuse != Reuse::None) { reuse = Reuse::Fold; }
     const bool compare = decision.path == policy::Path::Check;
-    return std::unique_ptr<ZoneStep>(new ZoneStep(step, compare, reuse, representatives));
+    return std::unique_ptr<ZoneStep>(new ZoneStep(owner, step, compare, reuse, representatives));
 }
 
 ZoneStep::Reuse ZoneStep::interval_mode(bool automatic)

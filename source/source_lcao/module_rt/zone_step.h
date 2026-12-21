@@ -8,6 +8,7 @@
 #include <memory>
 
 class UnitCell;
+namespace ac { struct Result; }
 struct Input_para;
 namespace ModuleBase { class matrix; }
 namespace module_dm { template<class TK, class TR> class DensityMatrix; }
@@ -55,7 +56,7 @@ class ZoneStep
     enum class Readout { Electronic, Force };
     static bool automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                   const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer);
-    static std::unique_ptr<ZoneStep> request(int step, bool report, bool compatible, bool allow_native,
+    static std::unique_ptr<ZoneStep> request(ac::Result& owner, int step, bool report, bool compatible, bool allow_native,
                                              bool needs_trial_dmk, Frame frame, int spins,
                                              const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
     ~ZoneStep();
@@ -79,7 +80,7 @@ class ZoneStep
 
   private:
     using Reuse = zone_policy::Reuse;
-    ZoneStep(int step, bool check, Reuse reuse, bool representatives);
+    ZoneStep(ac::Result& owner, int step, bool check, Reuse reuse, bool representatives);
     struct State;
     bool dmk_channel(State& channel, int step, int iteration, const ModuleBase::matrix& weights,
                      Density& target, bool compare, std::ostream& log) const;
@@ -90,6 +91,7 @@ class ZoneStep
     void finish_channel(State& channel, int iteration, bool accepted, Wave& wave, std::ostream& log);
     void sweep(State& channel, Wave& wave, ModuleBase::matrix& energies);
     void emit(State& channel, Density& target, int iteration, std::ostream& log);
+    ac::Result& owner_;
     std::unique_ptr<State> state_;
     std::vector<std::unique_ptr<State>> channels_;
     int step_;

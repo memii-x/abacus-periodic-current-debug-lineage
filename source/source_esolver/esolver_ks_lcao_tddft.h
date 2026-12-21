@@ -16,6 +16,7 @@
 
 class berryphase;
 namespace ModuleGint { class LocalFieldWindow; }
+namespace ac { struct Result; }
 namespace module_rt { struct FixedSewingStep; class ResidentK; class ZoneStep; class DensityPredictor; class DensitySecants; namespace zone_sampling { struct Policy; } }
 namespace ModuleIO { class AcceptedCurrentDensity; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
@@ -196,6 +197,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::unique_ptr<ModuleRT::UnitaryDmrWorkspace<double>> rt_accepted_density_;
     std::unique_ptr<ModuleIO::AcceptedCurrentDensity> rt_accepted_current_density_;
     std::unique_ptr<ModuleRT::UnitaryEndpointHamilt> rt_endpoint_hamilt_;
+    std::unique_ptr<ac::Result> handoff_;
     std::unique_ptr<module_rt::ResidentK> resident_k_;
 #ifdef __MPI
     std::unique_ptr<module_rt::ZoneStep> zone_;

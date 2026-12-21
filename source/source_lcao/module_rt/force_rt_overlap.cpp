@@ -310,7 +310,7 @@ bool try_occupied_overlap(ModuleBase::matrix& force, const module_dm::Setup_DM<Z
             }
             const ModuleBase::Vector3<hamilt::HContainer<double>*> axes(gradients[0], gradients[1], gradients[2]);
             const ZoneReadout input{layout, psi, points.kvec_d, weights, *host->getHR(), *host->getSR(),
-                                    axes, cell, a};
+                                    axes, cell, a, nullptr};
             occupied_force(input, electric, terms, timing);
         };
     }

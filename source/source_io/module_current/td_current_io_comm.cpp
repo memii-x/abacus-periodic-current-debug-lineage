@@ -1129,10 +1129,10 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     std::vector<ModuleBase::Vector3<std::complex<double>*>> velocity_basis_k;
     std::vector<std::array<ModuleBase::ComplexMatrix, 3>> velocity_k;
     std::array<std::unique_ptr<hamilt::HContainer<double>>, 3> position_owner;
-    const auto& hand = ac::shared();
+    const auto* hand = probe ? probe->handoff : nullptr;
     const bool bound = probe && probe->mode == Probe::Mode::Zone && td_p
-        && hand.current_ready(probe->source, td_p->get_istep(), kv.get_nks(), pv->get_global_row_size());
-    const bool by_columns = bound && hand.deferred;
+        && hand && hand->current_ready(probe->source, td_p->get_istep(), kv.get_nks(), pv->get_global_row_size());
+    const bool by_columns = bound && hand->deferred;
     const bool collinear = collinear_zone(ucell, probe);
     const bool direct = collinear && probe->mode == Probe::Mode::Zone;
     if (!accepted_dmk && !by_columns && !direct)
@@ -1141,7 +1141,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
         velocity_k.resize(kv.get_nks());
     }
     auto* share = module_rt::PositionScope::current(td_p);
-    const bool reused = share && !(bound && hand.axes_set) && share->take(sR, pv, position_owner);
+    const bool reused = share && !(bound && hand->axes_set) && share->take(sR, pv, position_owner);
     if (share && pv->get_coord_row() == 0 && pv->get_coord_col() == 0)
     {
         std::cout << "RT_POSITION q=" << td_p->get_istep() << " shared=" << reused << '\n';
@@ -1158,7 +1158,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
         }
     }
     // set rR
-    if (!reused && !(bound && hand.axes_set))
+    if (!reused && !(bound && hand->axes_set))
     {
         set_rR_from_hR(ucell, GridD, orb, pv, td_p->r_calculator, spin_hr.front(), rR);
     }
@@ -1181,7 +1181,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
                 throw std::invalid_argument("Zone current requires one complex accepted spinor endpoint");
             }
             const module_rt::ZoneReadout endpoint{*pv, *psi, kv.kvec_d, weights, *spin_hr.front(),
-                                                  *overlap, rR, ucell, TD_info::A_prop_ha};
+                                                  *overlap, rR, ucell, TD_info::A_prop_ha, probe->handoff};
             const bool check = probe->mode == Probe::Mode::ZoneCheck;
             const char* flag = std::getenv("ABACUS_RT_CURRENT_SAMPLE");
             const bool sample = check && probe->source == 1 && flag && std::string(flag) == "1";
@@ -1386,10 +1386,10 @@ void ModuleIO::write_current(const UnitCell& ucell,
         {
             invalid |= spin < 0 || spin >= static_cast<int>(spin_hR.size());
         }
-        const auto& hand = ac::shared();
+        const auto* hand = probe ? probe->handoff : nullptr;
         const bool bound = probe && probe->mode == Probe::Mode::Zone && td_p && td_p->get_istep() == istep
-            && hand.current_ready(probe->source, istep, kv.get_nks(), pv->get_global_row_size());
-        const bool columns = bound && hand.deferred;
+            && hand && hand->current_ready(probe->source, istep, kv.get_nks(), pv->get_global_row_size());
+        const bool columns = bound && hand->deferred;
         const bool collinear = collinear_zone(ucell, probe);
         bool usable = probe && psi && probe->source != 0 && pv->get_local_size() > 0
             && psi->get_nk() == kv.get_nks() && pelec->wg.nr == kv.get_nks()
@@ -1422,8 +1422,8 @@ void ModuleIO::write_current(const UnitCell& ucell,
         enum Vote { Invalid, Ranks, Requested, Check, Dmk, Zone, ZoneCheck, Active, Fast, Bound, Columns, Axes, Count };
         int votes[Count] = {invalid, 1, requested, usable && probe->mode == Probe::Mode::Check,
                             usable && probe->mode == Probe::Mode::Dmk, usable && probe->mode == Probe::Mode::Zone,
-                            usable && probe->mode == Probe::Mode::ZoneCheck, hand.active(), hand.fast(), bound,
-                            columns, hand.active() && hand.axes_set};
+                            usable && probe->mode == Probe::Mode::ZoneCheck, hand && hand->active(), hand && hand->fast(), bound,
+                            columns, hand && hand->active() && hand->axes_set};
         Parallel_Reduce::reduce_all(votes, Count);
         invalid = votes[Invalid];
         // A committed handoff can already own the only H/S or deferred DMK.

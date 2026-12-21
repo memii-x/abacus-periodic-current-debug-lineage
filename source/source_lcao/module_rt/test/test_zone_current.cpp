@@ -82,6 +82,30 @@ TEST(ZoneCurrent, EmptyOwnerCanTransferOnlyAnIntactAcceptedEndpoint)
     EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
 }
 
+TEST(ZoneCurrent, OperatorCallbacksBorrowOnlyTheBoundSolver)
+{
+    ac::Result first;
+    ac::Result second;
+    module_rt::zone_sampling::Policy plan;
+    plan.handoff = module_rt::zone_sampling::Handoff::Fast;
+    first.start(7, plan, false);
+    second.start(12, plan, false);
+    EXPECT_EQ(nullptr, ac::OperatorScope::current());
+    {
+        ac::OperatorScope outer(first);
+        EXPECT_EQ(&first, ac::OperatorScope::current());
+        try
+        {
+            ac::OperatorScope inner(second);
+            EXPECT_EQ(&second, ac::OperatorScope::current());
+            throw std::runtime_error("unwind");
+        }
+        catch (const std::runtime_error&) {}
+        EXPECT_EQ(&first, ac::OperatorScope::current());
+    }
+    EXPECT_EQ(nullptr, ac::OperatorScope::current());
+}
+
 TEST(ZoneCurrent, EndpointOwnerCommitsWithOrWithoutAReader)
 {
     for (bool current : {false, true})
