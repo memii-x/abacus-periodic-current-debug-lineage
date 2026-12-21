@@ -4,6 +4,7 @@
 #include "source_hamilt/module_gint/gint.h"
 #include "source_lcao/module_rt/zone_sampling.h"
 #include "source_lcao/module_rt/accepted.h"
+#include "source_lcao/module_rt/trial_plan.h"
 #include "source_lcao/module_rt/dual.h"
 #include "source_lcao/module_rt/secant.h"
 #include "fstream"
@@ -231,6 +232,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->fixed_occupied_set_.reset();
     this->totstep = -1;
     *handoff_ = ac::Result{};
+    trial_options_.reset(new module_rt::TrialOptions(inp));
     this->restart_done = false;
     this->current_density_frame_ = ExxDensityFrame();
     this->occupied_orth_diagnostics_.close();
@@ -1032,38 +1034,41 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
 }
 
 template <typename TR, typename Device>
-bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
-    UnitCell& ucell, const int istep, const int estep, const int estep_max,
-    module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval,
-    const bool defer_endpoint, module_rt::DensitySecants* secants)
+struct ESolver_KS_LCAO_TDDFT<TR, Device>::TrialWorkspace
 {
-    // Consume once, even on failure, replay, a mode change or a discontinuity.
-    auto previous_response = std::move(this->accepted_response_);
-
+    module_rt::TrialPlan plan;
+    module_rt::TrialSchedule schedule;
+    module_rt::ScfCheckHistory checks;
+    ModuleGint::PanelResponse panel_response;
     trial_mix::Step mix_trial;
-    auto& route = *handoff_;
-    using module_rt::zone_sampling::Handoff;
-    const bool handoff = interval.handoff != Handoff::Off;
-    const bool micro_enabled = interval.micro;
-    bool sample_grid = micro_enabled;
-    const bool moving = use_td_moving_gauge && istep > 0 && this->inp_->estep_per_md > 1;
-    if ((estep == 0 || moving) && (handoff || micro_enabled))
-    {
-        if (estep == 0) { route.begin(this->totstep + 1); }
-        else { route.change_geometry(); }
-        spatial_probe::dual() = spatial_probe::Dual{};
-    }
-    const bool carry = !moving && estep + 1 < estep_max;
-    route.start(this->totstep + 1, interval, carry);
-    ac::OperatorScope operators(route);
+    std::unique_ptr<module_rt::DensitySecants> full_history;
+    std::unique_ptr<module_rt::DensitySecants> previous_response;
+    module_rt::DensitySecants* secants = nullptr;
+    std::vector<int> response_layout;
+    std::vector<double> correction;
+    std::ofstream trace;
+    bool blocked_fit = false;
+    bool reciprocal_fit = false;
+    bool spatial_fit = false;
+    bool weighted_fit = false;
+    bool field_fit = false;
+    bool sample_grid = false;
+    bool moving = false;
+    bool moving_basis = false;
+    bool propagate = false;
+    bool predictor = false;
+    bool predicted = false;
+    bool ground_state = false;
+    bool share_positions = false;
+};
 
-    if(route.fast()&&route.saved){
-        ac::check(route.prev_source==this->accepted_source_version_,this->pv.comm(),"left source mismatch");
-    }
-    if(route.fast() && estep==0){
-        this->Hk_laststep=ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
-        this->Sk_laststep=ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
-    }
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
+    UnitCell& ucell, int istep, int estep, TrialWorkspace& work, module_rt::DensityPredictor* predictor,
+    std::ostream& scf_log)
+{
+    const bool moving = work.moving;
+    const auto& options = *trial_options_;
     this->totstep++;
     this->print_step();
     // update At
@@ -1100,21 +1105,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         ModuleIO::write_td_field_values(*td_field_manager_, PARAM.globalv.global_out_dir);
     }
 
-    bool predicted = false;
-    const auto density_view = [&]()
-    {
-        auto* dm = this->dmat.dm->get_dmr_ptr(1);
-        return module_rt::DensityPredictor::View{dm->get_wrapper(), dm->get_nnr(), this->chr.rho, this->chr.nrxx};
-    };
-    const auto occupation = [&]()
-    {
-        const double energy = this->pelec->f_en.etot;
-        return module_rt::capture_native_endpoint_dftu(ucell, this->kv, this->kv, *this->td_field_manager_,
-            *this->dftu_, this->inp_->onsite_radius, energy).occupation;
-    };
     // A moving substep already prepared CE, EXX and the SCF input at its own geometry.
-    const bool prepared_drift = use_td_moving_gauge && istep > 0 && this->inp_->estep_per_md > 1;
-    if (estep != 0 && !prepared_drift)
+    if (estep != 0 && !moving)
     {
         this->CE.update_all_dis(ucell);
         auto& charge_warning = GlobalV::ofs_warning;
@@ -1136,8 +1128,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // only the first SCF input, before init_scf builds V and iter_init saves rho.
         if (predictor)
         {
-            const auto state = density_view();
-            predicted = predictor->apply(totstep, state);
+            auto* dm = this->dmat.dm->get_dmr_ptr(1);
+            const module_rt::DensityPredictor::View state{dm->get_wrapper(), dm->get_nnr(), this->chr.rho, this->chr.nrxx};
+            work.predicted = predictor->apply(totstep, state);
         }
         this->exx_nao.before_scf(ucell, this->kv, this->orb_, this->p_chgmix, totstep, *this->inp_, this->exx_info_);
         elecstate::init_scf(ucell,
@@ -1158,12 +1151,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     // 2) SCF iterations
     //----------------------------------------------------------------
     this->prepare_restart_exx_density(ucell);
-    const bool initial_ground_state = (istep == 0 && estep == 0 && this->inp_->init_wfc != "file");
-    this->scf_thr = initial_ground_state || this->inp_->td_scf_thr <= 0.0
+    work.ground_state = (istep == 0 && estep == 0 && this->inp_->init_wfc != "file");
+    this->scf_thr = work.ground_state || this->inp_->td_scf_thr <= 0.0
                         ? this->inp_->scf_thr
                         : this->inp_->td_scf_thr;
-    auto& scf_log = GlobalV::ofs_running;
-    if (prepared_drift && std::getenv("ABACUS_RT_DRIFT_TRACE"))
+    if (moving && options.drift_trace)
     {
         for (int a = 0; a < ucell.nat; ++a)
         {
@@ -1180,105 +1172,83 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         }
     }
     scf_log << "RT SCF threshold = " << std::scientific << std::setprecision(16)
-                         << this->scf_thr << (initial_ground_state ? " (initial)" : " (propagation)")
+                         << this->scf_thr << (work.ground_state ? " (initial)" : " (propagation)")
                          << std::endl;
-    bool conv_esolver = false;
     this->niter = this->maxniter;
     this->diag_ethr = this->inp_->pw_diag_thr;
     // A cold start, checkpoint replay or response worker does not advance this
     // physical map. An ordinary endpoint and a restored sewing endpoint do.
     const auto& input = *this->inp_;
-    const bool propagate = input.init_wfc == "file" ? this->totstep > TD_info::estep_shift : this->totstep >= 1;
-    const bool ordinary = module_rt::zone_policy::ordinary_grid(input);
+    work.propagate = input.init_wfc == "file" ? this->totstep > TD_info::estep_shift : this->totstep >= 1;
+    const bool ordinary = options.ordinary;
 #ifdef __MPI
-    if (!propagate && this->totstep == 0 && input.init_wfc == "file")
+    if (!work.propagate && this->totstep == 0 && input.init_wfc == "file")
     {
         // This loop mixes the input density but never evolves or
         // diagonalizes the file orbitals. The TD phase and geometry stay
         // fixed. Do not reuse the unphased density built by init_dm.
-        const bool reuse = module_rt::zone_policy::spatial_defaults(input)
+        const bool reuse = (options.automatic && input.nspin == 1 && options.spatial)
             && !input.mdp.md_restart && !input.ocp && !input.mixing_dmr && !input.mixing_tau
             && !input.sc_mag_switch && !this->exx_info_.info_global.cal_exx && input.symmetry == "-1"
             && this->response_phase_ == ResponseWorkerPhase::Unprepared && this->chr.nrxx > 0
-            && module_rt::zone_policy::selected(std::getenv("ABACUS_RT_SEED_DENSITY"), "reuse", true);
+            && module_rt::zone_policy::selected(options.seed.get(), "reuse", true);
         int missing = !reuse;
         Parallel_Reduce::reduce_all(missing);
         if (!missing) { initial_file_density_.resize(this->chr.nrxx); }
     }
-    if (module_rt::zone_policy::automatic() && ModuleRT::ordinary_soc_layout(input)
-        && !this->exx_info_.info_global.cal_exx && !std::getenv("ABACUS_RT_GRID"))
+    if (options.automatic && options.ordinary_soc
+        && !this->exx_info_.info_global.cal_exx && !options.grid)
     {
         // Prepare on the current geometry only. Both the panel and ordinary
         // integrators gather the same packed spin block before local work.
         ModuleGint::Gint::prepare_pauli_grid(true);
     }
 #endif
-    const char* position_mode = std::getenv("ABACUS_RT_POSITION");
+    const char* position_mode = options.position.get();
     const bool scalar_positions = input.nspin == 1 && !input.shg_imag_time && std::is_same<TR, double>::value;
     const bool spinor_positions = input.nspin == 4 && std::is_same<TR, std::complex<double>>::value
-        && !position_mode && module_rt::zone_policy::automatic() && this->pv.get_block_size() % 2 == 0
-        && (ModuleRT::ordinary_soc_layout(input)
-            || (ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)));
-    const bool current_geometry = prepared_drift
+        && !position_mode && options.automatic && this->pv.get_block_size() % 2 == 0
+        && (options.ordinary_soc
+            || options.native_soc);
+    const bool current_geometry = moving
         || (scalar_positions && use_td_moving_gauge && istep > 0 && input.estep_per_md == 1);
-    const bool share_positions = ordinary && (scalar_positions || spinor_positions)
+    work.share_positions = ordinary && (scalar_positions || spinor_positions)
         && input.td_stype == 2 && TD_info::out_current == 2
         && input.device == "cpu" && input.calculation == "md"
         && this->response_phase_ == ResponseWorkerPhase::Unprepared
         && module_rt::zone_policy::share_position(position_mode, this->use_td_moving_gauge, current_geometry,
-            module_rt::zone_policy::automatic() && !input.td_orthonormalize_diagnostics
+            options.automatic && !input.td_orthonormalize_diagnostics
             && !input.td_sewing_diagnostics && input.kpar == 1 && input.bndpar == 1);
-    const TD_info* position_owner = share_positions ? this->td_p : nullptr;
-    module_rt::PositionScope position_scope(position_owner, this->totstep);
-    const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;
-    std::vector<double> correction;
-    bool enabled = false;
-    bool fit = false;
-    bool spectral = false;
-    bool fit_start = false;
-    bool density_channels = false;
-    bool recycle = false;
-    bool cumulative = false;
-    bool contracting = false;
-    bool drift_fit = false;
-    ModuleGint::PanelResponse panel_response;
-    bool response_ready = false;
-    int interior_budget = 0;
-#ifdef __MPI
-    bool field_seed = false;
-#endif
-    std::unique_ptr<module_rt::DensitySecants> full_history;
-    bool host_trials = false;
-    bool blocked_fit = false;
-    bool reciprocal_fit = false;
-    bool spatial_fit = false;
-    bool weighted_fit = false;
-    bool field_fit = false;
-    bool mesh_sequence = false;
-    std::vector<int> response_layout;
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
+    UnitCell& ucell, TrialWorkspace& work, std::ostream& scf_log)
+{
+    const auto& options = *trial_options_;
+    const auto& input = *this->inp_;
+    const bool ordinary = options.ordinary;
+    const bool prepared_drift = work.moving;
+    const bool propagate = work.propagate;
+    auto* secants = work.secants;
+    auto& plan = work.plan;
+    auto& schedule = work.schedule;
+    work.checks.step = this->totstep;
     // The sampled spinor path retains precedence. An ordinary SCF seed
     // requires neither an onsite projection nor a static bias.
-    const bool spinor_drift = prepared_drift && !interval.micro && input.nspin == 4
-        && ((ModuleRT::mobile_imaginary_rt(input) && ModuleRT::uses_onsite_u_endpoint(input)
-             && ModuleRT::imaginary_rt_layout(input) && !input.td_orthonormalize_diagnostics)
-            || (ModuleRT::ordinary_soc_layout(input) && !input.mixing_dmr));
+    const bool spinor_drift = prepared_drift && !work.sample_grid && input.nspin == 4
+        && ((options.native_soc && ModuleRT::uses_onsite_u_endpoint(input) && !input.td_orthonormalize_diagnostics)
+            || (options.ordinary_soc && !input.mixing_dmr));
     const bool spatial_fit_layout = !input.shg_imag_time && !input.dft_plus_u && !input.mixing_dmr
         && (input.nspin == 1 || (input.nspin == 2 && prepared_drift));
-    const bool frozen_drift = use_td_moving_gauge && istep > 0 && ordinary
+    const bool frozen_drift = work.moving_basis && ordinary
         && module_rt::zone_policy::frozen_gaussian(input.smearing_method, input.nspin,
                                                    input.td_orthonormalize, this->fixed_occupied_set_.ready());
-    if (propagate && (ordinary || fixed) && this->response_phase_ == ResponseWorkerPhase::Unprepared
-        && input.calculation == "md" && input.esolver_type == "tddft" && input.device == "cpu"
-        && input.precision == "double" && input.gint_precision == "double" && !input.imp_sol && !input.sc_mag_switch
-        && input.td_stype == 2 && input.propagator == 3 && input.td_orthonormalize
-        && input.td_orthonormalize_every == 1 && !input.td_sewing_diagnostics
-        && (spatial_fit_layout || spinor_drift)
-        && input.dft_functional == "pbe" && !input.deepks_scf
-        && !this->exx_info_.info_global.cal_exx && (input.smearing_method == "fixed" || frozen_drift) && !input.ocp
-        && input.kpar == 1 && input.bndpar == 1 && input.scf_thr_type == 2 && this->scf_ene_thr <= 0.0
-        && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_tau)
+    const bool physical_map = propagate && this->response_phase_ == ResponseWorkerPhase::Unprepared
+        && (input.smearing_method == "fixed" || frozen_drift) && !this->exx_info_.info_global.cal_exx
+        && this->scf_ene_thr <= 0.0;
+    if (physical_map && options.mixing_supported && (spatial_fit_layout || spinor_drift))
     {
-        const char* mode = std::getenv("ABACUS_RT_SCF");
         const bool eligible = input.nspin == 1 && !this->use_td_moving_gauge && !input.td_orthonormalize_diagnostics;
         const bool fresh = ordinary && !input.fixed_atoms && this->chr.nrxx > 0;
         const bool mobile = eligible && secants && fresh && input.estep_per_md == 1
@@ -1289,24 +1259,23 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         bool local_host = false;
         bool local_seed = false;
 #ifdef __MPI
-        const char* prediction = std::getenv("ABACUS_RT_PREDICT");
+        const char* prediction = options.predict.get();
         // A single electronic step prepares its geometry in runner, outside
         // the split-interval loop. Only fit trials at this same geometry.
-        const bool single_step = use_td_moving_gauge && istep > 0 && input.estep_per_md == 1
+        const bool single_step = work.moving_basis && input.estep_per_md == 1
             && input.nspin == 1 && input.smearing_method == "fixed";
         const bool at_geometry = prepared_drift || single_step;
         const bool conservative = module_rt::zone_policy::conservative_fit(frozen_drift, input.nspin, this->scf_thr);
-        const bool can_fit = secants && fresh && !predictor && !ucell.cell_parameter_updated && input.symmetry == "-1"
+        const bool can_fit = secants && fresh && !work.predictor && !ucell.cell_parameter_updated && input.symmetry == "-1"
             && this->chr.nspin == input.nspin && this->chr.nrxx <= std::numeric_limits<int>::max() / input.nspin
-            && (module_rt::zone_policy::spatial_layout(input) || (spinor_drift && module_rt::zone_policy::automatic()));
-        local_drift = can_fit && module_rt::zone_policy::drift_fit(at_geometry, mode, prediction, conservative);
+            && options.automatic && (options.spatial || spinor_drift);
+        local_drift = can_fit && module_rt::zone_policy::drift_fit(at_geometry, options.scf.get(), prediction, conservative);
         // Unlike a drift fit these proposals leave the host Broyden
         // history in control. Do not change explicit predictor choices.
         local_seed = can_fit && conservative && input.nspin == 1
             && module_rt::zone_policy::host_trial_occupations(input.smearing_method, prepared_drift, frozen_drift)
             && !input.scf_os_stop && input.out_freq_elec > 4
-            && !mode && !std::getenv("ABACUS_RT_FIT") && !std::getenv("ABACUS_RT_RESPONSE")
-            && !std::getenv("ABACUS_RT_DRIFT_HISTORY") && !std::getenv("ABACUS_RT_CHECK")
+            && !options.fit_override() && !options.check.get()
             && this->pw_rhod->nplane > 0
             && module_rt::zone_policy::motion(true, true, prediction) == module_rt::zone_policy::Motion::Predict;
         // Time extrapolation does not interpolate or redistribute a slab.
@@ -1314,9 +1283,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         local_host = local_seed && this->pw_rhod->nx >= 4 && this->pw_rhod->ny >= 4
             && this->pw_rhod->nx % 2 == 0 && this->pw_rhod->ny % 2 == 0;
 #endif
-        const char* history = std::getenv("ABACUS_RT_DRIFT_HISTORY");
+        const char* history = options.history.get();
         const bool single_fit = local_drift && use_td_moving_gauge && input.estep_per_md == 1 && input.nspin == 1;
-        const bool has_override = std::getenv("ABACUS_RT_FIT") || std::getenv("ABACUS_RT_RESPONSE") || history || mode;
+        const bool has_override = options.fit_override();
         const bool choose_fit = single_fit && !has_override;
         const bool prefer_grid = choose_fit && module_rt::zone_policy::prefer_grid_response(
             this->pv.get_global_row_size(), this->pw_rhod->nxyz);
@@ -1330,8 +1299,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             this->pw_rhod->nxyz, this->scf_thr, this->maxniter);
         const bool reducible = ModuleGint::PeriodicTrial::thin_axes(this->pw_rhod->nx, this->pw_rhod->ny);
         const bool prefer_interior = time_seed && reducible && input.estep_per_md > 1
-            && !std::getenv("ABACUS_RT_GRID") && !std::getenv("ABACUS_RT_SLAB")
-            && !std::getenv("ABACUS_RT_FIT_SAMPLE");
+            && !options.custom_grid();
         bool matched = false;
 #ifdef __MPI
         const auto& grid = *this->pw_rhod;
@@ -1344,38 +1312,30 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                                                         grid.nplane, this->chr.nrxx);
         }
 #endif
-        int missing[16] = {!(eligible && mode && std::string(mode) == "direct"),
-                          !(eligible && secants && mode && std::string(mode) == "secant"),
-                          !(eligible && secants && mode && std::string(mode) == "spectral"),
-                          !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
-                          !(eligible && secants && fresh && mode && std::string(mode) == "channels"),
-                          !(mobile && mode && std::string(mode) == "recycle"),
-                          !(mobile && mode && std::string(mode) == "recycle_channels"),
-                          !(mobile && mode && std::string(mode) == "cumulative"),
-                          !(mobile && mode && std::string(mode) == "contracting"),
-                          !local_drift,
-                          !(local_drift && !input.shg_imag_time && !input.dft_plus_u
-                            && reuse_fit),
-                          !local_host,
-                          !time_seed,
-                          !(prefer_interior && affordable >= 1),
-                          !(prefer_interior && affordable >= 2),
-                          !matched};
-        Parallel_Reduce::reduce_all(missing, 16);
-        const bool use_time_seed = missing[12] == 0;
-        host_trials = missing[11] == 0 && !use_time_seed;
-        if (use_time_seed)
+        using V = module_rt::TrialVotes;
+        V votes;
+        votes.offer(V::Direct, eligible && options.scf.is("direct"));
+        votes.offer(V::Secant, eligible && secants && options.scf.is("secant"));
+        votes.offer(V::Spectral, eligible && secants && options.scf.is("spectral"));
+        votes.offer(V::Start, eligible && secants && fresh && options.scf.is("spectral_start"));
+        votes.offer(V::Channels, eligible && secants && fresh && options.scf.is("channels"));
+        votes.offer(V::Recycle, mobile && options.scf.is("recycle"));
+        votes.offer(V::RecycleChannels, mobile && options.scf.is("recycle_channels"));
+        votes.offer(V::Cumulative, mobile && options.scf.is("cumulative"));
+        votes.offer(V::Contracting, mobile && options.scf.is("contracting"));
+        votes.offer(V::Drift, local_drift);
+        votes.offer(V::ReuseDrift, local_drift && !input.shg_imag_time && !input.dft_plus_u && reuse_fit);
+        votes.offer(V::HostTrials, local_host);
+        votes.offer(V::TimeSeed, time_seed);
+        votes.offer(V::OneInterior, prefer_interior && affordable >= 1);
+        votes.offer(V::TwoInterior, prefer_interior && affordable >= 2);
+        votes.offer(V::MatchingSlab, matched);
+        Parallel_Reduce::reduce_all(votes.veto, V::Count);
+        plan = module_rt::TrialPlan::resolve(votes);
+        schedule.interior = plan.interior;
+        if (plan.time_seed())
         {
-#ifdef __MPI
-            field_seed = true;
-#endif
-            // A veto turns the entire proposal off. A recovered layout
-            // must never implicitly re-enable an incompatible FFT slab.
-            if (!missing[15])
-            {
-                interior_budget = !missing[14] ? 2 : !missing[13] ? 1 : 0;
-                panel_response.native_slab = true;
-            }
+            work.panel_response.native_slab = plan.interior > 0;
             const double alpha = module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt);
             auto& charge_history = this->CE;
             module_rt::time_density::correct(
@@ -1386,41 +1346,32 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             this->pelec->pot->update_from_charge(&this->chr, &ucell);
             scf_log << "RT_TIME_SEED q=" << this->totstep << " alpha=" << alpha << '\n';
         }
-        if (host_trials)
+        if (plan.host_trials())
         {
-            panel_response.residual_products = true;
-            panel_response.sampled = true;
-            mesh_sequence = true;
-            response_ready = true;
+            work.panel_response.residual_products = true;
+            work.panel_response.sampled = true;
+            schedule.sequence = true;
+            schedule.ready = true;
         }
-        drift_fit = missing[9] == 0 || use_time_seed;
-        contracting = drift_fit || missing[8] == 0;
-        cumulative = missing[7] == 0;
-        recycle = missing[5] == 0 || missing[6] == 0 || missing[10] == 0;
-        density_channels = contracting || cumulative || missing[4] == 0 || missing[6] == 0;
-        fit_start = density_channels || missing[3] == 0;
-        spectral = fit_start || missing[2] == 0 || recycle;
-        fit = spectral || missing[1] == 0;
-        if (fit)
+        if (plan.fit())
         {
             const int points = this->chr.nrxx * input.nspin;
             secants->begin(this->totstep, points, input.mixing_ndim, input.fixed_atoms);
         }
-        if (recycle)
+        if (plan.recycle())
         {
             const auto& pw = *this->pw_rhod;
-            response_layout = {pw.nx, pw.ny, pw.nz, pw.startz_current, pw.nplane, pw.poolrank, pw.poolnproc,
-                               ucell.nat, this->kv.get_nks(), input.nbands, static_cast<int>(density_channels),
-                               input.nspin, static_cast<int>(drift_fit)};
+            work.response_layout = {pw.nx, pw.ny, pw.nz, pw.startz_current, pw.nplane, pw.poolrank, pw.poolnproc,
+                               ucell.nat, this->kv.get_nks(), input.nbands, static_cast<int>(plan.channels()),
+                               input.nspin, static_cast<int>(plan.drift())};
             const auto& previous = this->real_space_hs_history_;
             const bool matched = previous.ready() && previous.electronic_step() == this->totstep - 1
                 && previous.source_version() == this->accepted_source_version_ && previous.layout_owner() == &this->pv;
-            secants->recycle(matched ? previous_response.get() : nullptr, this->accepted_source_version_, response_layout);
+            secants->recycle(matched ? work.previous_response.get() : nullptr, this->accepted_source_version_, work.response_layout);
             scf_log << "RT_SCF_RECYCLE q=" << this->totstep << " rank=" << secants->recycled_rank() << '\n';
         }
-        enabled = fit || missing[0] == 0;
 #ifdef __MPI
-        if (recycle && drift_fit)
+        if (plan.recycle() && plan.drift())
         {
             // The original geometry, charge and FFT arrays must cover
             // the same slab. A local refusal keeps the full map everywhere.
@@ -1428,8 +1379,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             const int local_points = this->chr.nrxx;
             int use_native = choose_fit && !prefer_grid && !input.scf_os_stop
                 && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
-                && !std::getenv("ABACUS_RT_SLAB") && !std::getenv("ABACUS_RT_CHECK")
-                && !std::getenv("ABACUS_RT_GRID") && input.out_freq_elec > 4
+                && !options.slab && !options.check.get()
+                && !options.grid && input.out_freq_elec > 4
                 && this->maxniter >= 3 && !pw.gamma_only && pw.npw > 0
                 && pw.nx >= 4 && pw.ny >= 4 && pw.nz >= 4
                 && pw.nx % 2 == 0 && pw.ny % 2 == 0 && pw.nz % 2 == 0
@@ -1438,27 +1389,27 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             Parallel_Reduce::reduce_min(use_native);
             if (use_native)
             {
-                full_history.reset(new module_rt::DensitySecants);
-                full_history->begin(this->totstep, local_points, input.mixing_ndim, false);
-                panel_response.native_slab = true;
-                panel_response.mesh.interlace(pw);
-                panel_response.sampled = true;
-                panel_response.residual_products = true;
-                mesh_sequence = true;
-                response_ready = true;
+                work.full_history.reset(new module_rt::DensitySecants);
+                work.full_history->begin(this->totstep, local_points, input.mixing_ndim, false);
+                work.panel_response.native_slab = true;
+                work.panel_response.mesh.interlace(pw);
+                work.panel_response.sampled = true;
+                work.panel_response.residual_products = true;
+                schedule.sequence = true;
+                schedule.ready = true;
             }
         }
 #endif
-        if (fit_start && !recycle && (!drift_fit || single_fit))
+        if (plan.start() && !plan.recycle() && (!plan.drift() || single_fit))
         {
-            const char* request = std::getenv("ABACUS_RT_RESPONSE");
+            const char* request = options.response.get();
             if (prefer_grid) { request = "residual"; }
             const bool allow = (mobile || single_fit) && !input.scf_os_stop && input.symmetry == "-1"
                 && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
-                && input.out_freq_elec > 4 && !predictor && request;
-            const char* study = std::getenv("ABACUS_RT_FIT");
+                && input.out_freq_elec > 4 && !work.predictor && request;
+            const char* study = options.fit.get();
             if (prefer_grid) { study = "field_reuse"; }
-            const bool blocking = (mobile || single_fit) && density_channels && study;
+            const bool blocking = (mobile || single_fit) && plan.channels() && study;
             int unavailable[] = {!(allow && std::string(request) == "pair"),
                                  !(allow && std::string(request) == "wide"),
                                  !(blocking && std::string(study) == "blocks"),
@@ -1468,13 +1419,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                                    && this->pw_rhod->ny >= 4 && this->pw_rhod->nx % 2 == 0
                                    && this->pw_rhod->ny % 2 == 0 && this->pw_rhod->nplane > 0),
                                  !(blocking && std::string(study) == "weighted"),
-                                 !(allow && contracting && std::string(request) == "sequence"
+                                 !(allow && plan.contracting() && std::string(request) == "sequence"
                                    && this->pw_rhod->nx >= 4 && this->pw_rhod->ny >= 4
                                    && this->pw_rhod->nx % 2 == 0 && this->pw_rhod->ny % 2 == 0
                                    && this->pw_rhod->nplane > 0),
                                  !(blocking && std::string(study) == "field"),
                                  !(blocking && std::string(study) == "field_reuse"),
-                                 !(allow && contracting && (std::string(request) == "interlaced"
+                                 !(allow && plan.contracting() && (std::string(request) == "interlaced"
                                                            || std::string(request) == "residual")
                                    && !this->pw_rhod->gamma_only && this->pw_rhod->nx >= 4
                                    && this->pw_rhod->ny >= 4 && this->pw_rhod->nz >= 4
@@ -1484,79 +1435,253 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                                  !(allow && std::string(request) == "residual")};
             Parallel_Reduce::reduce_all(unavailable, 12);
             const bool no_field = unavailable[8] && unavailable[9];
-            if (!unavailable[10]) { panel_response.mesh.interlace(*this->pw_rhod); }
-            panel_response.residual_products = !unavailable[10] && !unavailable[11];
-            mesh_sequence = !unavailable[7] || panel_response.residual_products;
-            if (!unavailable[6] || !no_field) { weighted_fit = secants->use_weighted_stencil(*this->pw_rhod); }
-            if (!no_field) { field_fit = secants->enable_field(*this->pw_rhod); }
-            if (field_fit && !unavailable[9]) { secants->reuse_field(); }
-            if (!unavailable[4]) { spatial_fit = secants->use_stencil(*this->pw_rhod, 3); }
-            reciprocal_fit = !unavailable[3];
-            blocked_fit = !unavailable[2] || reciprocal_fit || !unavailable[4] || !unavailable[6] || !no_field;
-            panel_response.sampled = !unavailable[5] || mesh_sequence || !unavailable[10];
-            response_ready = !unavailable[0] || !unavailable[1] || panel_response.sampled;
-            panel_response.ratio = panel_response.sampled ? 0.0 : (!unavailable[0] ? 1.e-3 : 2.e-2);
+            if (!unavailable[10]) { work.panel_response.mesh.interlace(*this->pw_rhod); }
+            work.panel_response.residual_products = !unavailable[10] && !unavailable[11];
+            schedule.sequence = !unavailable[7] || work.panel_response.residual_products;
+            if (!unavailable[6] || !no_field) { work.weighted_fit = secants->use_weighted_stencil(*this->pw_rhod); }
+            if (!no_field) { work.field_fit = secants->enable_field(*this->pw_rhod); }
+            if (work.field_fit && !unavailable[9]) { secants->reuse_field(); }
+            if (!unavailable[4]) { work.spatial_fit = secants->use_stencil(*this->pw_rhod, 3); }
+            work.reciprocal_fit = !unavailable[3];
+            work.blocked_fit = !unavailable[2] || work.reciprocal_fit || !unavailable[4] || !unavailable[6] || !no_field;
+            work.panel_response.sampled = !unavailable[5] || schedule.sequence || !unavailable[10];
+            schedule.ready = !unavailable[0] || !unavailable[1] || work.panel_response.sampled;
+            work.panel_response.ratio = work.panel_response.sampled ? 0.0 : (!unavailable[0] ? 1.e-3 : 2.e-2);
         }
     }
     // For the scalar residual path only. Disagreement keeps the existing
     // schedule on every rank. Fixed 2/3/4 variants are experimental controls.
-    int full_at = 5;
-    bool adaptive = false;
-    bool price = false;
-    module_rt::ScfCheckHistory checks;
-    checks.step = this->totstep;
-    const auto* prior_checks = previous_response ? &previous_response->checks : nullptr;
-    if (interior_budget)
+    if (schedule.interior)
     {
-        panel_response.mesh.allow_stripes();
-        panel_response.sampled = true;
-        panel_response.residual_products = true;
-        panel_response.ratio = 0.0;
-        response_ready = true;
-        mesh_sequence = false;
-        full_at = 2 + interior_budget;
+        work.panel_response.mesh.allow_stripes();
+        work.panel_response.sampled = true;
+        work.panel_response.residual_products = true;
+        work.panel_response.ratio = 0.0;
+        schedule.ready = true;
+        schedule.sequence = false;
+        schedule.full_at = 2 + schedule.interior;
     }
-    else if (full_history)
+    else if (work.full_history)
     {
         // Only the second iteration may use the interlaced residual.
-        full_at = 3;
+        schedule.full_at = 3;
     }
-    else if (panel_response.residual_products)
+    else if (work.panel_response.residual_products)
     {
-        const char* value = std::getenv("ABACUS_RT_CHECK");
+        const char* value = options.check.get();
         const std::string policy = value ? value : "";
         int veto[] = {policy != "2", policy != "3", policy != "4", policy != "auto", policy != "cost"};
         Parallel_Reduce::reduce_all(veto, 5);
         for (int i = 0; i < 3; ++i)
         {
-            if (!veto[i]) { full_at = 2 + i; }
+            if (!veto[i]) { schedule.full_at = 2 + i; }
         }
-        price = !veto[4];
-        adaptive = price || !veto[3];
+        schedule.price = !veto[4];
+        schedule.adaptive = schedule.price || !veto[3];
     }
+}
+
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_trial(
+    TrialWorkspace& work, int iter, bool proposal, std::ostream& scf_log)
+{
+    const auto& input = *this->inp_;
+    const auto& plan = work.plan;
+    const auto& schedule = work.schedule;
+    auto* secants = work.secants;
+        const auto fit_start_time = ac::now();
+        using GridMap = module_rt::DensitySecants::GridMap;
+        const GridMap grid_map = work.panel_response.sampled && proposal ? GridMap::Sampled : GridMap::Full;
+        const bool rebase = secants->rebases(grid_map);
+        if (work.full_history && !proposal)
+        {
+            work.full_history->record_full(this->chr.rho_save[0], this->chr.rho[0]);
+        }
+        // A small sampled residual may still suggest the next input.
+        // Only the independent full-resolution map is carried forward.
+        const bool propose = this->drho >= this->scf_thr || ((work.full_history || schedule.interior) && proposal);
+        if (plan.drift() && input.nspin > 1)
+        {
+            secants->observe_spin(this->chr.rho_save, this->chr.rho, input.nspin, propose, work.correction);
+        }
+        else if (work.blocked_fit)
+        {
+            secants->observe_blocks(this->chr.rho_save[0], this->chr.rho[0], propose, work.correction,
+                                     work.reciprocal_fit, grid_map);
+        }
+        else if (plan.channels())
+        {
+            secants->observe_channels(this->chr.rho_save[0], this->chr.rho[0], propose, work.correction,
+                                       grid_map);
+        }
+        else
+        {
+            secants->observe(this->chr.rho_save[0], this->chr.rho[0], propose, work.correction, plan.spectral());
+        }
+        scf_log << "RT_SCF_FIT q=" << this->totstep << " iter=" << iter << " drho=" << this->drho
+                << " rank=" << secants->rank() << " uncovered=" << secants->uncovered()
+                << " reused=" << secants->field_recoveries()
+                << " field=" << work.field_fit << " rebase=" << rebase << " weighted=" << work.weighted_fit << " spatial=" << work.spatial_fit << " blocks=" << work.blocked_fit << " reciprocal=" << work.reciprocal_fit
+                << " seconds=" << ac::now() - fit_start_time << " proposed=" << !work.correction.empty() << '\n';
+}
+
+#ifdef __MPI
+template <typename TR, typename Device>
+void ESolver_KS_LCAO_TDDFT<TR, Device>::sample_response(
+    UnitCell& ucell, TrialWorkspace& work, int iter, const module_rt::zone_sampling::Policy& interval, bool interior)
+{
+    const auto& input = *this->inp_;
+    const bool moving = work.moving;
+    const auto density_view = [&]()
+    {
+        auto* dm = this->dmat.dm->get_dmr_ptr(1);
+        return module_rt::DensityPredictor::View{dm->get_wrapper(), dm->get_nnr(), this->chr.rho, this->chr.nrxx};
+    };
+    const auto start=ac::now();
+    auto& grid_trial = *handoff_->sampling;
+    work.sample_grid = work.sample_grid && grid_trial.enable(this->pv.comm());
+    const auto n=this->chr.nrxx;
+    for(int j=0;j<4;++j)
+        std::copy_n(this->chr.rho_save[j],n,this->chr.rho[j]);
+    this->pelec->pot->update_from_charge(&this->chr,&ucell);
+    if(iter==1)work.mix_trial.save(work.mix_trial.y0,this->chr.rho,n);
+    const bool follow = moving || this->drho * work.mix_trial.rate >= this->scf_thr;
+    int micro = iter == 1 ? 3 : int(follow);
+    // At an ionic endpoint SCC forces depend on the last input
+    // potential. Preserve the full response sequence on this step.
+    const bool adapt = interior && input.scf_thr_type == 2 && iter == 1 && input.nelec > 0.0;
+    const double anchor=ac::now();
+    double pack = 0;
+    double solve = 0;
+    double grid = 0;
+    for(int i=0;i<micro;++i)
+    {
+        const auto init=ac::now();
+        this->p_hamilt->refresh(true);
+        this->p_hamilt->updateHk(0);
+        this->p_hamilt->updateHk(this->kv.get_nks()-1);
+        auto* ham=static_cast<hamilt::HamiltLCAO<std::complex<double>,TR>*>(this->p_hamilt);
+        const auto fold=ac::now();
+        this->zone_->probe(*module_rt::complex_bank(ham->getHR()), *this->dmat.dm, interval.sample);
+        const auto rho=ac::now();
+        LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr,
+                            this->inp_->nelec, ucell.omega, false);
+        if(iter==1&&i==0)work.mix_trial.first(density_view());
+        if(iter==1&&i==1){
+            work.mix_trial.correct(totstep,density_view(),this->pv.comm());
+            this->chr.renormalize_rho(this->inp_->nelec,ucell.omega);
+            work.mix_trial.save(work.mix_trial.estimate,this->chr.rho,n);
+        }
+        if(iter==1&&i==2)work.mix_trial.save(work.mix_trial.third,this->chr.rho,n);
+        if (adapt && i < 2)
+        {
+            const double scale = ucell.omega / this->pw_rho->nxyz / input.nelec;
+            const bool second = i == 1;
+            const auto comm = this->pv.comm();
+            const double delta = work.mix_trial.predicted_change(second, scale, comm);
+            const double decay = second ? work.mix_trial.rate : delta / this->drho;
+            if (module_rt::zone_sampling::return_to_full(delta, decay, this->scf_thr))
+            {
+                micro = i + 1;
+            }
+        }
+        this->pelec->pot->update_from_charge(&this->chr,&ucell);
+        pack+=fold-init;solve+=rho-fold;grid+=ac::now()-rho;
+    }
+    if (work.sample_grid) { grid_trial.disable(micro); }
+    std::ostringstream info;
+    info << std::scientific << std::setprecision(11) << "TD_PROBE q=" << totstep << " it=" << iter
+        << " anchor_k=" << interval.sample.count
+        << " sample=" << (micro ? interval.sample.indices.size() : 0)
+        << " grid=" << (work.sample_grid ? "paired" : "full")
+        << " exact_blocks=" << (work.sample_grid ? grid_trial.kept : grid_trial.tiles)
+        << " compact_blocks=" << (work.sample_grid ? grid_trial.tiles - grid_trial.kept : 0)
+        << " repeats=" << micro << " begin_s=" << (anchor-start)
+        << " hr_s=" << pack << " delta_s=" << solve << " rho_v_s=" << grid << " total_s=" << ac::now()-start;
+    std::cout<<info.str()<<std::endl;
+}
+#endif
+
+template <typename TR, typename Device>
+bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
+    UnitCell& ucell, const int istep, const int estep, const int estep_max,
+    module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval,
+    const bool defer_endpoint, module_rt::DensitySecants* secants)
+{
+    // Consume once, even on failure, replay, a mode change or a discontinuity.
+    const auto& options = *trial_options_;
+    TrialWorkspace work;
+    work.previous_response = std::move(this->accepted_response_);
+    work.secants = secants;
+    work.predictor = predictor != nullptr;
+    auto& route = *handoff_;
+    using module_rt::zone_sampling::Handoff;
+    const bool handoff = interval.handoff != Handoff::Off;
+    const bool micro_enabled = interval.micro;
+    work.sample_grid = micro_enabled;
+    work.moving_basis = use_td_moving_gauge && istep > 0;
+    const bool moving = work.moving_basis && this->inp_->estep_per_md > 1;
+    work.moving = moving;
+    if ((estep == 0 || moving) && (handoff || micro_enabled))
+    {
+        if (estep == 0) { route.begin(this->totstep + 1); }
+        else { route.change_geometry(); }
+    }
+    if (micro_enabled && !route.sampling) { route.sampling = std::make_shared<spatial_probe::Dual>(); }
+    if (!micro_enabled) { route.sampling.reset(); }
+    const bool carry = !moving && estep + 1 < estep_max;
+    route.start(this->totstep + 1, interval, carry);
+    ac::OperatorScope operators(route);
+
+    if(route.fast()&&route.saved){
+        ac::check(route.prev_source==this->accepted_source_version_,this->pv.comm(),"left source mismatch");
+    }
+    if(route.fast() && estep==0){
+        this->Hk_laststep=ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+        this->Sk_laststep=ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+    }
+    auto& scf_log = GlobalV::ofs_running;
+    prepare_trial_input(ucell, istep, estep, work, predictor, scf_log);
+    const auto& input = *this->inp_;
+    bool conv_esolver = false;
+    const auto density_view = [&]()
+    {
+        auto* dm = this->dmat.dm->get_dmr_ptr(1);
+        return module_rt::DensityPredictor::View{dm->get_wrapper(), dm->get_nnr(), this->chr.rho, this->chr.nrxx};
+    };
+    const auto occupation = [&]()
+    {
+        const double energy = this->pelec->f_en.etot;
+        return module_rt::capture_native_endpoint_dftu(ucell, this->kv, this->kv, *this->td_field_manager_,
+            *this->dftu_, this->inp_->onsite_radius, energy).occupation;
+    };
+    const TD_info* position_owner = work.share_positions ? this->td_p : nullptr;
+    module_rt::PositionScope position_scope(position_owner, this->totstep);
+    configure_trials(ucell, work, scf_log);
+    const auto& plan = work.plan;
+    auto& schedule = work.schedule;
+    const auto* prior_checks = work.previous_response ? &work.previous_response->checks : nullptr;
     using Update = module_charge::DirectDensity;
-    Update direct_step = host_trials ? Update(correction, Update::Progress::HostMixer)
-                                    : contracting ? Update(correction, Update::Progress::Contracting)
-                                    : cumulative ? Update(correction, Update::Progress::SinceStart)
-                                    : Update(correction, fit_start);
-    module_charge::DirectDensity* direct = enabled ? &direct_step : nullptr;
+    Update direct_step = plan.host_trials() ? Update(work.correction, Update::Progress::HostMixer)
+                                    : plan.contracting() ? Update(work.correction, Update::Progress::Contracting)
+                                    : plan.cumulative() ? Update(work.correction, Update::Progress::SinceStart)
+                                    : Update(work.correction, plan.start());
+    module_charge::DirectDensity* direct = plan.direct() ? &direct_step : nullptr;
     const auto& directories = PARAM.globalv;
     const std::string& endpoint_directory = directories.global_out_dir;
     // A diagnostic run can retain the actual input/output pairs for
     // offline comparisons without modifying the iteration or its state.
-    const char* sample = std::getenv("ABACUS_RT_FIT_SAMPLE");
-    std::ofstream trace;
-    if (sample && std::string(sample) == "mesh" && blocked_fit && !response_ready)
+    if (options.sample.is("mesh") && work.blocked_fit && !schedule.ready)
     {
         const auto& pw = *this->pw_rhod;
         if (pw.nx * pw.ny * pw.nplane == this->chr.nrxx)
         {
             const std::string path = endpoint_directory + "fit_" + std::to_string(this->totstep)
                 + "_" + std::to_string(pw.poolrank) + ".bin";
-            trace.open(path, std::ios::binary | std::ios::out);
+            work.trace.open(path, std::ios::binary | std::ios::out);
             const int stride = pw.nxyz > 1000000 ? 4 : 3;
             const int header[] = {pw.nx, pw.ny, pw.nz, pw.startz_current, pw.nplane, stride};
-            trace.write(reinterpret_cast<const char*>(header), sizeof(header));
+            work.trace.write(reinterpret_cast<const char*>(header), sizeof(header));
         }
     }
 #ifdef __MPI
@@ -1603,20 +1728,19 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     ModuleGint::LocalFieldWindow* window = nullptr;
     const bool boundary = restored || estep + 1 == estep_max;
     double tone = 0.0;
-    if ((prepared_drift || restored) && input.kpar == 1 && input.bndpar == 1 && input.nspin == 1
+    if ((moving || restored) && input.kpar == 1 && input.bndpar == 1 && input.nspin == 1
         && module_rt::zone_policy::local_field_budget(this->pw_rhod->nxyz, this->scf_thr,
                                                       input.estep_per_md, this->maxniter))
     {
         const bool replay_field = restored && gaussian && use_td_moving_gauge
-            && module_rt::zone_policy::motion(true, true, std::getenv("ABACUS_RT_PREDICT"))
+            && module_rt::zone_policy::motion(true, true, options.predict.get())
                 == module_rt::zone_policy::Motion::Predict;
-        const bool active = (field_seed && direct) || replay_field;
-        int permit = active && !response_ready && !this->exx_info_.info_global.cal_exx && !input.berry_phase
+        const bool active = (plan.time_seed() && direct) || replay_field;
+        int permit = active && !schedule.ready && !this->exx_info_.info_global.cal_exx && !input.berry_phase
             && !input.scf_os_stop
-            && this->gint_info_ && module_rt::zone_policy::spatial_defaults(input)
+            && this->gint_info_ && (options.automatic && input.nspin == 1 && options.spatial)
             && !module_rt::zone_policy::needs_matrix_output(input)
-            && !std::getenv("ABACUS_RT_GRID") && !std::getenv("ABACUS_RT_SLAB")
-            && !std::getenv("ABACUS_RT_RHO") && !std::getenv("ABACUS_RT_FIT_SAMPLE");
+            && !options.custom_grid() && !options.rho;
         for (int i = 0; permit && i < ucell.nat; ++i)
         {
             const auto& image = ucell.atoms[ucell.iat2it[i]].boundary_shift[ucell.iat2ia[i]];
@@ -1629,7 +1753,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         {
             window = local_field_.get();
             window->arrive(this->totstep, boundary);
-            if (field_seed) { tone = module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt); }
+            if (plan.time_seed()) { tone = module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt); }
         }
     }
     if (!window) { local_field_.reset(); }
@@ -1667,22 +1791,23 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             }
         }
 #endif
-        const bool take = sample_grid && iter <= 2;
-        if(take)spatial_probe::dual().start(this->chr.rho,this->chr.nrxx);
+        const bool take = work.sample_grid && iter <= 2;
+        if(take)route.sampling->start(this->chr.rho,this->chr.nrxx);
 
         // 4) Use Hamiltonian to obtain charge density
         // Bracket only the Hamiltonian and charge builds. No grid state
         // leaks into a force, output callback, restart or a new geometry.
-        const bool preview = response_ready && iter < full_at && iter < this->maxniter
-            && !direct_step.fallback();
-        bool proposal = preview && ModuleGint::PanelResponse::use_increment(iter, this->maxniter, mesh_sequence);
-        panel_response.begin(proposal);
+        const bool preview = schedule.preview(iter, this->maxniter, direct_step.fallback());
+        const bool panel = preview && ModuleGint::PanelResponse::use_increment(iter, this->maxniter, schedule.sequence);
+        work.panel_response.begin(panel);
         bool field_prediction = false;
-        const bool refresh_anchor = panel_response.narrow() && !host_trials && iter == 3;
-        panel_response.mesh.refresh(refresh_anchor);
-        const double check_start = price ? ac::now() : 0.0;
+        bool field_usable = true;
+        bool panel_complete = true;
+        const bool refresh_anchor = work.panel_response.narrow() && !plan.host_trials() && iter == 3;
+        work.panel_response.mesh.refresh(refresh_anchor);
+        const double check_start = schedule.price ? ac::now() : 0.0;
         {
-            ModuleGint::PanelResponse::Scope view(preview ? &panel_response : nullptr);
+            ModuleGint::PanelResponse::Scope view(preview ? &work.panel_response : nullptr);
 #ifdef __MPI
             ModuleGint::GintInfo::FieldScope recording(restored ? nullptr : field_grid, &field);
 #endif
@@ -1692,89 +1817,70 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         field_prediction = field.used();
         if (field_prediction)
         {
-            proposal = true;
             int usable = field.usable(this->drho, this->scf_thr);
             Parallel_Reduce::reduce_min(usable);
             scf_log << "RT_LOCAL_FIELD q=" << totstep << " history=" << window->size()
                     << " drho=" << this->drho << " usable=" << usable << '\n';
-            if (!usable)
-            {
-                // Reject the proposal before any input update or mixing.
-                ++proposal_count;
-                if (this->zone_) { this->zone_->finish(iter, false, this->psi[0], scf_log); }
-                std::copy_n(this->chr.rho_save[0], this->chr.nrxx, this->chr.rho[0]);
-                this->p_hamilt->refresh(true);
-                continue;
-            }
+            field_usable = usable != 0;
         }
 #endif
-        proposal_count += static_cast<int>(proposal);
-        last_proposal = proposal;
-        if (adaptive)
+        const bool predicted_map = panel || field_prediction;
+        proposal_count += static_cast<int>(predicted_map);
+        if (schedule.adaptive)
         {
-            const double seconds = price ? ac::now() - check_start : 0.0;
-            checks.record(iter, this->drho, proposal, seconds);
+            const double seconds = schedule.price ? ac::now() - check_start : 0.0;
+            work.checks.record(iter, this->drho, predicted_map, seconds);
         }
         if (preview)
         {
-            const bool early = adaptive && checks.check_next(iter, this->scf_thr, prior_checks, price);
-            bool more = host_trials ? module_rt::zone_policy::host_trial(this->drho, this->scf_thr)
-                                    : this->drho > this->scf_thr;
-            if (full_history)
-            {
-                more = iter == 1 && module_rt::zone_policy::early_residual_trial(this->drho, this->scf_thr);
-            }
-            if (interior_budget)
-            {
-                more = module_rt::zone_policy::interior_work(iter, interior_budget, this->drho, this->scf_thr);
-            }
+            const bool early = schedule.adaptive && work.checks.check_next(iter, this->scf_thr, prior_checks, schedule.price);
+            const bool separate = work.full_history != nullptr;
+            const bool more = schedule.continue_after(plan, iter, this->drho, this->scf_thr, separate);
             // Every rank schedules the same next map. Reuse the vote for
             // availability and early acceptance, including the longer sequence.
-            const bool second = interior_budget == 2 && iter == 1
+            const bool second = schedule.interior == 2 && iter == 1
                 && module_rt::zone_policy::early_residual_trial(this->drho, this->scf_thr);
-            int status[] = {!panel_response.complete() || !more, !early, !second, !panel_response.complete()};
+            const bool incomplete = !work.panel_response.complete();
+            int status[] = {incomplete || !more, !early, !second, incomplete};
             Parallel_Reduce::reduce_all(status, 4);
-            if (interior_budget && iter == 1)
-            {
-                mesh_sequence = status[2] == 0;
-                if (!mesh_sequence) { interior_budget = 1; }
-            }
-            response_ready = !status[0] && status[1] != 0;
-            if (adaptive && !status[0] && !status[1]) { full_at = iter + 1; }
+            schedule.advance(iter, !status[0], !status[1], !status[2]);
+            panel_complete = !status[3];
             scf_log << "RT_PANEL_RESPONSE q=" << this->totstep << " iter=" << iter
-                    << " bcc=" << (panel_response.mesh.interlaced() && !panel_response.mesh.refreshing())
-                    << " narrow=" << panel_response.narrow() << " refresh=" << panel_response.mesh.refreshing()
-                    << " projected_s=" << panel_response.mesh.projection_seconds()
-                    << " sequence=" << mesh_sequence << " mesh=" << panel_response.sampled << " ratio=" << panel_response.ratio << " proposal=" << proposal << " complete=" << panel_response.complete()
-                    << " skipped=" << (panel_response.mesh.refreshing() ? 0 : panel_response.skipped) << " possible=" << panel_response.possible
+                    << " bcc=" << (work.panel_response.mesh.interlaced() && !work.panel_response.mesh.refreshing())
+                    << " narrow=" << work.panel_response.narrow() << " refresh=" << work.panel_response.mesh.refreshing()
+                    << " projected_s=" << work.panel_response.mesh.projection_seconds()
+                    << " sequence=" << schedule.sequence << " mesh=" << work.panel_response.sampled << " ratio=" << work.panel_response.ratio << " proposal=" << predicted_map << " complete=" << work.panel_response.complete()
+                    << " skipped=" << (work.panel_response.mesh.refreshing() ? 0 : work.panel_response.skipped) << " possible=" << work.panel_response.possible
                     << " drho=" << this->drho << '\n';
-            if (proposal && status[3])
-            {
-                // An unavailable grid on just one rank invalidates the
-                // whole trial. Restore the input before any mixer sees it.
-#ifdef __MPI
-                if (this->zone_) { this->zone_->finish(iter, false, this->psi[0], scf_log); }
-#endif
-                std::copy_n(this->chr.rho_save[0], this->chr.nrxx, this->chr.rho[0]);
-                this->p_hamilt->refresh(true);
-                scf_log << "RT_PANEL_RETRY q=" << this->totstep << " iter=" << iter << '\n';
-                continue;
-            }
         }
-
-        if (mesh_sequence) { direct_step.set_sequence_proposal(proposal); }
+        using Action = module_rt::TrialAction;
+        const auto action = module_rt::classify_trial(field_prediction, field_usable, panel, panel_complete);
+        if (action == Action::Retry)
+        {
+            // Neither failed proposal reaches the mixer, history, or output.
+#ifdef __MPI
+            if (this->zone_) { this->zone_->finish(iter, false, this->psi[0], scf_log); }
+#endif
+            std::copy_n(this->chr.rho_save[0], this->chr.nrxx, this->chr.rho[0]);
+            this->p_hamilt->refresh(true);
+            if (panel) { scf_log << "RT_PANEL_RETRY q=" << this->totstep << " iter=" << iter << '\n'; }
+            continue;
+        }
+        const bool proposal = action != Action::Full;
+        last_proposal = proposal;
+        if (schedule.sequence) { direct_step.set_sequence_proposal(proposal); }
         else { direct_step.set_proposal(proposal); }
 
         if (take)
         {
-            int missing = !spatial_probe::dual().complete(this->chr.rho);
+            int missing = !route.sampling->complete(this->chr.rho);
             Parallel_Reduce::reduce_all(missing);
             // A different FFT slab or an empty panel does not invalidate
             // a physical k subset. Use the full grid for its trial maps.
-            sample_grid = missing == 0;
+            work.sample_grid = missing == 0;
         }
 
-        if (trace.is_open())
+        if (work.trace.is_open())
         {
             const auto& pw = *this->pw_rhod;
             const int stride = pw.nxyz > 1000000 ? 4 : 3;
@@ -1792,45 +1898,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                     }
                 }
             }
-            trace.write(reinterpret_cast<const char*>(snapshot.data()), snapshot.size() * sizeof(double));
+            work.trace.write(reinterpret_cast<const char*>(snapshot.data()), snapshot.size() * sizeof(double));
         }
         // Keep approximate and fresh local potentials off the same secant.
-        if (fit && !field_prediction && !direct_step.fallback())
+        if (plan.fit() && action != Action::Field && !direct_step.fallback())
         {
-            const auto fit_start_time = ac::now();
-            using GridMap = module_rt::DensitySecants::GridMap;
-            const GridMap grid_map = panel_response.sampled && proposal ? GridMap::Sampled : GridMap::Full;
-            const bool rebase = secants->rebases(grid_map);
-            if (full_history && !proposal)
-            {
-                full_history->record_full(this->chr.rho_save[0], this->chr.rho[0]);
-            }
-            // A small sampled residual may still suggest the next input.
-            // Only the independent full-resolution map is carried forward.
-            const bool propose = this->drho >= this->scf_thr || ((full_history || interior_budget) && proposal);
-            if (drift_fit && input.nspin > 1)
-            {
-                secants->observe_spin(this->chr.rho_save, this->chr.rho, input.nspin, propose, correction);
-            }
-            else if (blocked_fit)
-            {
-                secants->observe_blocks(this->chr.rho_save[0], this->chr.rho[0], propose, correction,
-                                         reciprocal_fit, grid_map);
-            }
-            else if (density_channels)
-            {
-                secants->observe_channels(this->chr.rho_save[0], this->chr.rho[0], propose, correction,
-                                           grid_map);
-            }
-            else
-            {
-                secants->observe(this->chr.rho_save[0], this->chr.rho[0], propose, correction, spectral);
-            }
-            scf_log << "RT_SCF_FIT q=" << this->totstep << " iter=" << iter << " drho=" << this->drho
-                    << " rank=" << secants->rank() << " uncovered=" << secants->uncovered()
-                    << " reused=" << secants->field_recoveries()
-                    << " field=" << field_fit << " rebase=" << rebase << " weighted=" << weighted_fit << " spatial=" << spatial_fit << " blocks=" << blocked_fit << " reciprocal=" << reciprocal_fit
-                    << " seconds=" << ac::now() - fit_start_time << " proposed=" << !correction.empty() << '\n';
+            observe_trial(work, iter, proposal, scf_log);
         }
 
         if (predictor && iter == 1)
@@ -1846,22 +1919,22 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         {
             // A paired checkpoint writes a private file. Keep replay,
             // setup and periodic unconverged SCF output synchronous.
-            const bool accepted = !proposal && this->drho < this->scf_thr
+            const bool accepted = action == Action::Full && this->drho < this->scf_thr
                 && input.out_freq_elec >= this->maxniter;
-            const bool interior = (contracting || host_trials) && input.out_freq_td > 0
+            const bool interior = (plan.contracting() || plan.host_trials()) && input.out_freq_td > 0
                 && totstep % input.out_freq_td != 0;
             bool paired = false;
 #ifdef __MPI
             paired = !save_spins && state_actions[1] && estep + 1 == estep_max && this->scf_ene_thr <= 0.0
-                && input.dft_functional == "pbe" && !std::getenv("ABACUS_RT_RHOG");
+                && input.dft_functional == "pbe" && !options.rhog;
 #endif
             module_charge::ChargeWriteScope::Permit permit(accepted && (interior || paired), paired);
             // A field guess must not count as a real update or provide
             // a reference residual to the first complete map.
             Update trial_field;
             trial_field.set_proposal(true);
-            auto* trial_update = host_trials && proposal ? &direct_step : direct;
-            if (field_prediction) { trial_update = &trial_field; }
+            auto* trial_update = plan.host_trials() && proposal ? &direct_step : direct;
+            if (action == Action::Field) { trial_update = &trial_field; }
             this->finish_rt_trial(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory,
                                   defer_endpoint, trial_update);
         }
@@ -1875,8 +1948,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         }
         if (state_actions[1] && conv_esolver)
         {
-            const char* archive = std::getenv("ABACUS_RT_WFC");
-            const bool prepare = !save_spins && estep + 1 == estep_max && archive && std::strcmp(archive, "tar") == 0;
+            const bool prepare = !save_spins && estep + 1 == estep_max && options.archive;
             auto* publication = prepare ? ModuleIO::wfc_tar::FrameOutput::current() : nullptr;
             module_rt::save_scalar_input(endpoint_directory, endpoint, *this->pw_rhod, this->Pgrid,
                                          this->chr.rho_save, this->CE, publication);
@@ -1885,7 +1957,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 
         if(predictor && conv_esolver)
         {
-            mix_trial.assess(totstep,this->chr.rho,this->chr.nrxx,ucell.omega / this->pw_rho->nxyz / this->inp_->nelec,this->pv.comm());
+            work.mix_trial.assess(totstep,this->chr.rho,this->chr.nrxx,ucell.omega / this->pw_rho->nxyz / this->inp_->nelec,this->pv.comm());
             const auto u=occupation();
             double total=0.;
             for(std::size_t i=0;i<u.size();++i) total+=std::pow(u[i]-u_before.at(i),2);
@@ -1911,96 +1983,33 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (micro_enabled && need_response && this->zone_ && this->zone_->feedback()
             && iter <= 2 && iter < this->maxniter)
         {
-            const auto start=ac::now();
-            auto& grid_trial = spatial_probe::dual();
-            sample_grid = sample_grid && grid_trial.enable(this->pv.comm());
-            const auto n=this->chr.nrxx;
-            for(int j=0;j<4;++j)
-                std::copy_n(this->chr.rho_save[j],n,this->chr.rho[j]);
-            this->pelec->pot->update_from_charge(&this->chr,&ucell);
-            if(iter==1)mix_trial.save(mix_trial.y0,this->chr.rho,n);
-            const bool follow = moving || this->drho * mix_trial.rate >= this->scf_thr;
-            int micro = iter == 1 ? 3 : int(follow);
-            // At an ionic endpoint SCC forces depend on the last input
-            // potential. Preserve the full response sequence on this step.
             const bool interior = moving && estep + 1 < estep_max;
-            const bool adapt = interior && input.scf_thr_type == 2 && iter == 1 && input.nelec > 0.0;
-            const double anchor=ac::now();
-            double pack=0,solve=0,grid=0;
-            for(int i=0;i<micro;++i)
-            {
-                const auto init=ac::now();
-                this->p_hamilt->refresh(true);
-                this->p_hamilt->updateHk(0);
-                this->p_hamilt->updateHk(this->kv.get_nks()-1);
-                auto* ham=static_cast<hamilt::HamiltLCAO<std::complex<double>,TR>*>(this->p_hamilt);
-                const auto fold=ac::now();
-                this->zone_->probe(*module_rt::complex_bank(ham->getHR()), *this->dmat.dm, interval.sample);
-                const auto rho=ac::now();
-                LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr,
-                                    this->inp_->nelec, ucell.omega, false);
-                if(iter==1&&i==0)mix_trial.first(density_view());
-                if(iter==1&&i==1){
-                    mix_trial.correct(totstep,density_view(),this->pv.comm());
-                    this->chr.renormalize_rho(this->inp_->nelec,ucell.omega);
-                    mix_trial.save(mix_trial.estimate,this->chr.rho,n);
-                }
-                if(iter==1&&i==2)mix_trial.save(mix_trial.third,this->chr.rho,n);
-                if (adapt && i < 2)
-                {
-                    const double scale = ucell.omega / this->pw_rho->nxyz / input.nelec;
-                    const bool second = i == 1;
-                    const auto comm = this->pv.comm();
-                    const double delta = mix_trial.predicted_change(second, scale, comm);
-                    const double decay = second ? mix_trial.rate : delta / this->drho;
-                    if (module_rt::zone_sampling::return_to_full(delta, decay, this->scf_thr))
-                    {
-                        micro = i + 1;
-                    }
-                }
-                this->pelec->pot->update_from_charge(&this->chr,&ucell);
-                pack+=fold-init;solve+=rho-fold;grid+=ac::now()-rho;
-            }
-            if (sample_grid) { grid_trial.disable(micro); }
-            std::ostringstream info;
-            info << std::scientific << std::setprecision(11) << "TD_PROBE q=" << totstep << " it=" << iter
-                << " anchor_k=" << interval.sample.count
-                << " sample=" << (micro ? interval.sample.indices.size() : 0)
-                << " grid=" << (sample_grid ? "paired" : "full")
-                << " exact_blocks=" << (sample_grid ? grid_trial.kept : grid_trial.tiles)
-                << " compact_blocks=" << (sample_grid ? grid_trial.tiles - grid_trial.kept : 0)
-                << " repeats=" << micro << " begin_s=" << (anchor-start)
-                << " hr_s=" << pack << " delta_s=" << solve << " rho_v_s=" << grid << " total_s=" << ac::now()-start;
-            std::cout<<info.str()<<std::endl;
+            sample_response(ucell, work, iter, interval, interior);
         }
         route.trial += ac::now() - microclock;
 #endif
     } // end SCF iterations
     // Include the ordinary mixer and the seed replay. A small SCF residual
     // alone gives no bound on the error of an individual force component.
-    const char* mixer = host_trials ? "host_trials" : direct ? "direct" : "host";
-    scf_log << "RT_SCF_SUMMARY q=" << this->totstep << " initial=" << initial_ground_state
+    const char* mixer = plan.host_trials() ? "host_trials" : direct ? "direct" : "host";
+    scf_log << "RT_SCF_SUMMARY q=" << this->totstep << " initial=" << work.ground_state
             << " nspin=" << input.nspin << " thr=" << this->scf_thr << " mixer=" << mixer
             << " iterations=" << this->niter << " proposals=" << proposal_count
             << " last_proposal=" << last_proposal << " converged=" << conv_esolver
             << " drho=" << this->drho << '\n';
     if (direct)
     {
-        if (fit && (!conv_esolver || (direct_step.fallback() && (!recycle || drift_fit))))
+        if (plan.fit() && (!conv_esolver || (direct_step.fallback() && (!plan.recycle() || plan.drift()))))
         {
             *secants = module_rt::DensitySecants{};
         }
-        const char* drift_name = input.nspin == 4 ? "drift_soc" : input.nspin == 2 ? "drift_spin" : "drift";
-        const char* strategy = drift_fit ? drift_name
-            : contracting ? "contracting" : cumulative ? "cumulative" : recycle ? (density_channels ? "recycle_channels" : "recycle")
-            : density_channels ? "channels" : fit_start ? "spectral_start"
-            : spectral ? "spectral" : fit ? "secant" : "direct";
-        if (adaptive || full_at < 5)
+        const char* strategy = plan.name(input.nspin);
+        if (schedule.adaptive || schedule.full_at < 5)
         {
-            scf_log << "RT_CHECK q=" << this->totstep << " adaptive=" << adaptive << " cost=" << price
-                    << " first_full=" << full_at << " history=" << (prior_checks && prior_checks->step + 1 == checks.step)
-                    << " full_s=" << checks.full_seconds << " t2=" << checks.trial_seconds[1]
-                    << " t3=" << checks.trial_seconds[2] << " t4=" << checks.trial_seconds[3] << '\n';
+            scf_log << "RT_CHECK q=" << this->totstep << " adaptive=" << schedule.adaptive << " cost=" << schedule.price
+                    << " first_full=" << schedule.full_at << " history=" << (prior_checks && prior_checks->step + 1 == work.checks.step)
+                    << " full_s=" << work.checks.full_seconds << " t2=" << work.checks.trial_seconds[1]
+                    << " t3=" << work.checks.trial_seconds[2] << " t4=" << work.checks.trial_seconds[3] << '\n';
         }
         scf_log << "RT_SCF q=" << this->totstep << " mode=" << strategy
                 << " updates=" << direct_step.updates()
@@ -2060,7 +2069,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (predictor && conv_esolver)
     {
         const auto accepted_u = occupation();
-        predictor->report(totstep, predicted, accepted_u);
+        predictor->report(totstep, work.predicted, accepted_u);
         if (estep + 1 < estep_max)
         {
             const auto state = density_view();
@@ -2093,20 +2102,20 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (route.active()) { route.finish(this->pv.comm()); }
     // A Broyden rescue does not invalidate the measured F(x) pairs before
     // the switch. No proposed density or post-switch pair is exported.
-    if (adaptive && conv_esolver)
+    if (schedule.adaptive && conv_esolver)
     {
         this->accepted_response_.reset(new module_rt::DensitySecants());
-        this->accepted_response_->checks = checks;
+        this->accepted_response_->checks = work.checks;
     }
-    if (recycle && conv_esolver && secants->rank() > 0)
+    if (plan.recycle() && conv_esolver && secants->rank() > 0)
     {
         this->accepted_response_.reset(new module_rt::DensitySecants());
-        auto& source = full_history ? *full_history : *secants;
-        if (full_history)
+        auto& source = work.full_history ? *work.full_history : *secants;
+        if (work.full_history)
         {
             scf_log << "RT_SCF_FULL_HISTORY q=" << this->totstep << " rank=" << source.rank() << '\n';
         }
-        source.publish(*this->accepted_response_, this->accepted_source_version_, std::move(response_layout));
+        source.publish(*this->accepted_response_, this->accepted_source_version_, std::move(work.response_layout));
     }
     return conv_esolver;
 }

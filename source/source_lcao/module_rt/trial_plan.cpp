@@ -1,0 +1,134 @@
+#include "trial_plan.h"
+#include "zone_policy.h"
+#include "native_restart_contract.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+
+namespace module_rt
+{
+TrialOption::TrialOption(const char* key)
+{
+    const char* value = std::getenv(key);
+    supplied_ = value != nullptr;
+    if (supplied_) { value_ = value; }
+}
+
+TrialOptions::TrialOptions(const Input_para& input)
+{
+    ordinary = zone_policy::ordinary_grid(input);
+    spatial = zone_policy::spatial_input(input);
+    ordinary_soc = ModuleRT::ordinary_soc_layout(input);
+    native_soc = ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input);
+    const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;
+    mixing_supported = (ordinary || fixed) && input.calculation == "md" && input.esolver_type == "tddft"
+        && input.device == "cpu" && input.precision == "double" && input.gint_precision == "double"
+        && !input.imp_sol && !input.sc_mag_switch && input.td_stype == 2 && input.propagator == 3
+        && input.td_orthonormalize && input.td_orthonormalize_every == 1 && !input.td_sewing_diagnostics
+        && input.dft_functional == "pbe" && !input.deepks_scf && !input.ocp
+        && input.kpar == 1 && input.bndpar == 1 && input.scf_thr_type == 2
+        && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_tau;
+
+    automatic = zone_policy::automatic();
+    grid = std::getenv("ABACUS_RT_GRID") != nullptr;
+    slab = std::getenv("ABACUS_RT_SLAB") != nullptr;
+    rho = std::getenv("ABACUS_RT_RHO") != nullptr;
+    rhog = std::getenv("ABACUS_RT_RHOG") != nullptr;
+    drift_trace = std::getenv("ABACUS_RT_DRIFT_TRACE") != nullptr;
+    const char* wfc = std::getenv("ABACUS_RT_WFC");
+    archive = wfc && std::strcmp(wfc, "tar") == 0;
+}
+
+TrialVotes::TrialVotes()
+{
+    std::fill_n(veto, Count, 1);
+}
+
+void TrialVotes::offer(Candidate candidate, bool available)
+{
+    veto[candidate] = !available;
+}
+
+TrialPlan TrialPlan::resolve(const TrialVotes& votes)
+{
+    using V = TrialVotes;
+    TrialPlan plan;
+    const auto* veto = votes.veto;
+    if (!veto[V::TimeSeed])
+    {
+        plan.mixer = Mixer::TimeSeed;
+        if (!veto[V::MatchingSlab])
+        {
+            plan.interior = !veto[V::TwoInterior] ? 2 : !veto[V::OneInterior] ? 1 : 0;
+        }
+    }
+    else if (!veto[V::HostTrials]) { plan.mixer = Mixer::HostTrials; }
+    else if (!veto[V::ReuseDrift]) { plan.mixer = Mixer::ReuseDrift; }
+    else if (!veto[V::Drift]) { plan.mixer = Mixer::Drift; }
+    else if (!veto[V::Contracting]) { plan.mixer = Mixer::Contracting; }
+    else if (!veto[V::Cumulative]) { plan.mixer = Mixer::Cumulative; }
+    else if (!veto[V::RecycleChannels]) { plan.mixer = Mixer::RecycleChannels; }
+    else if (!veto[V::Recycle]) { plan.mixer = Mixer::Recycle; }
+    else if (!veto[V::Channels]) { plan.mixer = Mixer::Channels; }
+    else if (!veto[V::Start]) { plan.mixer = Mixer::Start; }
+    else if (!veto[V::Spectral]) { plan.mixer = Mixer::Spectral; }
+    else if (!veto[V::Secant]) { plan.mixer = Mixer::Secant; }
+    else if (!veto[V::Direct]) { plan.mixer = Mixer::Direct; }
+    return plan;
+}
+
+bool TrialPlan::recycle() const
+{
+    return mixer == Mixer::Recycle || mixer == Mixer::RecycleChannels || mixer == Mixer::ReuseDrift;
+}
+
+bool TrialPlan::channels() const
+{
+    return contracting() || cumulative() || mixer == Mixer::Channels || mixer == Mixer::RecycleChannels;
+}
+
+const char* TrialPlan::name(int spin) const
+{
+    if (drift()) { return spin == 4 ? "drift_soc" : spin == 2 ? "drift_spin" : "drift"; }
+    if (contracting()) { return "contracting"; }
+    if (cumulative()) { return "cumulative"; }
+    if (recycle()) { return channels() ? "recycle_channels" : "recycle"; }
+    if (channels()) { return "channels"; }
+    if (start()) { return "spectral_start"; }
+    if (spectral()) { return "spectral"; }
+    if (fit()) { return "secant"; }
+    return direct() ? "direct" : host_trials() ? "host_trials" : "host";
+}
+
+TrialAction classify_trial(bool field, bool field_usable, bool panel, bool panel_complete)
+{
+    if (field) { return field_usable ? TrialAction::Field : TrialAction::Retry; }
+    if (panel) { return panel_complete ? TrialAction::Panel : TrialAction::Retry; }
+    return TrialAction::Full;
+}
+
+bool TrialSchedule::preview(int iteration, int limit, bool fallback) const
+{
+    return ready && iteration < full_at && iteration < limit && !fallback;
+}
+
+bool TrialSchedule::continue_after(const TrialPlan& plan, int iteration, double residual,
+                                   double threshold, bool separate_history) const
+{
+    if (interior) { return zone_policy::interior_work(iteration, interior, residual, threshold); }
+    if (separate_history) { return iteration == 1 && zone_policy::early_residual_trial(residual, threshold); }
+    return plan.host_trials() ? zone_policy::host_trial(residual, threshold) : residual > threshold;
+}
+
+void TrialSchedule::advance(int iteration, bool more, bool early, bool second)
+{
+    if (interior && iteration == 1)
+    {
+        sequence = second;
+        if (!sequence) { interior = 1; }
+    }
+    ready = more && !early;
+    if (adaptive && more && early) { full_at = iteration + 1; }
+}
+} // namespace module_rt

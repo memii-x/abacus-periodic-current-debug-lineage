@@ -296,21 +296,27 @@ void PauliGrid::density(Bank& local, double** rho) const
         panel_diagonal(local.get_wrapper() + 4 * block.offset, block.orbitals);
     }
 
-    auto& a=spatial_probe::dual();
-    const int n=a.n;
+    auto* sample = ac::OperatorScope::sample();
+    const bool capture = sample && sample->capture;
+    const bool active = sample && sample->active;
+    const int n = sample ? sample->n : 0;
     auto* ptr=local.get_wrapper();
-    if(a.capture) {
-        identify_tiles(a, tiles_);
-        a.remember(tiles_);++a.d;
-        a.dm.assign(ptr,ptr+4*size_);
-        for(int s=0;s<4;s++)for(int j=0;j<n;j++)a.rho[s*n+j]=-rho[s][j];
+    if(capture) {
+        identify_tiles(*sample, tiles_);
+        sample->remember(tiles_);++sample->d;
+        sample->dm.assign(ptr,ptr+4*size_);
+        for(int s=0;s<4;s++)for(int j=0;j<n;j++)sample->rho[s*n+j]=-rho[s][j];
     }
-    if(a.active){
-        a.remember(tiles_);++a.cd;
-        for(std::size_t j=0;j<4*size_;++j)ptr[j]-=a.dm[j];
-        std::fill(a.work.begin(),a.work.end(),0.);
+    if(active){
+        sample->remember(tiles_);++sample->cd;
+        for(std::size_t j=0;j<4*size_;++j)ptr[j]-=sample->dm[j];
+        std::fill(sample->work.begin(),sample->work.end(),0.);
     }
-    double* dst[]={a.work.data(),a.work.data()+n,a.work.data()+2*n,a.work.data()+3*n};
+    double* dst[4] = {};
+    if (active)
+    {
+        for (int spin = 0; spin < 4; ++spin) { dst[spin] = sample->work.data() + spin * n; }
+    }
     std::size_t dispatched = 0;
 #pragma omp parallel reduction(+ : dispatched)
     {
@@ -318,14 +324,15 @@ void PauliGrid::density(Bank& local, double** rho) const
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
-            panel.density(a.select(tiles_[i],i),ptr,a.active?dst:rho,jit_);
-            if(a.active)a.lift(tiles_[i],i);
+            const auto& tile = active ? sample->select(tiles_[i], i) : tiles_[i];
+            panel.density(tile, ptr, active ? dst : rho, jit_);
+            if(active)sample->lift(tiles_[i],i);
         }
         dispatched += panel.dispatched;
     }
 
-    if(a.capture)for(int s=0;s<4;s++)for(int i=0;i<n;i++)a.rho[s*n+i]+=rho[s][i];
-    if(a.active)for(int s=0;s<4;s++)for(int i=0;i<n;i++)rho[s][i]+=a.rho[s*n+i]+a.work[s*n+i];
+    if(capture)for(int s=0;s<4;s++)for(int i=0;i<n;i++)sample->rho[s*n+i]+=rho[s][i];
+    if(active)for(int s=0;s<4;s++)for(int i=0;i<n;i++)rho[s][i]+=sample->rho[s*n+i]+sample->work[s*n+i];
     report("rho", density_pairs_, dispatched);
     ModuleBase::timer::end("PauliGrid", "density");
 }
@@ -349,18 +356,24 @@ void PauliGrid::potential(const std::vector<const double*>& v, double dr3, std::
 {
     ModuleBase::timer::start("PauliGrid", "potential");
 
-    auto& a=spatial_probe::dual();
-    const int n=a.n;
-    if(a.capture){
-        identify_tiles(a, tiles_);
-        a.remember(tiles_);++a.v;
-        for(int s=0;s<4;s++)std::copy_n(v[s],n,a.pot.data()+s*n);
+    auto* sample = ac::OperatorScope::sample();
+    const bool capture = sample && sample->capture;
+    const bool active = sample && sample->active;
+    const int n = sample ? sample->n : 0;
+    if(capture){
+        identify_tiles(*sample, tiles_);
+        sample->remember(tiles_);++sample->v;
+        for(int s=0;s<4;s++)std::copy_n(v[s],n,sample->pot.data()+s*n);
     }
-    if(a.active){
-        a.remember(tiles_);++a.cv;
-        for(int s=0;s<4;s++)for(int j=0;j<n;++j)a.work[s*n+j]=v[s][j]-a.pot[s*n+j];
+    if(active){
+        sample->remember(tiles_);++sample->cv;
+        for(int s=0;s<4;s++)for(int j=0;j<n;++j)sample->work[s*n+j]=v[s][j]-sample->pot[s*n+j];
     }
-    const double* src[]={a.work.data(),a.work.data()+n,a.work.data()+2*n,a.work.data()+3*n};
+    const double* src[4] = {};
+    if (active)
+    {
+        for (int spin = 0; spin < 4; ++spin) { src[spin] = sample->work.data() + spin * n; }
+    }
     std::vector<std::vector<double>> partial;
     std::size_t dispatched = 0;
 #pragma omp parallel reduction(+ : dispatched)
@@ -380,19 +393,20 @@ void PauliGrid::potential(const std::vector<const double*>& v, double dr3, std::
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
         {
 
-            if(a.active)a.project(tiles_[i],i);
-            panel.potential(a.select(tiles_[i],i),a.active?src:v.data(),dr3,output.data(),jit_);
+            if(active)sample->project(tiles_[i],i);
+            const auto& tile = active ? sample->select(tiles_[i], i) : tiles_[i];
+            panel.potential(tile, active ? src : v.data(), dr3, output.data(), jit_);
         }
         dispatched += panel.dispatched;
     }
     report("vl", potential_pairs_, dispatched);
     merge(partial, parts);
 
-    if(a.capture) {
-        a.h.resize(4*size_);
-        for(int s=0;s<4;s++)std::copy_n(parts[s].get_wrapper(),size_,a.h.data()+s*size_);
+    if(capture) {
+        sample->h.resize(4*size_);
+        for(int s=0;s<4;s++)std::copy_n(parts[s].get_wrapper(),size_,sample->h.data()+s*size_);
     }
-    if(a.active)for(int s=0;s<4;s++)for(std::size_t j=0;j<size_;++j)parts[s].get_wrapper()[j]+=a.h[s*size_+j];
+    if(active)for(int s=0;s<4;s++)for(std::size_t j=0;j<size_;++j)parts[s].get_wrapper()[j]+=sample->h[s*size_+j];
     ModuleBase::timer::end("PauliGrid", "potential");
 }
 } // namespace ModuleGint

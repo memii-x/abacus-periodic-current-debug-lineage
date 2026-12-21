@@ -8,6 +8,7 @@
 #include "source_estate/module_charge/chg_routine.h"
 #include "source_lcao/module_rt/ionic_substeps.h"
 #include "source_lcao/module_rt/density_secants.h"
+#include "source_lcao/module_rt/trial_plan.h"
 #include "source_base/parallel_comm.h"
 #include "source_io/module_energy/rt_eig_stream.h"
 #include "source_io/module_wf/wfc_nao_tar.h"
@@ -17,6 +18,56 @@
 
 namespace
 {
+TEST(TrialPlanTest, RejectOnlyTheUnavailableCandidate)
+{
+    using namespace module_rt;
+    TrialVotes votes;
+    EXPECT_FALSE(TrialPlan::resolve(votes).direct());
+    votes.offer(TrialVotes::HostTrials, true);
+    votes.offer(TrialVotes::TimeSeed, true);
+    votes.offer(TrialVotes::TwoInterior, true);
+    votes.offer(TrialVotes::OneInterior, true);
+    EXPECT_TRUE(TrialPlan::resolve(votes).time_seed());
+    EXPECT_EQ(TrialPlan::resolve(votes).interior, 0);
+    votes.offer(TrialVotes::MatchingSlab, true);
+    EXPECT_EQ(TrialPlan::resolve(votes).interior, 2);
+    votes.veto[TrialVotes::TwoInterior] = 1;
+    EXPECT_EQ(TrialPlan::resolve(votes).interior, 1);
+    votes.veto[TrialVotes::TimeSeed] = 1;
+    EXPECT_TRUE(TrialPlan::resolve(votes).host_trials());
+    EXPECT_FALSE(TrialPlan::resolve(votes).fit());
+}
+
+TEST(TrialPlanTest, FallbackAndLastIterationRequireCompleteMaps)
+{
+    using namespace module_rt;
+    TrialSchedule schedule;
+    schedule.ready = true;
+    EXPECT_FALSE(schedule.preview(2, 4, true));
+    EXPECT_FALSE(schedule.preview(2, 2, false));
+    EXPECT_TRUE(schedule.preview(2, 4, false));
+    schedule.advance(2, false, false, false);
+    EXPECT_FALSE(schedule.preview(3, 4, false));
+    EXPECT_EQ(TrialAction::Retry, classify_trial(true, false, false, true));
+    EXPECT_EQ(TrialAction::Retry, classify_trial(false, true, true, false));
+    EXPECT_EQ(TrialAction::Field, classify_trial(true, true, false, true));
+    EXPECT_EQ(TrialAction::Panel, classify_trial(false, true, true, true));
+    EXPECT_EQ(TrialAction::Full, classify_trial(false, true, false, false));
+}
+
+TEST(TrialPlanTest, PreserveDistinctSecantModes)
+{
+    using namespace module_rt;
+    TrialVotes votes;
+    votes.offer(TrialVotes::Recycle, true);
+    auto plan = TrialPlan::resolve(votes);
+    EXPECT_TRUE(plan.fit() && plan.spectral() && plan.recycle());
+    EXPECT_FALSE(plan.channels() || plan.start() || plan.contracting());
+    votes.offer(TrialVotes::ReuseDrift, true);
+    plan = TrialPlan::resolve(votes);
+    EXPECT_TRUE(plan.channels() && plan.start() && plan.contracting() && plan.recycle());
+}
+
 TEST(IonicSubstepTest, LocalWrapAndExactEndpoints)
 {
     for (const double drift : {0.0, 0.05, -0.05, 1.24, -1.24})

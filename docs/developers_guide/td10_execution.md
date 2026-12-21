@@ -23,7 +23,12 @@ version. The optional current reader borrows these banks through its last
 snapshot. Only the endpoint owner commits the next left side. It checks
 completion collectively and moves storage on an unchanged geometry. A
 geometry change discards the generation, preserving only write-only scratch.
-The process-local owner still assumes one active solver per process.
+The solver owns the accepted buffers. Zone receives a reference, and the
+optional current reader receives a synchronous borrow through its probe.
+The force reader supplies no borrow. U and grid callbacks use a scoped,
+non-owning thread-local binding. Bind before entering parallel work and pass
+the resolved data to worker threads. Other TD globals still preclude a
+general concurrent-solver guarantee.
 
 ## Scalar operators
 
@@ -41,3 +46,21 @@ as the implicit one. An empty k slice cannot veto a local CN right side.
 RT_ZONE records fixed_rhs separately from scalar_interval (tracking enabled)
 and changed_h (actual incremental exchange). No accepted physical matrix
 is replaced by its factorization.
+
+## SCF plans and trial lifetime
+
+At solver initialization TrialOptions snapshots the SCF environment and
+static INPUT capabilities. Keep launch options unchanged during a run.
+At the start of each electronic step prepare_trial_input advances the
+clock once. configure_trials checks the current motion, frozen occupations,
+history and local grid before the usual collective vote. TrialPlan resolves
+the mixer and interior budget. TrialSchedule controls only the next map.
+An unavailable slab can veto an interior map while preserving the time seed.
+
+A TrialWorkspace lives for one electronic step. Both a rejected local
+field and an incomplete sampled proposal release the pending Zone trial,
+restore the saved input and refresh H before retry. A usable proposal may
+update the input. DirectDensity prevents it from authorizing convergence.
+Full-map acceptance transfers the complex density and columns. Only after
+the physical endpoint and its outputs are complete can the step publish its
+response history. No trial data are added to a restart.

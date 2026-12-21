@@ -794,6 +794,7 @@ OBJS_LCAO=evolve_elec.o\
       zone_selection.o\
       scalar_restart.o\
       zone_policy.o\
+      trial_plan.o\
       density_predictor.o\
       paired_fold.o\
       paired_sweep.o\

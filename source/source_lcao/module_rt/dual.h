@@ -177,7 +177,6 @@ struct Dual {
         }
     }
 };
-inline Dual& dual(){static Dual value;return value;}
 }
 
 #endif

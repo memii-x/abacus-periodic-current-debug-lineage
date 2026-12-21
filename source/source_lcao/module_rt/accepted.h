@@ -18,6 +18,7 @@
 #include <stdexcept>
 
 // The solver owns the handoff. A geometry interval owns its trial buffers.
+namespace spatial_probe { struct Dual; }
 namespace grid_transfer {struct Cache;}
 namespace project_u {struct Sites;}
 namespace ac {
@@ -73,6 +74,7 @@ struct Result {
     // must not survive a move, even when all dimensions remain identical.
     std::shared_ptr<grid_transfer::Cache> transfer;
     std::shared_ptr<project_u::Sites> project;
+    std::shared_ptr<spatial_probe::Dual> sampling;
     int interval=0,origin=0;
     // A diagnostic grid projection compares independent constructions.
     // Its cost must not recur on every ordinary ionic interval.
@@ -206,6 +208,12 @@ class OperatorScope
     ~OperatorScope() { slot() = previous_; }
     OperatorScope(const OperatorScope&) = delete;
     OperatorScope& operator=(const OperatorScope&) = delete;
+
+    static spatial_probe::Dual* sample()
+    {
+        Result* owner = slot();
+        return owner ? owner->sampling.get() : nullptr;
+    }
 
     static Result* current()
     {

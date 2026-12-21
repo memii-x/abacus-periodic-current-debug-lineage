@@ -1,0 +1,104 @@
+#ifndef MODULE_RT_TRIAL_PLAN_H
+#define MODULE_RT_TRIAL_PLAN_H
+
+#include <string>
+
+struct Input_para;
+
+namespace module_rt
+{
+// Snapshot before the first electronic step. Even an empty explicit
+// option suppresses an implicit choice. Own the bytes returned by getenv.
+class TrialOption
+{
+  public:
+    explicit TrialOption(const char* key);
+    const char* get() const { return supplied_ ? value_.c_str() : nullptr; }
+    bool is(const char* value) const { return supplied_ && value_ == value; }
+
+  private:
+    bool supplied_ = false;
+    std::string value_;
+};
+
+struct TrialOptions
+{
+    TrialOption scf{"ABACUS_RT_SCF"};
+    TrialOption predict{"ABACUS_RT_PREDICT"};
+    TrialOption fit{"ABACUS_RT_FIT"};
+    TrialOption response{"ABACUS_RT_RESPONSE"};
+    TrialOption history{"ABACUS_RT_DRIFT_HISTORY"};
+    TrialOption check{"ABACUS_RT_CHECK"};
+    TrialOption sample{"ABACUS_RT_FIT_SAMPLE"};
+    TrialOption position{"ABACUS_RT_POSITION"};
+    TrialOption seed{"ABACUS_RT_SEED_DENSITY"};
+    bool automatic;
+    bool grid;
+    bool slab;
+    bool rho;
+    bool rhog;
+    bool drift_trace;
+    bool archive;
+    bool ordinary;
+    bool spatial;
+    bool ordinary_soc;
+    bool native_soc;
+    bool mixing_supported;
+    explicit TrialOptions(const Input_para& input);
+    bool fit_override() const { return scf.get() || fit.get() || response.get() || history.get(); }
+    bool custom_grid() const { return grid || slab || sample.get(); }
+};
+
+// Each index denotes a complete candidate, not a partial requirement
+// that can be satisfied by a different rank.
+struct TrialVotes
+{
+    enum Candidate { Direct, Secant, Spectral, Start, Channels, Recycle, RecycleChannels,
+                     Cumulative, Contracting, Drift, ReuseDrift, HostTrials, TimeSeed,
+                     OneInterior, TwoInterior, MatchingSlab, Count };
+    int veto[Count];
+    TrialVotes();
+    void offer(Candidate candidate, bool available);
+};
+
+struct TrialPlan
+{
+    enum class Mixer { Host, HostTrials, Direct, Secant, Spectral, Start, Channels, Recycle,
+                       RecycleChannels, Cumulative, Contracting, Drift, ReuseDrift, TimeSeed };
+    Mixer mixer = Mixer::Host;
+    int interior = 0;
+    bool direct() const { return mixer != Mixer::Host && !host_trials(); }
+    bool host_trials() const { return mixer == Mixer::HostTrials; }
+    bool time_seed() const { return mixer == Mixer::TimeSeed; }
+    bool fit() const { return direct() && mixer != Mixer::Direct; }
+    bool spectral() const { return fit() && mixer != Mixer::Secant; }
+    bool start() const { return channels() || mixer == Mixer::Start; }
+    bool cumulative() const { return mixer == Mixer::Cumulative; }
+    bool contracting() const { return drift() || mixer == Mixer::Contracting; }
+    bool drift() const { return mixer == Mixer::Drift || mixer == Mixer::ReuseDrift || time_seed(); }
+    bool recycle() const;
+    bool channels() const;
+    const char* name(int spin) const;
+    static TrialPlan resolve(const TrialVotes& votes);
+};
+
+// A prediction may update the next input but never authorize publication.
+// An unavailable prediction does not enter any mixer.
+enum class TrialAction { Retry, Field, Panel, Full };
+TrialAction classify_trial(bool field, bool field_usable, bool panel, bool panel_complete);
+
+struct TrialSchedule
+{
+    int full_at = 5;
+    int interior = 0;
+    bool sequence = false;
+    bool ready = false;
+    bool adaptive = false;
+    bool price = false;
+    bool preview(int iteration, int limit, bool fallback) const;
+    bool continue_after(const TrialPlan& plan, int iteration, double residual,
+                        double threshold, bool separate_history) const;
+    void advance(int iteration, bool more, bool early, bool second);
+};
+} // namespace module_rt
+#endif

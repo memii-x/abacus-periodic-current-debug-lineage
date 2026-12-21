@@ -17,6 +17,7 @@
 class berryphase;
 namespace ModuleGint { class LocalFieldWindow; }
 namespace ac { struct Result; }
+namespace module_rt { struct TrialOptions; }
 namespace module_rt { struct FixedSewingStep; class ResidentK; class ZoneStep; class DensityPredictor; class DensitySecants; namespace zone_sampling { struct Policy; } }
 namespace ModuleIO { class AcceptedCurrentDensity; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
@@ -149,6 +150,15 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     bool advance_rt_electronic_step(UnitCell& ucell, int ionic_step,
                                     int sequence_step, int sequence_end, module_rt::DensityPredictor* predictor,
                                     const module_rt::zone_sampling::Policy& interval, bool defer_endpoint);
+    struct TrialWorkspace;
+    void prepare_trial_input(UnitCell& ucell, int ionic_step, int sequence_step, TrialWorkspace& work,
+                             module_rt::DensityPredictor* predictor, std::ostream& scf_log);
+    void configure_trials(UnitCell& ucell, TrialWorkspace& work, std::ostream& scf_log);
+    void observe_trial(TrialWorkspace& work, int iteration, bool proposal, std::ostream& scf_log);
+#ifdef __MPI
+    void sample_response(UnitCell& ucell, TrialWorkspace& work, int iteration,
+                         const module_rt::zone_sampling::Policy& interval, bool interior);
+#endif
     bool advance_rt_trial_step(UnitCell& ucell, int ionic_step, int sequence_step, int sequence_end,
                                module_rt::DensityPredictor* predictor,
                                const module_rt::zone_sampling::Policy& interval, bool defer_endpoint,
@@ -197,6 +207,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::unique_ptr<ModuleRT::UnitaryDmrWorkspace<double>> rt_accepted_density_;
     std::unique_ptr<ModuleIO::AcceptedCurrentDensity> rt_accepted_current_density_;
     std::unique_ptr<ModuleRT::UnitaryEndpointHamilt> rt_endpoint_hamilt_;
+    std::unique_ptr<const module_rt::TrialOptions> trial_options_;
     std::unique_ptr<ac::Result> handoff_;
     std::unique_ptr<module_rt::ResidentK> resident_k_;
 #ifdef __MPI

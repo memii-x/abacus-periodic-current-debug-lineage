@@ -271,7 +271,7 @@ if(ENABLE_MPI)
         ../fixed_sewing_frame.cpp
         test_zone_overlap.cpp ../zone_overlap.cpp
         test_density_predictor.cpp ../density_predictor.cpp
-        test_density_secants.cpp
+        test_density_secants.cpp ../trial_plan.cpp
         test_zone_plane.cpp ../zone_plane.cpp
         test_zone_math.cpp ../zone_sampling.cpp ../zone_map.cpp ../zone_wave.cpp ../zone_math.cpp
       ../k_owner_dense.cpp ../occupied_lowdin.cpp

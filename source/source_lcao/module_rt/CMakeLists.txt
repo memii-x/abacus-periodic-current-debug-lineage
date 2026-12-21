@@ -17,6 +17,7 @@ if(ENABLE_LCAO)
         zone_step.cpp
         zone_selection.cpp
         zone_policy.cpp
+        trial_plan.cpp
         scalar_restart.cpp
         kspace_covariant_derivative.cpp
         imag_time_symmetry.cpp
