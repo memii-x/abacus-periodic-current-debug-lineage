@@ -360,6 +360,120 @@ TEST(ZoneMath, ScalarFourPointMatchesDirectWithShiftsAndRepeatedResidues)
     }
 }
 
+TEST(ZoneMath, MovingSpinorPlaneUsesTheNewMetricPhaseAndOverwritesBorrowedColumns)
+{
+    using namespace module_rt;
+    // The two nonzero x images alias onto a single FFT residue. The stage
+    // field differs from the arrival field and includes a non-axial shift.
+    const std::vector<int> records{48,1, 0,0,4,4,3, 0,1,2,3, 0,1,2,3, 0,0,0, -1,0,0, 1,0,0};
+    const ZoneMap graph(4, records, 0, ZoneBasis::Spinor);
+    const ZoneGeometry geometry{graph, graph, graph, graph, graph};
+    const ZonePhases fields{{1,.2,0},{0,1,0},{0,0,1},2,{.13,-.02,0},{.17,.01,.07}};
+    ZoneDimensions shape{4,2,0,.07,{},{}};
+    ZoneBlocks c, raw_h(48), raw_s(48), raw_motion(48), h, s, motion;
+    for (int i = 0; i < 4; ++i)
+    {
+        raw_h[5*i] = .07 + .03*i;
+        raw_s[5*i] = 1.0;
+        raw_s[16 + 5*i] = raw_s[32 + 5*i] = .007;
+    }
+    raw_h[1] = {.02,.01};
+    raw_h[4] = std::conj(raw_h[1]);
+    raw_h[2] = raw_h[8] = .05;
+    raw_motion[2] = raw_motion[7] = {.01,-.03};
+    raw_motion[16 + 8] = raw_motion[16 + 13] = {-.06,.02};
+    raw_motion[32 + 2] = raw_motion[32 + 7] = {.08,-.04};
+    graph.unpack(raw_h,h);
+    graph.unpack(raw_s,s);
+    for (int k = 0; k < 8; ++k)
+    {
+        shape.points.emplace_back(.03 + (k%2)*.5, .17 + ((k/2)%2)*.5, k/4*.37);
+        shape.weights.push_back(.125);
+        c.insert(c.end(), {1.,.01,.02,0., 0.,.01,.03,1.});
+    }
+    for (const bool spin_mixing : {false, true})
+    {
+        // A single forbidden component must select the full operator.
+        raw_motion[1] = spin_mixing ? .04 : 0.;
+        graph.unpack(raw_motion, motion);
+        ZoneBlocks workspace(8*4*4 + 31, ZoneScalar(std::numeric_limits<double>::quiet_NaN(), 2.0));
+        const auto* address = workspace.data();
+        ZoneMath full(shape, geometry, fields, true, false);
+        ZoneMath compact(shape, geometry, fields, true, true, &workspace);
+        full.set_connection(motion);
+        compact.set_connection(motion);
+        full.bind_interval(s, h, s, c, false);
+        compact.bind_interval(s, h, s, c, false);
+        for (double field : {.03, -.04})
+        {
+            raw_h[0] = field;
+            graph.unpack(raw_h, h);
+            ZoneTrial a, b;
+            full.propose_interval(h, a);
+            compact.propose_interval(h, b);
+#ifdef __FFTW3
+            EXPECT_EQ(field > 0 ? 4 : 0, b.plane_points);
+#endif
+            ASSERT_EQ(a.coefficients.size(), b.coefficients.size());
+            ASSERT_EQ(a.energies.size(), b.energies.size());
+            ASSERT_EQ(a.pauli.size(), b.pauli.size());
+            for (std::size_t i = 0; i < a.coefficients.size(); ++i)
+            {
+                EXPECT_LE(std::abs(a.coefficients[i] - b.coefficients[i]), 1.e-12);
+            }
+            for (std::size_t i = 0; i < a.energies.size(); ++i) { EXPECT_NEAR(a.energies[i], b.energies[i], 1.e-12); }
+            for (std::size_t i = 0; i < a.pauli.size(); ++i) { EXPECT_NEAR(a.pauli[i], b.pauli[i], 1.e-12); }
+            compact.release_plane(workspace);
+            EXPECT_EQ(address, workspace.data());
+            std::fill(workspace.begin(), workspace.end(), ZoneScalar(37., 12.));
+        }
+    }
+}
+
+TEST(ZoneMath, MovingSpinorSeparatesNewOverlapAndHistoricalImages)
+{
+    using namespace module_rt;
+    // H has two on-site blocks. S and the connection also cover off-site
+    // blocks. A transported old H in the second pass has a different image list.
+    const ZoneMap h(4, {8,2, 0,0,2,2,1, 0,1,0,1, 0,0,0, 1,1,2,2,1, 2,3,2,3, 0,0,0}, 0);
+    const ZoneMap s(4, {16,4, 0,0,2,2,1, 0,1,0,1, 0,0,0, 1,1,2,2,1, 2,3,2,3, 0,0,0,
+                         0,1,2,2,1, 0,1,2,3, 1,-1,0, 1,0,2,2,1, 2,3,0,1, -1,1,0}, 0);
+    ZoneBlocks overlap, connection, previous;
+    s.unpack({1.,0.,0.,1., 1.2,0.,0.,1.2, .03,0.,0.,.03, .03,0.,0.,.03}, overlap);
+    s.unpack({0.,0.,0.,0., 0.,0.,0.,0., .07,0.,0.,.07, -.09,0.,0.,-.09}, connection);
+    const ZoneBlocks current{.06,.12,.12,.04, .1,.03,.03,-.07};
+    const ZonePhases field{{1,.21,.31},{-.08,1,0},{0,.13,1},2,{.31,-.09,0},{.22,.05,.11}};
+    ZoneDimensions shape{4,1,0,.06,{},{}};
+    for (int k = 0; k < 4; ++k)
+    {
+        shape.points.emplace_back(.3+(k%2)*.5, .25+(k/2)*.5, .12);
+        shape.weights.push_back(.25);
+        previous.insert(previous.end(), {1.,.17,.2,.08});
+    }
+    for (const bool remapped : {false, true})
+    {
+        const ZoneGeometry maps{h, s, remapped ? s : h, s, s};
+        const auto& prior = remapped ? overlap : current;
+        ZoneBlocks buffer(256, ZoneScalar(83., 12.));
+        ZoneMath ref(shape, maps, field, true, false);
+        ZoneMath test(shape, maps, field, true, true, &buffer);
+        ref.set_connection(connection);
+        test.set_connection(connection);
+        ref.bind_interval(overlap, prior, overlap, previous, false);
+        test.bind_interval(overlap, prior, overlap, previous, false);
+        ZoneTrial a, b;
+        ref.propose_interval(current, a);
+        test.propose_interval(current, b);
+        ASSERT_EQ(a.coefficients.size(), b.coefficients.size());
+        ASSERT_EQ(a.pauli.size(), b.pauli.size());
+        for (std::size_t i = 0; i < a.coefficients.size(); ++i)
+        {
+            EXPECT_LE(std::abs(a.coefficients[i] - b.coefficients[i]), 1.e-12);
+        }
+        for (std::size_t i = 0; i < a.pauli.size(); ++i) { EXPECT_NEAR(a.pauli[i], b.pauli[i], 1.e-12); }
+    }
+}
+
 TEST(ZoneMath, ScalarOddBlockUsesTheSuppliedOccupationOnce)
 {
     const std::vector<int> one{9,1, 0,0,3,3,1, 0,1,2,0,1,2, 0,0,0};
@@ -955,6 +1069,13 @@ TEST(ZoneWave, OccupiedOnlyReorderedBlacsAndEmptyKOwner)
         const auto bias = psi.get_psi_bias();
         module_rt::ZoneWave exchange(ao, nk, n, 2);
         ZoneBlocks owned = exchange.gather(psi);
+        ZoneBlocks staging(4 * nk * n + 2, ZoneScalar(std::numeric_limits<double>::quiet_NaN(), 1.0));
+        const auto* retained = staging.data();
+        EXPECT_EQ(owned, exchange.gather(psi, &staging));
+        EXPECT_EQ(retained, staging.data());
+        staging.resize(1);
+        EXPECT_EQ(owned, exchange.gather(psi, &staging));
+        EXPECT_EQ(1u, staging.size());
         ASSERT_EQ(owned.size(), std::size_t(exchange.count()) * 2 * n);
         for (int k = 0; k < exchange.count(); ++k)
         {

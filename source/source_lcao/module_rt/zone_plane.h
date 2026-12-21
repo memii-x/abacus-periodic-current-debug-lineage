@@ -13,7 +13,8 @@ class ZonePlane
   public:
     using Values = std::vector<ZoneScalar>;
     static std::unique_ptr<ZonePlane> create(int n, const ZoneMap& h,
-                                             const std::vector<ZoneVector>& points, int threads);
+                                             const std::vector<ZoneVector>& points, int threads,
+                                             Values* workspace = nullptr);
     ~ZonePlane();
     int size() const;
     bool paired() const;
@@ -24,6 +25,8 @@ class ZonePlane
     const ZoneScalar* arrival(int local) const;
 
   private:
+    friend class ZoneMath;
+    void release_to(Values& workspace);
     struct Data;
     ZonePlane();
     std::unique_ptr<Data> data_;

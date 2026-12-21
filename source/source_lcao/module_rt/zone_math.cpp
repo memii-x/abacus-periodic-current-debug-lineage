@@ -209,7 +209,7 @@ ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, cons
 }
 
 ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields,
-                   bool series, bool planes)
+                   bool series, bool planes, ZoneBlocks* workspace)
     : shape_(shape), graphs_(graphs), fields_(fields), use_series_(series)
 {
     const int n = shape_.n;
@@ -269,7 +269,7 @@ ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, cons
 #endif
     if (planes)
     {
-        plane_ = ZonePlane::create(n, graphs_.h, shape_.points, threads_);
+        plane_ = ZonePlane::create(n, graphs_.h, shape_.points, threads_, workspace);
     }
     scratch_.resize(threads_);
     std::size_t largest = 0;
@@ -715,7 +715,10 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
         for (auto& work : scratch_) { work.phase.resize(length); }
     }
     std::vector<DenseInterval> prepared(nk);
-    if (connection_.empty() && graphs_.s.kind() == ZoneBasis::Spinor && !fixed_right && startup::bind(shape_,graphs_,s,old_s,old_h,stage_s_.pairs,arrival_s_.pairs,left_s_.pairs,left_h_.pairs,plane_.get(),threads_,prepared)){
+    if (graphs_.s.kind() == ZoneBasis::Spinor && !fixed_right
+        && startup::bind(connection_, shape_, graphs_, s, old_s, old_h, stage_s_.pairs, arrival_s_.pairs,
+                         left_s_.pairs, left_h_.pairs, plane_.get(), threads_, prepared))
+    {
         interval_.swap(prepared);
         left_.swap(previous);
         return;

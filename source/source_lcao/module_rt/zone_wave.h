@@ -27,6 +27,9 @@ class ZoneWave
     // Gathering and all communication strides retain the constructor width.
     void limit_returns(const std::vector<int>& active_bands, const ModuleBase::matrix& weights);
     std::vector<ZoneScalar> gather(const Wave& wave) const;
+    // Both exchanges fit in the idle column store on ordinary k owners.
+    // The caller may supply less or no space. It is a destination only.
+    std::vector<ZoneScalar> gather(const Wave& wave, std::vector<ZoneScalar>* staging) const;
     double return_columns(const std::vector<ZoneScalar>& input, Wave& wave, bool check) const;
     // The accepted density matrix already needed the occupied columns on every rank.
     void return_shared(const std::vector<ZoneScalar>& columns, Wave& wave) const;

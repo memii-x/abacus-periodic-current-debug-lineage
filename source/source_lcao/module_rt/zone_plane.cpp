@@ -1,4 +1,10 @@
 #include "zone_plane.h"
+#include "startup.h"
+#include "source_base/module_external/blas_connector.h"
+#include <chrono>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
 #include "source_base/spatial_kernel_scope.h"
 #include <cstdlib>
 
@@ -88,6 +94,7 @@ struct ZonePlane::Data
     std::size_t square = 0;
     const ZoneMap* graph = nullptr;
     Values dense;
+    bool borrowed = false;
     std::vector<std::vector<int>> other;
     bool complete=false,paired=false;
     std::vector<std::vector<int>> bins;
@@ -136,7 +143,8 @@ ZonePlane::ZonePlane() = default;
 ZonePlane::~ZonePlane() = default;
 
 std::unique_ptr<ZonePlane> ZonePlane::create(int n, const ZoneMap& h,
-                                            const std::vector<ZoneVector>& points, int threads)
+                                            const std::vector<ZoneVector>& points, int threads,
+                                            Values* workspace)
 {
 #ifdef __FFTW3
     int nx = 0;
@@ -161,7 +169,6 @@ std::unique_ptr<ZonePlane> ZonePlane::create(int n, const ZoneMap& h,
     d.n = n;
     d.square = std::size_t(n) * n;
     d.graph = &h;
-    d.dense.resize(2 * d.square * d.plane);
     int dims[] = {ny, nx};
     d.workers.resize(threads);
     d.plans.reserve(threads);
@@ -217,10 +224,27 @@ std::unique_ptr<ZonePlane> ZonePlane::create(int n, const ZoneMap& h,
     }
     d.complete=populated==d.square;
 
+    // Build all plans and index maps before taking ownership. A failed
+    // plane plan leaves the caller's ordinary staging area untouched.
+    const auto required = 2 * d.square * d.plane;
+    // The source vector is not referenced after the swap. Never retain
+    // a larger allocation than the caller had already reserved.
+    d.borrowed = workspace && workspace->size() >= required;
+    if (d.borrowed) { d.dense.swap(*workspace); }
+    else { d.dense.resize(required); }
     return out;
 #else
     return {};
 #endif
+}
+
+void ZonePlane::release_to(Values& workspace)
+{
+    if (data_->borrowed)
+    {
+        data_->dense.swap(workspace);
+        data_->borrowed = false;
+    }
 }
 
 int ZonePlane::size() const
@@ -249,7 +273,7 @@ void ZonePlane::fold(int start, const Values& h, const std::vector<Values>& stag
     }
     const int jobs = static_cast<int>(d.tiles.size());
     const int threads = static_cast<int>(d.workers.size());
-    if(!d.complete)std::fill(d.dense.begin(), d.dense.end(), ZoneScalar{});
+    if (!d.complete) { std::fill_n(d.dense.begin(), 2 * d.square * d.plane, ZoneScalar{}); }
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic, 2) num_threads(threads)
 #endif
@@ -357,5 +381,215 @@ void ZonePlane::density(int start,Values& out,const std::vector<Values>& phase,b
 #endif
 }
 bool ZonePlane::paired()const{return data_->paired;}
+
+namespace startup
+{
+bool same(const ZoneMap& left, const ZoneMap& right)
+{
+    if (left.size() != right.size() || left.pairs().size() != right.pairs().size()) { return false; }
+    for (std::size_t j = 0; j < left.pairs().size(); ++j)
+    {
+        const auto& x = left.pairs()[j];
+        const auto& y = right.pairs()[j];
+        if (x.row != y.row || x.col != y.col || x.rows != y.rows || x.cols != y.cols
+            || x.offset != y.offset || x.images.size() != y.images.size())
+        {
+            return false;
+        }
+        for (std::size_t t = 0; t < x.images.size(); ++t)
+        {
+            const auto& a = x.images[t];
+            const auto& b = y.images[t];
+            if (a.x != b.x || a.y != b.y || a.z != b.z) { return false; }
+        }
+    }
+    return true;
+}
+
+namespace
+{
+// An exact decomposition is required for every entry. No cutoff is
+// applied to a weak spin component of the metric or moving connection.
+bool scalar_part(const ZoneMap& graph, const ZoneBlocks& in, ZoneBlocks& out, int threads)
+{
+    if (in.size() != std::size_t(graph.size()) || in.size() % 4) { return false; }
+    out.resize(in.size() / 4);
+    int failed = 0;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1) reduction(| : failed) num_threads(threads) if(in.size() >= 65536)
+#endif
+    for (int t = 0; t < static_cast<int>(graph.pairs().size()); ++t)
+    {
+        const auto& p = graph.pairs()[t];
+        if ((p.row | p.col | p.rows | p.cols) % 2 || p.offset % 4)
+        {
+            failed = 1;
+            continue;
+        }
+        auto* dst = out.data() + p.offset / 4;
+        const auto* src = in.data() + p.offset;
+        for (int i = 0; i < p.rows * int(p.images.size()); i += 2)
+        {
+            const auto* row = src + i * p.cols;
+            for (int j = 0; j < p.cols; j += 2)
+            {
+                failed |= row[j] != row[p.cols + j + 1] || row[j + 1] != ZoneScalar{} || row[p.cols + j] != ZoneScalar{};
+                *dst++ = row[j];
+            }
+        }
+    }
+    return !failed;
+}
+
+enum class Target { Midpoint, Arrival, Connection };
+
+// Fold one spin-independent operator. Its storage is row-major inside
+// each image. The destination is column-major in the dense k workspace.
+void fold_scalar(const ZoneMap& graph,
+                 const ZoneBlocks& values,
+                 const std::vector<ZoneBlocks>& phases,
+                 int n,
+                 int threads,
+                 Target target,
+                 std::vector<DenseInterval>& out)
+{
+    constexpr int batch = 32;
+    const int nk = static_cast<int>(out.size());
+    const int m = n / 2;
+    const int count = static_cast<int>(graph.pairs().size());
+    int largest = 0;
+    for (const auto& pair : graph.pairs())
+    {
+        largest = std::max(largest, pair.rows / 2 * (pair.cols / 2));
+    }
+    const std::size_t span = std::size_t(largest) * std::min(batch, nk);
+    ZoneBlocks work(span * threads);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1) num_threads(threads)
+#endif
+    for (int t = 0; t < count; ++t)
+    {
+        const auto& pair = graph.pairs()[t];
+        const int rows = pair.rows / 2;
+        const int cols = pair.cols / 2;
+        const int area = rows * cols;
+        const int images = static_cast<int>(pair.images.size());
+        auto* panel = work.data();
+#ifdef _OPENMP
+        panel += std::size_t(omp_get_thread_num()) * span;
+#endif
+        for (int base = 0; base < nk; base += batch)
+        {
+            const int width = std::min(batch, nk - base);
+            const auto* phase = phases[t].data() + std::size_t(base) * images;
+            BlasConnector::gemm_cm('N', 'N', area, width, images, ZoneScalar(1),
+                                   values.data() + pair.offset / 4, area, phase, images,
+                                   ZoneScalar(0), panel, area);
+            for (int k = 0; k < width; ++k)
+            {
+                auto& metric = out[base + k];
+                const auto* value = panel + std::size_t(k) * area;
+                if (target == Target::Connection)
+                {
+                    // CN averages the left and right H. Only the private
+                    // left operand gets 2P. The endpoint H remains physical.
+                    auto* dst = metric.h_left.data() + pair.col * n + pair.row;
+                    for (int j = 0; j < cols; ++j)
+                    {
+                        for (int i = 0; i < rows; ++i)
+                        {
+                            const int index = 2 * (j*n + i);
+                            const auto correction = 2.0 * value[i*cols + j];
+                            dst[index] += correction;
+                            dst[index + n + 1] += correction;
+                        }
+                    }
+                }
+                else
+                {
+                    auto& matrix = target == Target::Arrival ? metric.arrival : metric.midpoint;
+                    auto* dst = matrix.data() + (pair.col / 2) * m + pair.row / 2;
+                    for (int j = 0; j < cols; ++j)
+                    {
+                        for (int i = 0; i < rows; ++i)
+                        {
+                            const auto element = value[i*cols + j];
+                            if (target == Target::Arrival) { dst[j*m + i] = element; }
+                            else { dst[j*m + i] += 0.5 * element; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+} // namespace
+
+bool bind(const ZoneBlocks& connection,
+          const ZoneDimensions& shape,
+          const ZoneGeometry& graph,
+          const ZoneBlocks& overlap,
+          const ZoneBlocks& previous_s,
+          const ZoneBlocks& previous_h,
+          const std::vector<ZoneBlocks>& stage,
+          const std::vector<ZoneBlocks>& arrival,
+          const std::vector<ZoneBlocks>& prior_s,
+          const std::vector<ZoneBlocks>& prior_h,
+          ZonePlane* plane,
+          int threads,
+          std::vector<DenseInterval>& out)
+{
+    if (!plane || shape.n % 2 || !same(graph.old_h, graph.h)) { return false; }
+    using Clock = std::chrono::steady_clock;
+    const auto t0 = Clock::now();
+    ZoneBlocks motion;
+    ZoneBlocks current;
+    ZoneBlocks previous;
+    if ((!connection.empty() && !scalar_part(graph.s, connection, motion, threads))
+        || !scalar_part(graph.s, overlap, current, threads)
+        || !scalar_part(graph.old_s, previous_s, previous, threads))
+    {
+        return false;
+    }
+
+    const int n = shape.n;
+    const int m = n / 2;
+    const int nk = static_cast<int>(shape.points.size());
+    const int width = plane->size();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(threads)
+#endif
+    for (int i = 0; i < nk; ++i)
+    {
+        out[i].midpoint.resize(m*m);
+        out[i].arrival.resize(m*m);
+        out[i].h_left.resize(n*n);
+    }
+    const auto t1 = Clock::now();
+    fold_scalar(graph.s, current, stage, n, threads, Target::Midpoint, out);
+    fold_scalar(graph.s, current, arrival, n, threads, Target::Arrival, out);
+    fold_scalar(graph.old_s, previous, prior_s, n, threads, Target::Midpoint, out);
+    const auto t2 = Clock::now();
+    for (int left = 0; left < nk; left += width)
+    {
+        plane->fold(left, previous_h, prior_h, prior_h);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(threads)
+#endif
+        for (int k = left; k < left + width; ++k) { std::copy_n(plane->stage(k), n*n, out[k].h_left.data()); }
+    }
+    if (!motion.empty()) { fold_scalar(graph.s, motion, stage, n, threads, Target::Connection, out); }
+    const auto t3 = Clock::now();
+    std::ostringstream log;
+    log << std::scientific << std::setprecision(12) << "RT_START first=" << shape.first_k << " nk=" << nk
+        << " m=" << m << " old=" << previous.size() << " new=" << current.size() << " plane=" << width
+        << " init=" << std::chrono::duration<double>(t1 - t0).count()
+        << " S=" << std::chrono::duration<double>(t2 - t1).count()
+        << " H=" << std::chrono::duration<double>(t3 - t2).count()
+        << " total=" << std::chrono::duration<double>(t3 - t0).count() << " motion=" << motion.size();
+    std::cout << log.str() << std::endl;
+    return true;
+}
+} // namespace startup
 
 } // namespace module_rt

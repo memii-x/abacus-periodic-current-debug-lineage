@@ -72,7 +72,18 @@ class ZoneMath
   public:
     ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields);
     ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields,
-             bool series, bool planes);
+             bool series, bool planes, ZoneBlocks* workspace = nullptr);
+    void release_plane(ZoneBlocks& workspace)
+    {
+        // All consumers of transformed matrices have finished. Retire
+        // the plane together with its backing store. A later evaluation
+        // can still use the complete direct fold and the same interval.
+        if (plane_)
+        {
+            plane_->release_to(workspace);
+            plane_.reset();
+        }
+    }
     void propose(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out);
 
     // Return physical columns and band energies. The host restores each full star.

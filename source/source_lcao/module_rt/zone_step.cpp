@@ -136,7 +136,8 @@ struct ZoneStep::State
             sr=std::move(a.left_s);
             return;
         }
-        left = wave->gather(previous);
+        auto* workspace = a.fast ? &a.column_workspace : nullptr;
+        left = wave->gather(previous, workspace);
         h.reset(new ZoneLayout<ZoneScalar>(banks.h, layout));
         s.reset(new ZoneLayout<ZoneScalar>(banks.s, layout));
         d.reset(new ZoneLayout<double>(banks.density, layout));
@@ -193,7 +194,9 @@ struct ZoneStep::State
                            old_s ? old_s->graph() : s->graph(), d->graph()};
         const bool series = reuse == Reuse::Series || reuse == Reuse::Both;
         const bool planes = reuse == Reuse::Plane || reuse == Reuse::Both;
-        math.reset(new ZoneMath(shape, geometry, setup.fields, series, planes));
+        auto& accepted = ac::shared();
+        auto* workspace = !real_h && accepted.fast ? &accepted.column_workspace : nullptr;
+        math.reset(new ZoneMath(shape, geometry, setup.fields, series, planes, workspace));
         energies.resize(std::size_t(nk) * occupied);
     }
 
@@ -694,7 +697,14 @@ bool ZoneStep::dmk_channel(State& t, int step, int iteration, const ModuleBase::
     if (failed) { return false; }
     if (share)
     {
-        if (!t.real_h && ac::shared().fast) { columns.swap(ac::shared().column_workspace); }
+        if (!t.real_h && ac::shared().fast)
+        {
+            auto& work = ac::shared().column_workspace;
+            // This final trial no longer needs its transformed operators.
+            // The all-gather overwrites every active element before export.
+            t.math->release_plane(work);
+            columns.swap(work);
+        }
         Parallel_Reduce::allgather_into(t.trial.coefficients, layout.comm(), columns);
     }
     else
@@ -966,7 +976,12 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
     }
     if (accepted && provides_density())
     {
-        if (t.accepted_columns.empty()) { t.wave->return_columns(t.trial.coefficients, wave, false); }
+        if (t.accepted_columns.empty())
+        {
+            // Native DMK builds do not call the shared-column exporter.
+            if (!t.real_h && ac::shared().fast) { t.math->release_plane(ac::shared().column_workspace); }
+            t.wave->return_columns(t.trial.coefficients, wave, false);
+        }
         else
         {
             t.wave->return_shared(t.accepted_columns, wave);

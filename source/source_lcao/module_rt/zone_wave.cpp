@@ -190,27 +190,50 @@ void ZoneWave::prepare(std::vector<ZoneScalar>& host, std::vector<ZoneScalar>& o
 
 std::vector<ZoneScalar> ZoneWave::gather(const Wave& wave) const
 {
+    return gather(wave, nullptr);
+}
+
+std::vector<ZoneScalar> ZoneWave::gather(const Wave& wave, std::vector<ZoneScalar>* staging) const
+{
     const ZoneScalar* input = base(wave);
     const std::size_t stride = std::size_t(rows_) * cols_;
-    std::vector<ZoneScalar> packed;
-    std::vector<ZoneScalar> received;
-    prepare(packed, received);
-    for (int k = 0; active_ && k < nk_; ++k)
+    const std::size_t first = std::size_t(distributed_.size) + 1;
+    const std::size_t span = first + std::size_t(owned_.size) + 1;
+    std::vector<ZoneScalar> storage;
+    // Do not grow a retained buffer, for example on a single process.
+    if (!staging || staging->size() < span) { staging = &storage; }
+    std::vector<ZoneScalar> out;
+    bool ok = true;
+    try
     {
-        std::copy_n(input + k * stride, active_, packed.data() + k * active_);
+        if (staging == &storage) { storage.resize(span); }
+        out.resize(std::size_t(count_) * extent_);
     }
-    Parallel::alltoallv_complex(packed.data(), distributed_.counts.data(), distributed_.offsets.data(),
-                               received.data(), owned_.counts.data(), owned_.offsets.data(), *world_);
-    std::vector<ZoneScalar> out(std::size_t(count_) * extent_);
-    for (int r = 0; r < world_->size(); ++r)
+    catch (const std::exception&) { ok = false; }
+    all_valid(ok, "Zone input allocation failed", *world_);
+    auto* packed = staging->data();
+    auto* received = packed + first;
+    const int length = active_ ? nk_ : 0;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(distributed_.size >= 65536)
+#endif
+    for (int k = 0; k < length; ++k)
     {
-        const ZoneScalar* p = received.data() + owned_.offsets[r];
-        for (int k = 0; k < count_; ++k)
+        std::copy_n(input + k * stride, active_, packed + std::size_t(k) * active_);
+    }
+    Parallel::alltoallv_complex(packed, distributed_.counts.data(), distributed_.offsets.data(),
+                               received, owned_.counts.data(), owned_.offsets.data(), *world_);
+    // One worker writes each complete column block. Empty map entries
+    // participate in the exchange without dereferencing a missing column.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(owned_.size >= 65536)
+#endif
+    for (int k = 0; k < count_; ++k)
+    {
+        for (std::size_t r = 0; r < maps_.size(); ++r)
         {
-            for (int slot : maps_[r])
-            {
-                out[k * extent_ + slot] = *p++;
-            }
+            const auto* p = received + owned_.offsets[r] + std::size_t(k) * maps_[r].size();
+            for (int slot : maps_[r]) { out[k * extent_ + slot] = *p++; }
         }
     }
     return out;
