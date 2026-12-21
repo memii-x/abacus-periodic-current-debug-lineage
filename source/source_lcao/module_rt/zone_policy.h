@@ -104,10 +104,13 @@ struct ScalarWork
 // Uniform active columns make 2 S_mid C_left reusable. The direct scalar
 // backend has workspace for it. Keep the measured crossover for auto mode,
 // independently of how H is communicated or whether tracking allocates.
-inline ScalarWork scalar_work(bool uniform, bool direct, int elements, bool automatic_interval, bool explicit_bank)
+inline ScalarWork scalar_work(bool uniform, bool direct, int local_k, int elements, bool automatic, bool explicit_bank)
 {
-    const bool worthwhile = automatic_interval && direct && elements >= 65536;
-    return {uniform && worthwhile, worthwhile && !explicit_bank};
+    // An empty owner has no local right side to prepare. Its AO rows can
+    // still contribute to H exchange, even when no local solve is needed.
+    const bool worthwhile = automatic && elements >= 65536;
+    const bool right = uniform && (direct || local_k == 0);
+    return {right && worthwhile, direct && worthwhile && !explicit_bank};
 }
 
 // A scalar field must be large enough to pay for keeping three local

@@ -36,6 +36,8 @@ summed current mode 1. A force boundary still materializes the endpoint.
 An interval with uniform active columns can reuse 2 S_mid C_left. The direct
 scalar automatic path keeps the existing large-graph crossover. The H
 exchange strategy and its optional allocation can fall back independently.
+An explicit planes_series request in auto mode resolves to the same work
+as the implicit one. An empty k slice cannot veto a local CN right side.
 RT_ZONE records fixed_rhs separately from scalar_interval (tracking enabled)
 and changed_h (actual incremental exchange). No accepted physical matrix
 is replaced by its factorization.

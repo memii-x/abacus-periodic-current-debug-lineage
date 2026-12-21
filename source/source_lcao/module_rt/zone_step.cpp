@@ -261,11 +261,12 @@ struct ZoneStep::State
         const auto comm = layout.comm();
         if (iteration == 1)
         {
-            const bool automatic = zone_policy::automatic() && !std::getenv("ABACUS_RT_INTERVAL");
+            // The caller has already resolved the combined interval mode.
+            const bool automatic = zone_policy::automatic();
             const bool explicit_bank = std::getenv("ABACUS_RT_BANK") != nullptr;
             const bool uniform = band_counts.empty();
             const bool direct = math->direct_scalar();
-            const auto work = zone_policy::scalar_work(uniform, direct, graph.size(), automatic, explicit_bank);
+            const auto work = zone_policy::scalar_work(uniform, direct, wave->count(), graph.size(), automatic, explicit_bank);
             int enabled[] = {work.fixed_right, work.track_changes};
             if (work.track_changes)
             {

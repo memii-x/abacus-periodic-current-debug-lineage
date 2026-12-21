@@ -45,13 +45,15 @@ void check_operator_consumers()
     assert(history_layout(input, 2, false, 4) == History::Scalar);
     assert(history_layout(input, 2, false, 5) == History::Dense);
 
-    const auto standard = scalar_work(true, true, 65536, true, false);
-    const auto full = scalar_work(true, true, 65536, true, true);
+    const auto standard = scalar_work(true, true, 1, 65536, true, false);
+    const auto full = scalar_work(true, true, 1, 65536, true, true);
     assert(standard.fixed_right && standard.track_changes);
     assert(full.fixed_right && !full.track_changes);
-    assert(!scalar_work(false, true, 65536, true, false).fixed_right);
-    assert(!scalar_work(true, false, 65536, true, false).fixed_right);
-    assert(!scalar_work(true, true, 65536, false, false).fixed_right);
+    assert(!scalar_work(false, true, 1, 65536, true, false).fixed_right);
+    assert(!scalar_work(true, false, 1, 65536, true, false).fixed_right);
+    const auto empty = scalar_work(true, false, 0, 65536, true, false);
+    assert(empty.fixed_right && !empty.track_changes);
+    assert(!scalar_work(true, true, 1, 65536, false, false).fixed_right);
 }
 
 void check_density_checkpoint()
