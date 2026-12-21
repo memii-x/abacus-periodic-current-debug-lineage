@@ -11,6 +11,7 @@
 #include <memory>
 #include <iostream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <stdexcept>
@@ -71,6 +72,18 @@ struct Result {
     // A diagnostic grid projection compares independent constructions.
     // Its cost must not recur on every ordinary ionic interval.
     bool compare_grid() const { return verify_grid_ && fast; }
+    // H and S are replicated. Only C is sliced over k owners, so a valid
+    // endpoint can have no local columns while still owning BLACS rows.
+    bool current_ready(unsigned long long version, int step, int nk, int orbitals) const
+    {
+        if (!active || !fast || !accepted || consumed || !source || version != source || q != step
+            || h.values.empty() || s.values.empty() || nk <= 0 || first < 0 || count < 0 || first > nk - count
+            || bands <= 0 || bands > orbitals || nk > std::numeric_limits<int>::max() / orbitals / bands)
+        {
+            return false;
+        }
+        return c.size() == std::size_t(count) * orbitals * bands;
+    }
     void begin(int first){
         const int next=interval+1;
         *this=Result{};

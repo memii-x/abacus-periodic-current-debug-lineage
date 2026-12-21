@@ -2588,7 +2588,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
                 && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk,
                                                           module_rt::ZoneStep::Readout::Electronic);
         }
-        facts.readout = TD_info::out_current == 2 && option("ABACUS_RT_CURRENT", "zone") == "zone";
+        // The host current writer requires a BLACS rectangle on every rank.
+        // This is independent of the k slice and the grid's orbital support.
+        facts.readout = TD_info::out_current == 2 && this->pv.get_local_size() > 0
+            && option("ABACUS_RT_CURRENT", "zone") == "zone";
         facts.interval = reuse == "planes_series" || reuse == "series" || reuse == "planes"
                          || reuse == "rhs" || reuse == "fold";
         facts.paired_grid = facts.zone && (grid == "xsmm" || grid == "panel")

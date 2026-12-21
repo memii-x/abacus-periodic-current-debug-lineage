@@ -24,6 +24,7 @@ struct Cache {
     V values,delta;
     const double* full=nullptr;
     const module_rt::ZoneMap* geometry=nullptr;
+    bool density_ready = false;
     int rho_calls=0,h_calls=0,raw=0,checked=0;
     double eh=0.,ed=0.,th=0.,td=0.,control=0.,init=0.;
     void bind(const V& global,const module_rt::ZoneMap& layout,V&& change){
@@ -32,6 +33,12 @@ struct Cache {
         delta=std::move(change);
     }
     void prepare_density(const D& grid,const Parallel_Orbitals& pv){
+        // A vacuum slab can own FFT points but no orbital pairs.
+        if (grid.get_nnr() == 0)
+        {
+            take.clear();
+            return;
+        }
         std::map<K,Block> blocks;
         for(const auto& pair:geometry->pairs()){
             int index=pair.offset;
@@ -52,11 +59,21 @@ struct Cache {
                 for(int j=0;j<b.n*b.m;j++)take.at(start+j)=b.base+j;
             }
         }
-        if(take.empty()||*std::min_element(take.begin(),take.end())<0)throw std::logic_error("density map hole");
+        if (*std::min_element(take.begin(), take.end()) < 0) { throw std::logic_error("density map hole"); }
     }
     void read(const D& source,D& grid){
         const auto& pv=*source.get_paraV();auto start=ac::now();
-        if(take.empty()){prepare_density(grid,pv);init+=ac::now()-start;start=ac::now();}
+        if (!density_ready)
+        {
+            bool valid = true;
+            try { prepare_density(grid, pv); }
+            catch (const std::exception&) { valid = false; }
+            // All grid owners must finish setup before a verification exchange.
+            ac::check(valid, pv.comm(), "Invalid spinor grid density map");
+            density_ready = true;
+            init += ac::now() - start;
+            start = ac::now();
+        }
         double* buf=grid.get_wrapper();
         if(delta.empty()){
             for(std::size_t i=0;i<take.size();i++)buf[i]=full[take[i]];

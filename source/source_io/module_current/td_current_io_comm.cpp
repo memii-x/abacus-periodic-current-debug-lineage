@@ -1129,10 +1129,10 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     std::vector<ModuleBase::Vector3<std::complex<double>*>> velocity_basis_k;
     std::vector<std::array<ModuleBase::ComplexMatrix, 3>> velocity_k;
     std::array<std::unique_ptr<hamilt::HContainer<double>>, 3> position_owner;
-    const auto& hand=ac::shared();
-    const bool bound=hand.active && hand.fast && hand.accepted && !hand.consumed && probe
-        && probe->mode==Probe::Mode::Zone && probe->source==hand.source && !hand.c.empty();
-    const bool by_columns=bound && hand.deferred;
+    const auto& hand = ac::shared();
+    const bool bound = probe && probe->mode == Probe::Mode::Zone && td_p
+        && hand.current_ready(probe->source, td_p->get_istep(), kv.get_nks(), pv->get_global_row_size());
+    const bool by_columns = bound && hand.deferred;
     const bool collinear = collinear_zone(ucell, probe);
     const bool direct = collinear && probe->mode == Probe::Mode::Zone;
     if (!accepted_dmk && !by_columns && !direct)
@@ -1386,11 +1386,10 @@ void ModuleIO::write_current(const UnitCell& ucell,
         {
             invalid |= spin < 0 || spin >= static_cast<int>(spin_hR.size());
         }
-        // Piggyback agreement on the existing validation collective. Mixed modes fall back to A.
-        const auto& hand=ac::shared();
-        const bool bound=hand.active&&hand.fast&&hand.accepted&&probe&&probe->source==hand.source
-            && probe->mode==Probe::Mode::Zone && !hand.h.values.empty() && !hand.c.empty() && !hand.s.values.empty();
-        const bool columns=bound && hand.deferred && hand.q==istep;
+        const auto& hand = ac::shared();
+        const bool bound = probe && probe->mode == Probe::Mode::Zone && td_p && td_p->get_istep() == istep
+            && hand.current_ready(probe->source, istep, kv.get_nks(), pv->get_global_row_size());
+        const bool columns = bound && hand.deferred;
         const bool collinear = collinear_zone(ucell, probe);
         bool usable = probe && psi && probe->source != 0 && pv->get_local_size() > 0
             && psi->get_nk() == kv.get_nks() && pelec->wg.nr == kv.get_nks()
@@ -1420,17 +1419,30 @@ void ModuleIO::write_current(const UnitCell& ucell,
             }
         }
         const bool requested = probe && probe->mode != Probe::Mode::Off;
-        int votes[7] = {invalid, 1, requested, usable && probe->mode == Probe::Mode::Check,
-                        usable && probe->mode == Probe::Mode::Dmk, usable && probe->mode == Probe::Mode::Zone,
-                        usable && probe->mode == Probe::Mode::ZoneCheck};
-        Parallel_Reduce::reduce_all(votes, 7);
-        invalid = votes[0];
-        if (std::find(votes + 3, votes + 7, votes[1]) == votes + 7)
+        enum Vote { Invalid, Ranks, Requested, Check, Dmk, Zone, ZoneCheck, Active, Fast, Bound, Columns, Axes, Count };
+        int votes[Count] = {invalid, 1, requested, usable && probe->mode == Probe::Mode::Check,
+                            usable && probe->mode == Probe::Mode::Dmk, usable && probe->mode == Probe::Mode::Zone,
+                            usable && probe->mode == Probe::Mode::ZoneCheck, hand.active, hand.fast, bound,
+                            columns, hand.active && hand.axes_set};
+        Parallel_Reduce::reduce_all(votes, Count);
+        invalid = votes[Invalid];
+        // A committed handoff can already own the only H/S or deferred DMK.
+        // Reject an inconsistent readout before the first current record.
+        if (votes[Active])
         {
-            if (votes[2] && pv->get_coord_row() == 0 && pv->get_coord_col() == 0)
+            const auto mixed = [&](Vote v) { return votes[v] != 0 && votes[v] != votes[Ranks]; };
+            if (mixed(Active) || mixed(Fast) || mixed(Columns) || mixed(Axes)
+                || votes[Zone] != votes[Ranks] || votes[Bound] != votes[Fast])
             {
-                std::cout << "RT_CURRENT q=" << istep << " mode=fallback requested=" << votes[2]
-                          << " check=" << votes[3] << " dmk=" << votes[4] << " ranks=" << votes[1] << '\n';
+                throw std::runtime_error("Inconsistent accepted spinor current handoff");
+            }
+        }
+        if (std::find(votes + Check, votes + Active, votes[Ranks]) == votes + Active)
+        {
+            if (votes[Requested] && pv->get_coord_row() == 0 && pv->get_coord_col() == 0)
+            {
+                std::cout << "RT_CURRENT q=" << istep << " mode=fallback requested=" << votes[Requested]
+                          << " check=" << votes[Check] << " dmk=" << votes[Dmk] << " ranks=" << votes[Ranks] << '\n';
             }
             probe = nullptr;
         }

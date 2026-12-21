@@ -498,6 +498,8 @@ std::vector<ZoneVector> contract_columns(const CurrentFrame& frame, CurrentTimes
     const int b = frame.bands;
     if(n<1||n%spin||b<1||b>n||frame.weights.size()!=std::size_t(nk)*b||
        frame.coefficients.size()!=std::size_t(nk)*n*b)throw std::invalid_argument("Current dimensions");
+    // The caller still publishes the global current and retains the banks.
+    if (nk == 0) { return {}; }
     std::array<Values,5> small;
     if (spin == 2)
     {

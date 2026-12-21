@@ -1,4 +1,8 @@
 #include "source_lcao/module_rt/zone_current.h"
+#ifdef __MPI
+#include "source_lcao/module_rt/accepted.h"
+#include "source_lcao/module_rt/route.h"
+#endif
 
 #include <gtest/gtest.h>
 #include <algorithm>
@@ -38,6 +42,64 @@ CurrentFrame spinor()
         frame.weights.insert(frame.weights.end(), {.2, .04});
     }
     return frame;
+}
+
+#ifdef __MPI
+TEST(ZoneCurrent, EmptyOwnerCanTransferOnlyAnIntactAcceptedEndpoint)
+{
+    ac::Result hand;
+    hand.active = true;
+    hand.fast = true;
+    hand.accepted = true;
+    hand.source = 7;
+    hand.q = 11;
+    hand.bands = 2;
+    hand.h.values = {1.0};
+    hand.s.values = {1.0};
+    // One k on two ranks. The first owner has zero columns in both modes.
+    for (const bool deferred : {false, true})
+    {
+        hand.deferred = deferred;
+        EXPECT_TRUE(hand.current_ready(7, 11, 1, 2));
+    }
+    EXPECT_FALSE(hand.current_ready(6, 11, 1, 2));
+    EXPECT_FALSE(hand.current_ready(7, 12, 1, 2));
+    hand.count = 1;
+    EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
+    hand.c.resize(4);
+    EXPECT_TRUE(hand.current_ready(7, 11, 1, 2));
+    hand.count = 0;
+    EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
+    hand.c.clear();
+    hand.consumed = true;
+    EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
+    hand.consumed = false;
+    hand.s.values.clear();
+    EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
+}
+
+TEST(ZoneCurrent, EmptyLocalGridHasNoMissingDensityIndices)
+{
+    Parallel_Orbitals layout;
+    grid_transfer::D empty(1);
+    module_rt::ZoneMap graph;
+    grid_transfer::Cache cache;
+    cache.geometry = &graph;
+    EXPECT_NO_THROW(cache.prepare_density(empty, layout));
+    EXPECT_TRUE(cache.take.empty());
+}
+#endif
+
+TEST(ZoneCurrent, EmptySpinorSliceHasNoCurrentButStillChecksDimensions)
+{
+    auto frame = spinor();
+    frame.points.clear();
+    frame.weights.clear();
+    frame.coefficients.clear();
+    module_rt::CurrentTimes timing;
+    EXPECT_TRUE(module_rt::dual_current(frame, timing).empty());
+    frame.coefficients.push_back(1.0);
+    EXPECT_THROW(module_rt::dual_current(frame, timing), std::invalid_argument);
 }
 
 TEST(ZoneCurrent, NonHermitianUnequalWeightsAndTail)

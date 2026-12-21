@@ -43,6 +43,25 @@ the relevant `RT_ROUTE` lines and `verify_s` on `RT_PROJECT`. The existing
 `check` mode still checks the accepted state handoff separately. Disagreement
 among ranks disables the optional transfer before their collectives.
 
+## Empty owners during an accepted handoff
+
+The BLACS rectangle, the k slice and the real-space grid have independent
+owners. Check the writer's nonempty BLACS rectangle requirement before
+committing the handoff. An owner with zero k points has exactly zero
+coefficients. It keeps the replicated H and S banks, participates in current
+publication and can carry the accepted endpoint to the next substep.
+A vacuum slab with no orbital pairs has a valid empty density map. All ranks
+agree on map construction once per geometry, including the empty owners.
+
+Once the host has released H and S, an invalid version, a missing bank,
+an incorrect column length or disagreement about deferred DMK precludes
+publication. Check this in the existing current vote before writing a record.
+Compare one k on two ranks with handoff disabled, fast and verify_grid.
+Include a vacuum slab, the next substep and the next force frame. Match all
+current components and the accepted energy, and require an RT_ACCEPT record
+for every requested handoff. A truncated column on a nonempty owner must
+fail collectively before any current record for that step.
+
 ## Eigenvalue output
 
 In the persistent single-writer RT stream, worker threads format consecutive
