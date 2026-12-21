@@ -4,6 +4,7 @@
 #include "gint_vl.h"
 #include "phi_operator.h"
 #include "pauli_grid.h"
+#include "panel_response.h"
 #include "gint_helper.h"
 
 namespace ModuleGint
@@ -15,7 +16,15 @@ bool planned_vl(GintInfo&, const float*, double, HContainer<double>&) { return f
 bool planned_vl(GintInfo& info, const double* v, double dr3, HContainer<double>& bank)
 {
     const auto* plan = info.scalar_grid(bank);
-    return plan && plan->scalar_potential(v, dr3, bank);
+    if (plan && plan->scalar_potential(v, dr3, bank)) { return true; }
+    auto* trial = PanelResponse::active();
+    if (!trial || !trial->use_anchor()) { return false; }
+    if (trial->potential.output.size() != bank.get_nnr())
+    {
+        throw std::logic_error("Local potential anchor changed shape within a trial");
+    }
+    trial->potential.add(bank.get_wrapper());
+    return true;
 }
 } // namespace
 

@@ -18,6 +18,40 @@ sampling policy retains its existing implementation. Disabling prediction
 also preserves the existing reference path. The force definition, charge
 mixing setting, step length, output and checkpoint frequencies are unchanged.
 
+## Temporal and spatial eligibility
+
+The three stored charge differences already span complete fields. A
+time predictor alone imposes no mesh parity condition. For a grid that
+was previously excluded, enable it only at 1e-8 or tighter. At 1e-6 a
+28-atom control needed fewer iterations but its maximum force error
+against a 1e-10 run grew from 0.00197 to 0.00427 eV/Å. Preserve the host
+sequence there. This change leaves the previously eligible loose grids
+unchanged. It does not assert a universal force tolerance.
+
+For an intermediate spatial correction, thin each even in-plane axis
+independently. Retain all sites of an odd axis. Interpolate in reverse
+order for the transpose acting on potential increments. Both odd axes
+leave the complete trial in place. The interlaced three-dimensional
+filter and explicit host paths still require their original stencils.
+An unrepartitioned FFT slab can run the same operation only after every
+rank matches its grid dimensions, origin, local plane count, in-plane
+coverage and storage extent. A redistributed grid checks the original
+FFT box used by the import and export against the same metadata. A local
+veto suppresses the proposal on every rank, including restored layouts.
+A new projection clears the previous fields and never accepts an old
+reference, even if the new dimensions have the same volume.
+
+The time predictor selects the existing within-step contracting density
+fit as well. Separate those choices when measuring the effect of the seed.
+The fit may supply a correction for a small sampled residual but the usual
+full map must still validate it. If a compact kernel lacks scratch, its
+local contribution to the trial falls back to zero change from the full
+reference. The original grid operator must never integrate a restricted
+potential as if it were an absolute field. All ranks discard the incomplete
+result before fitting or mixing. The next iteration recomputes a full map
+from the same SCF input. This consumes a trial slot, and no further partial
+proposals are made at that electronic step.
+
 ## Numerical contract
 
 1. Compute the first map in full precision. Its input and output give the

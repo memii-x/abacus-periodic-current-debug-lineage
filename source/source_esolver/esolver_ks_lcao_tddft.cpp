@@ -1200,6 +1200,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // differences of full trials at a single geometry.
         bool local_drift = false;
         bool local_host = false;
+        bool local_seed = false;
 #ifdef __MPI
         const char* prediction = std::getenv("ABACUS_RT_PREDICT");
         // A single electronic step prepares its geometry in runner, outside
@@ -1214,14 +1215,17 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         local_drift = can_fit && module_rt::zone_policy::drift_fit(at_geometry, mode, prediction, conservative);
         // Unlike a drift fit these proposals leave the host Broyden
         // history in control. Do not change explicit predictor choices.
-        local_host = can_fit && conservative && input.nspin == 1
+        local_seed = can_fit && conservative && input.nspin == 1
             && module_rt::zone_policy::host_trial_occupations(input.smearing_method, prepared_drift, frozen_drift)
             && !input.scf_os_stop && input.out_freq_elec > 4
             && !mode && !std::getenv("ABACUS_RT_FIT") && !std::getenv("ABACUS_RT_RESPONSE")
             && !std::getenv("ABACUS_RT_DRIFT_HISTORY") && !std::getenv("ABACUS_RT_CHECK")
-            && this->pw_rhod->nx >= 4 && this->pw_rhod->ny >= 4
-            && this->pw_rhod->nx % 2 == 0 && this->pw_rhod->ny % 2 == 0 && this->pw_rhod->nplane > 0
+            && this->pw_rhod->nplane > 0
             && module_rt::zone_policy::motion(true, true, prediction) == module_rt::zone_policy::Motion::Predict;
+        // Time extrapolation does not interpolate or redistribute a slab.
+        // The original host sequence still needs the two-axis stencil.
+        local_host = local_seed && this->pw_rhod->nx >= 4 && this->pw_rhod->ny >= 4
+            && this->pw_rhod->nx % 2 == 0 && this->pw_rhod->ny % 2 == 0;
 #endif
         const char* history = std::getenv("ABACUS_RT_DRIFT_HISTORY");
         const bool single_fit = local_drift && use_td_moving_gauge && input.estep_per_md == 1 && input.nspin == 1;
@@ -1230,16 +1234,30 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const bool prefer_grid = choose_fit && module_rt::zone_policy::prefer_grid_response(
             this->pv.get_global_row_size(), this->pw_rhod->nxyz);
         const bool reuse_fit = module_rt::zone_policy::selected(history, "secants", choose_fit && !prefer_grid);
-        // Start with the existing host eligibility. Every slab must have
-        // three accepted differences before replacing its ionic extrapolate.
-        const bool time_seed = local_host && frozen_drift && prepared_drift && this->CE.get_pot_order() == 3
+        // Time extrapolation on less regular meshes was checked for
+        // tight residuals. Preserve the looser host path for those grids.
+        const bool time_seed = local_seed && (local_host || this->scf_thr <= 1.e-8)
+            && frozen_drift && prepared_drift && this->CE.get_pot_order() == 3
             && module_rt::time_density::available(input, this->totstep, this->CE.get_rho_extr(), this->scf_thr);
         const int affordable = module_rt::zone_policy::interior_budget(
             this->pw_rhod->nxyz, this->scf_thr, this->maxniter);
-        const bool prefer_interior = time_seed && input.estep_per_md > 1
+        const bool reducible = ModuleGint::PeriodicTrial::thin_axes(this->pw_rhod->nx, this->pw_rhod->ny);
+        const bool prefer_interior = time_seed && reducible && input.estep_per_md > 1
             && !std::getenv("ABACUS_RT_GRID") && !std::getenv("ABACUS_RT_SLAB")
             && !std::getenv("ABACUS_RT_FIT_SAMPLE");
-        int missing[15] = {!(eligible && mode && std::string(mode) == "direct"),
+        bool matched = false;
+#ifdef __MPI
+        const auto& grid = *this->pw_rhod;
+        if (prefer_interior && affordable > 0 && this->gint_info_)
+        {
+            const auto* split = this->gint_info_->paired_grid();
+            matched = split
+                ? split->matches_fft(grid.nx, grid.ny, grid.nz, grid.startz_current, grid.nplane, this->chr.nrxx)
+                : this->gint_info_->matches_native_slab(grid.nx, grid.ny, grid.nz, grid.startz_current,
+                                                        grid.nplane, this->chr.nrxx);
+        }
+#endif
+        int missing[16] = {!(eligible && mode && std::string(mode) == "direct"),
                           !(eligible && secants && mode && std::string(mode) == "secant"),
                           !(eligible && secants && mode && std::string(mode) == "spectral"),
                           !(eligible && secants && fresh && mode && std::string(mode) == "spectral_start"),
@@ -1254,13 +1272,20 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                           !local_host,
                           !time_seed,
                           !(prefer_interior && affordable >= 1),
-                          !(prefer_interior && affordable >= 2)};
-        Parallel_Reduce::reduce_all(missing, 15);
+                          !(prefer_interior && affordable >= 2),
+                          !matched};
+        Parallel_Reduce::reduce_all(missing, 16);
         const bool use_time_seed = missing[12] == 0;
         host_trials = missing[11] == 0 && !use_time_seed;
         if (use_time_seed)
         {
-            interior_budget = !missing[14] ? 2 : !missing[13] ? 1 : 0;
+            // A veto turns the entire proposal off. A recovered layout
+            // must never implicitly re-enable an incompatible FFT slab.
+            if (!missing[15])
+            {
+                interior_budget = !missing[14] ? 2 : !missing[13] ? 1 : 0;
+                panel_response.native_slab = true;
+            }
             const double alpha = module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt);
             auto& charge_history = this->CE;
             module_rt::time_density::correct(
@@ -1393,6 +1418,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     const auto* prior_checks = previous_response ? &previous_response->checks : nullptr;
     if (interior_budget)
     {
+        panel_response.mesh.allow_stripes();
         panel_response.sampled = true;
         panel_response.residual_products = true;
         panel_response.ratio = 0.0;
@@ -1513,8 +1539,6 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             && !direct_step.fallback();
         const bool proposal = preview && ModuleGint::PanelResponse::use_increment(iter, this->maxniter, mesh_sequence);
         const bool rebase = (mesh_sequence || interior_budget) && !proposal && !direct_step.permits_acceptance();
-        if (mesh_sequence) { direct_step.set_sequence_proposal(proposal); }
-        else { direct_step.set_proposal(proposal); }
         panel_response.begin(proposal);
         proposal_count += static_cast<int>(proposal);
         last_proposal = proposal;
@@ -1547,8 +1571,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             // availability and early acceptance, including the longer sequence.
             const bool second = interior_budget == 2 && iter == 1
                 && module_rt::zone_policy::early_residual_trial(this->drho, this->scf_thr);
-            int status[] = {!panel_response.complete() || !more, !early, !second};
-            Parallel_Reduce::reduce_all(status, 3);
+            int status[] = {!panel_response.complete() || !more, !early, !second, !panel_response.complete()};
+            Parallel_Reduce::reduce_all(status, 4);
             if (interior_budget && iter == 1)
             {
                 mesh_sequence = status[2] == 0;
@@ -1563,8 +1587,22 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                     << " sequence=" << mesh_sequence << " mesh=" << panel_response.sampled << " ratio=" << panel_response.ratio << " proposal=" << proposal << " complete=" << panel_response.complete()
                     << " skipped=" << (panel_response.mesh.refreshing() ? 0 : panel_response.skipped) << " possible=" << panel_response.possible
                     << " drho=" << this->drho << '\n';
+            if (proposal && status[3])
+            {
+                // An unavailable grid on just one rank invalidates the
+                // whole trial. Restore the input before any mixer sees it.
+#ifdef __MPI
+                if (this->zone_) { this->zone_->finish(iter, false, this->psi[0], scf_log); }
+#endif
+                std::copy_n(this->chr.rho_save[0], this->chr.nrxx, this->chr.rho[0]);
+                this->p_hamilt->refresh(true);
+                scf_log << "RT_PANEL_RETRY q=" << this->totstep << " iter=" << iter << '\n';
+                continue;
+            }
         }
 
+        if (mesh_sequence) { direct_step.set_sequence_proposal(proposal); }
+        else { direct_step.set_proposal(proposal); }
 
         if (take)
         {
@@ -1604,7 +1642,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             }
             // A small sampled residual may still suggest the next input.
             // Only the independent full-resolution map is carried forward.
-            const bool propose = this->drho >= this->scf_thr || (full_history && proposal);
+            const bool propose = this->drho >= this->scf_thr || ((full_history || interior_budget) && proposal);
             if (drift_fit && input.nspin > 1)
             {
                 secants->observe_spin(this->chr.rho_save, this->chr.rho, input.nspin, propose, correction);

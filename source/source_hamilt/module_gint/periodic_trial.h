@@ -7,10 +7,12 @@
 #include <complex>
 #include <cstring>
 #include <functional>
+#include <stdexcept>
 
 namespace ModuleGint
 {
-// Map between the even x,y nodes and a complete periodic FFT slab.
+// Map every second node of each selected direction to a periodic FFT slab.
+// A stripe keeps the entire odd axis. No point is padded or discarded there.
 // Odd rows are evaluated with the real trigonometric cardinal functions.
 // At an even coarse length the Nyquist cosine is zero at every midpoint.
 class PeriodicTrial
@@ -55,22 +57,41 @@ class PeriodicTrial
         };
     }
 
+    static bool thin_axes(int nx, int ny)
+    {
+        return nx >= 4 && ny >= 4 && (nx % 2 == 0 || ny % 2 == 0);
+    }
+    void allow_stripes() { stripes_ = true; }
     bool interlaced() const { return bool(project_); }
     double projection_seconds() const { return seconds_; }
     bool selected(int x, int y, int z) const
     {
         const int parity = interlaced() ? z%2 : 0;
-        return x%2 == parity && y%2 == parity;
+        return (!thin_x_ || x%2 == parity) && (!thin_y_ || y%2 == parity);
     }
 
     bool init(int nx, int ny, int planes)
     {
-        if (nx < 4 || ny < 4 || nx % 2 || ny % 2 || planes <= 0) { return false; }
+        // A new geometry, including a failed reinitialization, owns no
+        // potential or density from the preceding map.
+        work_.clear();
+        density_.clear();
+        potential_.clear();
+        x_.clear();
+        y_.clear();
+        nx_ = ny_ = nz_ = 0;
+        thin_x_ = thin_y_ = true;
+        refresh_ = false;
+        if (!thin_axes(nx, ny) || planes <= 0) { return false; }
+        const bool odd = nx % 2 || ny % 2;
+        if (odd && (!stripes_ || interlaced())) { return false; }
+        thin_x_ = nx % 2 == 0;
+        thin_y_ = ny % 2 == 0;
         nx_ = nx;
         ny_ = ny;
         nz_ = planes;
-        x_ = weights(nx / 2);
-        y_ = weights(ny / 2);
+        if (thin_x_) { x_ = weights(nx / 2); }
+        if (thin_y_) { y_ = weights(ny / 2); }
         work_.resize(std::size_t(nx) * ny * planes);
         return true;
     }
@@ -86,6 +107,10 @@ class PeriodicTrial
             potential_.assign(in, in + work_.size());
             return in;
         }
+        if (work_.empty() || potential_.size() != work_.size())
+        {
+            throw std::logic_error("Missing full potential for a periodic trial");
+        }
         for (std::size_t k = 0; k < work_.size(); ++k) { work_[k] = in[k] - potential_[k]; }
         if (refresh_) { std::copy_n(in, work_.size(), potential_.begin()); }
         else { transform(work_.data(), true); }
@@ -100,6 +125,10 @@ class PeriodicTrial
 
     void add_density(double* rho, bool predict)
     {
+        if (predict && (work_.empty() || density_.size() != work_.size()))
+        {
+            throw std::logic_error("Missing full density for a periodic trial");
+        }
         if (!predict) { density_ = work_; }
         else if (!refresh_) { transform(work_.data(), false); }
         for (std::size_t k = 0; k < work_.size(); ++k)
@@ -110,7 +139,7 @@ class PeriodicTrial
         }
     }
 
-    // Interpolate along y on even x first, then along x on every y.
+    // Interpolate along y on retained x first, then along x on every y.
     // Potential increments must see the transpose in reverse order.
     void transform(double* values, bool transpose) const
     {
@@ -121,9 +150,11 @@ class PeriodicTrial
             seconds_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
             return;
         }
-        if (transpose) { pass(values, x_, 1, ny_ * nz_, true); }
-        pass(values, y_, nx_ / 2, nz_, transpose);
-        if (!transpose) { pass(values, x_, 1, ny_ * nz_, false); }
+        // Preserve untouched rows when no thinning is possible in x.
+        const int pitch = thin_x_ ? 2 : 1;
+        if (transpose && thin_x_) { pass(values, x_, 1, ny_ * nz_, true, 1); }
+        if (thin_y_) { pass(values, y_, nx_ / pitch, nz_, transpose, pitch); }
+        if (!transpose && thin_x_) { pass(values, x_, 1, ny_ * nz_, false, 1); }
     }
 
   private:
@@ -132,6 +163,9 @@ class PeriodicTrial
     mutable std::vector<std::complex<double>> spectrum_;
     mutable double seconds_ = 0.0;
     bool refresh_ = false;
+    bool stripes_ = false;
+    bool thin_x_ = true;
+    bool thin_y_ = true;
     int nx_ = 0;
     int ny_ = 0;
     int nz_ = 0;
@@ -150,14 +184,14 @@ class PeriodicTrial
         return w;
     }
 
-    static void pass(double* v, const std::vector<double>& w, int batches, int width, bool transpose)
+    static void pass(double* v, const std::vector<double>& w, int batches, int width, bool transpose, int pitch)
     {
         const int n = static_cast<int>(w.size());
 #pragma omp parallel for schedule(static)
         for (int row = 0; row < batches * n; ++row)
         {
             const int i = row % n;
-            double* base = v + std::size_t(row / n) * 4 * n * width;
+            double* base = v + std::size_t(row / n) * pitch * 2 * n * width;
             double* out = base + (2 * i + int(!transpose)) * width;
             if (!transpose) { std::fill_n(out, width, 0.0); }
             for (int j = 0; j < n; ++j)

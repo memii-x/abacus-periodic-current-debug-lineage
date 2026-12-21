@@ -113,6 +113,12 @@ struct PanelResponse
 
     bool complete() const { return (!sampled || (mapped && !compact.empty())) && geometry && potential_calls == 1 && density_calls == 1; }
 
+    // If a scratch allocation misses, an interpolated delta cannot be
+    // used as an absolute input to the ordinary grid kernel. Reuse this
+    // rank's full anchor with zero increment. No call is counted, so the
+    // next collective vote returns all ranks to the complete map.
+    bool use_anchor() const { return predict && sampled && mapped && geometry; }
+
     const Mask* mask(std::size_t tile) const
     {
         return predict ? &masks[tile] : nullptr;

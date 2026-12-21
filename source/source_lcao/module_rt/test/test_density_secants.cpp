@@ -1462,3 +1462,74 @@ TEST(MovingPrediction, ForgetsGeometryBetweenDrifts)
     EXPECT_TRUE(route.column_workspace.empty());
 }
 #endif
+
+TEST(PeriodicTrialTest, PreserveOddAxisAndApplyAdjointToEverySlab)
+{
+    using ModuleGint::PeriodicTrial;
+    PeriodicTrial mesh;
+    EXPECT_FALSE(mesh.init(7, 10, 2));
+    mesh.allow_stripes();
+    EXPECT_FALSE(mesh.init(7, 9, 2));
+    EXPECT_FALSE(mesh.init(1, 8, 2));
+    EXPECT_FALSE(mesh.init(8, 6, 0));
+    for (const int nx : {7, 10, 8})
+    {
+        const int ny = nx == 7 ? 10 : nx == 10 ? 9 : 8;
+        const int nz = 3;
+        const int n = nx * ny * nz;
+        ASSERT_TRUE(mesh.init(nx, ny, nz));
+        std::vector<double> phi(n);
+        std::vector<double> grid(n);
+        std::vector<double> original(n);
+        double full = 0.0;
+        int selected = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            const int x = i / (ny * nz);
+            const int y = i / nz % ny;
+            const int z = i % nz;
+            const double hx = nx % 2 ? double(x*x - 2*x) : std::cos(2*std::acos(-1.)*x/nx);
+            const double hy = ny % 2 ? std::exp(.03*y) : std::sin(2*std::acos(-1.)*y/ny);
+            original[i] = hx + hy * (1+z);
+            phi[i] = std::sin(.053*i) + .2*z;
+            full += original[i] * phi[i];
+            if (mesh.selected(x, y, z))
+            {
+                ++selected;
+                grid[i] = original[i];
+            }
+        }
+        const int expected = n / ((nx%2 ? 1 : 2) * (ny%2 ? 1 : 2));
+        ASSERT_EQ(selected, expected);
+        auto lifted = grid;
+        mesh.transform(lifted.data(), false);
+        mesh.transform(phi.data(), true);
+        double coarse = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            EXPECT_NEAR(lifted[i], original[i], 1.e-12);
+            coarse += grid[i] * phi[i];
+        }
+        EXPECT_NEAR(coarse, full, 1.e-10);
+    }
+}
+
+TEST(PeriodicTrialTest, ResetInvalidatesBothFieldsBeforeAnyNewProjection)
+{
+    ModuleGint::PeriodicTrial trial;
+    trial.allow_stripes();
+    ASSERT_TRUE(trial.init(8, 7, 1));
+    std::vector<double> values(8 * 10 * 2, 3.0);
+    trial.field(values.data(), false);
+    trial.add_density(values.data(), false);
+    trial.refresh(true);
+    ASSERT_TRUE(trial.init(8, 10, 2));
+    EXPECT_FALSE(trial.refreshing());
+    EXPECT_THROW(trial.field(values.data(), true), std::logic_error);
+    EXPECT_THROW(trial.add_density(values.data(), true), std::logic_error);
+    trial.field(values.data(), false);
+    trial.add_density(values.data(), false);
+    EXPECT_FALSE(trial.init(7, 9, 2));
+    EXPECT_THROW(trial.field(values.data(), true), std::logic_error);
+    EXPECT_THROW(trial.add_density(values.data(), true), std::logic_error);
+}

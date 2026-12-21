@@ -3,6 +3,7 @@
 #include "gint_common.h"
 #include "phi_operator.h"
 #include "pauli_grid.h"
+#include "panel_response.h"
 
 namespace ModuleGint
 {
@@ -13,7 +14,11 @@ bool planned_rho(GintInfo&, const HContainer<float>&, double*) { return false; }
 bool planned_rho(GintInfo& info, const HContainer<double>& bank, double* rho)
 {
     const auto* plan = info.scalar_grid(bank);
-    return plan && plan->scalar_density(bank, rho);
+    if (plan && plan->scalar_density(bank, rho)) { return true; }
+    // The zero-initialized contribution is an increment. The complete
+    // reference density is added on the FFT owner after redistribution.
+    const auto* trial = PanelResponse::active();
+    return trial && trial->use_anchor();
 }
 } // namespace
 
