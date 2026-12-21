@@ -83,11 +83,12 @@ struct Cache {
         td+=ac::now()-start;rho_calls++;
         if(ac::shared().compare_grid()){
             start=ac::now();
-            V probe(buf,buf+grid.get_nnr());
+            V probe;
+            if (!take.empty()) { probe.assign(buf, buf + take.size()); }
             grid.set_zero();
             hamilt::transferParallels2Serials(source,&grid);
             for(std::size_t i=0;i<take.size();i++)ed=ac::maximum(ed,std::abs(buf[i]-probe[i]));
-            std::copy(probe.begin(),probe.end(),buf);
+            if (!take.empty()) { std::copy(probe.begin(), probe.end(), buf); }
             Parallel_Reduce::reduce_comm_in_place(&ed, 1, MPI_MAX, pv.comm());
             control+=ac::now()-start;
             if(ed>1.e-12)throw std::logic_error("bad grid density");

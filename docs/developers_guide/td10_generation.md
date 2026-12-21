@@ -47,3 +47,8 @@ by an interruption at q=6 with stride 5 and electronic output every step.
 Also fail the next charge copy, field marker or structure write and verify
 that both direct readback and `td10-restart --check` still select q=5.
 Changing the moving connection or force convention must fail before replay.
+
+Stage an old moving PBE parent with `td10-restart` in a separate directory.
+The solver rejects in-place migration before charge or clock output can
+overwrite the only complete legacy state. Once a generation is committed,
+in-place continuation can use the immutable charge and embedded clock.

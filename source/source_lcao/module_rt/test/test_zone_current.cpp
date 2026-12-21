@@ -78,6 +78,53 @@ TEST(ZoneCurrent, EmptyOwnerCanTransferOnlyAnIntactAcceptedEndpoint)
     EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
 }
 
+TEST(ZoneCurrent, AcceptedSlicesReproduceFullSpinorCurrentAcrossOwnerBoundary)
+{
+    int size = 0;
+    int rank = 0;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, size, rank);
+    const auto all = spinor();
+    module_rt::CurrentTimes timing;
+    const auto reference = module_rt::dual_current(all, timing);
+    for (int nk : {size - 1, size, size + 1})
+    {
+        if (nk < 1 || nk > static_cast<int>(all.points.size())) { continue; }
+        auto slice = all;
+        const int first = nk * rank / size;
+        const int end = nk * (rank + 1) / size;
+        slice.points.assign(all.points.begin() + first, all.points.begin() + end);
+        slice.weights.assign(all.weights.begin() + 2 * first, all.weights.begin() + 2 * end);
+        slice.coefficients.assign(all.coefficients.begin() + 4 * first, all.coefficients.begin() + 4 * end);
+        ac::Result hand;
+        hand.active = true;
+        hand.fast = true;
+        hand.accepted = true;
+        hand.source = 3;
+        hand.q = 7;
+        hand.first = first;
+        hand.count = end - first;
+        hand.bands = slice.bands;
+        hand.h = slice.banks[0];
+        hand.s = slice.banks[1];
+        hand.c = slice.coefficients;
+        int invalid = !hand.current_ready(3, 7, nk, slice.n);
+        Parallel_Reduce::reduce_all(invalid);
+        ASSERT_EQ(invalid, 0);
+        const auto local = module_rt::dual_current(slice, timing);
+        std::vector<double> current(3 * nk);
+        for (int k = first; k < end; ++k)
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                current[3 * k + d] = local.at(k - first)[d];
+            }
+        }
+        const int length = 3 * nk;
+        Parallel_Reduce::reduce_all(current.data(), length);
+        for (int i = 0; i < length; ++i) { EXPECT_NEAR(current[i], reference[i / 3][i % 3], 1.e-12); }
+    }
+}
+
 TEST(ZoneCurrent, EmptyLocalGridHasNoMissingDensityIndices)
 {
     Parallel_Orbitals layout;

@@ -390,17 +390,31 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         std::string step;
         std::string temperature;
         std::string tag;
-        if ((prior >> step >> temperature >> tag) && tag == "RT_PBE_1")
+        const bool committed = (prior >> step >> temperature >> tag) && tag == "RT_PBE_1";
+        const bool migrating = this->use_td_moving_gauge && ModuleIO::TDGeneration::ordinary(inp)
+            && module_rt::zone_policy::density_checkpoint(inp);
+        if (committed || migrating)
         {
             struct stat from = {};
             struct stat to = {};
             const bool same = stat(read_dir.c_str(), &from) == 0 && stat(output_dir.c_str(), &to) == 0
                 && from.st_dev == to.st_dev && from.st_ino == to.st_ino;
-            collision = !inp.mdp.md_restart || !same || !this->use_td_moving_gauge
-                || inp.out_wfc_lcao != 2 || inp.out_app_flag || inp.out_freq_td <= 0;
+            // Before the first new generation, a legacy parent still owns
+            // the rolling field and charge files. Never overwrite that parent.
+            if (!committed && same) { collision = 2; }
+            if (committed && (!migrating || !same || inp.out_wfc_lcao != 2
+                              || inp.out_app_flag || inp.out_freq_td <= 0))
+            {
+                collision = 1;
+            }
         }
     }
     Parallel_Reduce::reduce_max(collision);
+    if (collision == 2)
+    {
+        throw std::runtime_error("Legacy moving PBE restart requires a separate output directory. "
+                                 "Use td10-restart to stage the parent checkpoint.");
+    }
     if (collision) { throw std::runtime_error("Output contains a committed PBE generation. Use a fresh output directory."); }
     if (inp.out_efield && is_world_root)
     {
