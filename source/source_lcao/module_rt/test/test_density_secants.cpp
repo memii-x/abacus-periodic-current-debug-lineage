@@ -64,6 +64,15 @@ TEST(TrialPlanTest, PredictionChangesOnlyTheNextInput)
     TrialPlan plan;
     plan.mixer = TrialPlan::Mixer::TimeSeed;
     TrialSchedule schedule;
+    const TrialPlan host;
+    for (bool anchor : {false, true})
+    {
+        // Without a time seed, a force frame and its replay must agree.
+        const auto expected = anchor ? FieldMode::Rebuild : FieldMode::Off;
+        EXPECT_EQ(expected, host.local_field(true, anchor, false, false));
+        EXPECT_EQ(expected, host.local_field(false, anchor, false, false));
+    }
+    EXPECT_EQ(FieldMode::Advance, plan.local_field(true, true, false, false));
     EXPECT_EQ(FieldMode::Advance, plan.local_field(true, false, false, false));
     EXPECT_EQ(FieldMode::Rebuild, plan.local_field(false, true, false, false));
     EXPECT_EQ(FieldMode::Off, plan.local_field(true, false, true, false));

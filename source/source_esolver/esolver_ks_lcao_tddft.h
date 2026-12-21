@@ -157,7 +157,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void observe_trial(TrialWorkspace& work, int iteration, bool proposal, std::ostream& scf_log);
 #ifdef __MPI
     ModuleGint::LocalFieldWindow* prepare_local_field(const UnitCell& cell, const TrialWorkspace& work,
-                                                      bool restored);
+                                                      bool restored, bool end_drift);
     void sample_response(UnitCell& ucell, TrialWorkspace& work, int iteration,
                          const module_rt::zone_sampling::Policy& interval, bool interior);
 #endif

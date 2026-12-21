@@ -231,6 +231,11 @@ void check_time_seed()
         std::vector<int> out_pot;
     };
     Pulse pulse{true, {0}, {1.7}, 0.01, 1, 12, {0.1}, "file", {0}, {0}};
+    Pulse delayed = pulse;
+    delayed.td_tstart = 101;
+    delayed.td_tend = 200;
+    assert(!td::available(delayed, 100, 3, 1.e-6));
+    assert(td::available(delayed, 101, 3, 1.e-6));
     assert(td::available(pulse, 6, 3, 1.e-6));
     assert(!td::available(pulse, 6, 3, 1.e-5));
     assert(!td::available(pulse, 6, 2, 1.e-8));

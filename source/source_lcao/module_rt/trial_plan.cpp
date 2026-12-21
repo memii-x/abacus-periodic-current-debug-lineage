@@ -109,11 +109,11 @@ const char* TrialPlan::name(int spin) const
     return direct() ? "direct" : host_trials() ? "host_trials" : "host";
 }
 
-FieldMode TrialPlan::local_field(bool moving, bool restored, bool panel, bool exact_exchange) const
+FieldMode TrialPlan::local_field(bool advancing, bool anchor, bool panel, bool exact_exchange) const
 {
     if (panel || exact_exchange) { return FieldMode::Off; }
-    if (restored) { return FieldMode::Rebuild; }
-    return moving && time_seed() ? FieldMode::Advance : FieldMode::Off;
+    if (advancing && time_seed()) { return FieldMode::Advance; }
+    return anchor ? FieldMode::Rebuild : FieldMode::Off;
 }
 
 TrialAction classify_trial(bool field, bool field_usable, bool panel, bool panel_complete)

@@ -1531,12 +1531,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_trial(
 #ifdef __MPI
 template <typename TR, typename Device>
 ModuleGint::LocalFieldWindow* ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_local_field(
-    const UnitCell& cell, const TrialWorkspace& work, bool restored)
+    const UnitCell& cell, const TrialWorkspace& work, bool restored, bool end_drift)
 {
     const auto& input = *this->inp_;
     const bool moving_basis = this->use_td_moving_gauge;
-    const bool exchange = this->exx_info_.info_global.cal_exx;
-    const auto mode = work.plan.local_field(work.moving, restored, work.schedule.ready, exchange);
     const bool affordable = module_rt::zone_policy::local_field_budget(
         this->pw_rhod->nxyz, this->scf_thr, input.estep_per_md, this->maxniter);
     // As with the time seed, eligibility is independent of past residuals.
@@ -1546,23 +1544,33 @@ ModuleGint::LocalFieldWindow* ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_local_f
         local_field_.reset();
         return nullptr;
     }
-    int available = trial_options_->local_field_supported && moving_basis
+    // A checkpoint stores the SCF input but not the mixer's decisions.
+    // Decide whether to keep its full operator from reproducible facts,
+    // including the pulse window, on both continuous and replay paths.
+    const bool anchor = (end_drift || restored) && module_rt::time_density::available(
+        input, this->totstep, this->CE.get_pot_order(), this->scf_thr);
+    const bool advancing = work.moving && !restored;
+    const bool exchange = this->exx_info_.info_global.cal_exx;
+    const auto mode = work.plan.local_field(advancing, anchor, work.schedule.ready, exchange);
+    const bool enabled = trial_options_->local_field_supported && moving_basis
         && mode != module_rt::FieldMode::Off && this->gint_info_;
-    for (int i = 0; available && i < cell.nat; ++i)
+    bool rebuild = mode == module_rt::FieldMode::Rebuild;
+    for (int i = 0; enabled && !rebuild && i < cell.nat; ++i)
     {
         const auto& image = cell.atoms[cell.iat2it[i]].boundary_shift[cell.iat2ia[i]];
-        if (image.x || image.y || image.z) { available = 0; }
+        if (image.x || image.y || image.z) { rebuild = true; }
     }
-    if (available && !local_field_) { local_field_.reset(new (std::nothrow) ModuleGint::LocalFieldWindow); }
-    available = available && local_field_;
-    Parallel_Reduce::reduce_min(available);
-    if (!available)
+    if (enabled && !local_field_) { local_field_.reset(new (std::nothrow) ModuleGint::LocalFieldWindow); }
+    // A crossing invalidates prior image labels. The full matrix at the
+    // new geometry can still seed a new sequence, just as after replay.
+    int veto[] = {!enabled || !local_field_, rebuild};
+    Parallel_Reduce::reduce_all(veto, 2);
+    if (veto[0])
     {
         local_field_.reset();
         return nullptr;
     }
-    const bool replay = mode == module_rt::FieldMode::Rebuild;
-    local_field_->arrive(this->totstep, replay);
+    local_field_->arrive(this->totstep, veto[1] != 0);
     return local_field_.get();
 }
 
@@ -1763,8 +1771,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         scf_log << "RT_INPUT_LEGACY step=" << this->totstep
                 << " missing density history; replay may differ from a continuous trajectory\n";
     }
-    auto* window = prepare_local_field(ucell, work, restored);
     const bool end_drift = estep + 1 == estep_max;
+    auto* window = prepare_local_field(ucell, work, restored, end_drift);
     const bool predict_field = window && !restored && window->ready();
     const double tone = predict_field
         ? module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt) : 0.0;

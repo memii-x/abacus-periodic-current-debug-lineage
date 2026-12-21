@@ -22,7 +22,11 @@ the predictor on the first SCF iteration of every eligible electronic
 step, including the arrival force frame. After full acceptance, that
 frame starts the next drift as its only history entry. This keeps the
 change of ionic velocity out of the recurrence. Replay reconstructs the
-same entry from the stored input. The first new substep thus supplies
+same entry from the stored input. Continuous execution and replay use
+the same pulse window and configured charge order to admit an anchor,
+even if no prediction was made on that endpoint. A checkpoint before
+the pulse cannot add a history entry on replay. The first new substep
+after an eligible force frame supplies
 the second matrix by integration. Neither output cadence nor prior SCF
 effort controls the window.
 
@@ -47,7 +51,7 @@ All ranks agree on capture and continuity before saving a matrix.
 They vote again before skipping integration. Check the image order, local
 block shapes, linear storage, finite values and the step number. A changed
 layout, unavailable workspace, or a failed estimate causes full integration.
-An image crossing disables the local history for that geometry. The
+An image crossing drops the old labels before capturing the new geometry. The
 solver keeps the physical arrival metric and moving connection on every
 substep. Only the overlap derivative that is used exclusively by the
 force observer can wait for the force frame. A plain scalar substep can

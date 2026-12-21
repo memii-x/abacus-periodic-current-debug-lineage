@@ -26,9 +26,9 @@ class LocalFieldWindow
         for (auto& x : values_) { x.clear(); }
     }
 
-    void arrive(int step, bool replay)
+    void arrive(int step, bool rebuild)
     {
-        if (replay || step != next_) { clear(); }
+        if (rebuild || step != next_) { clear(); }
         // A rejected or abandoned step cannot donate its partial history.
         next_ = -1;
     }

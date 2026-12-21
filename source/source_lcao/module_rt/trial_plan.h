@@ -63,7 +63,8 @@ struct TrialVotes
     void offer(Candidate candidate, bool available);
 };
 
-// A replay reconstructs one exact operator but must never propagate.
+// Both a force endpoint and its replay can supply an exact anchor.
+// Advance alone may use earlier operators from the same drift.
 enum class FieldMode { Off, Rebuild, Advance };
 
 struct TrialPlan
@@ -85,7 +86,7 @@ struct TrialPlan
     bool channels() const;
     const char* name(int spin) const;
     static TrialPlan resolve(const TrialVotes& votes);
-    FieldMode local_field(bool moving, bool restored, bool panel, bool exact_exchange) const;
+    FieldMode local_field(bool advancing, bool anchor, bool panel, bool exact_exchange) const;
 };
 
 // A prediction may update the next input but never authorize publication.
