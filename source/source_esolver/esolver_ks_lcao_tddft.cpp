@@ -1502,12 +1502,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     }
 #ifdef __MPI
     const bool gaussian = input.smearing_method == "gaussian" || input.smearing_method == "gauss";
-    const bool save_spins = input.nspin == 2 && input.smearing_method == "fixed"
-        && !input.noncolin && !input.lspinorb && module_rt::zone_policy::spatial_layout(input);
-    const bool restart_state = this->totstep > 0 && ordinary && use_td_moving_gauge
-        && (save_spins || module_rt::zone_policy::spatial_defaults(input)) && input.cal_force
-        && input.symmetry == "-1" && (input.smearing_method == "fixed" || gaussian)
-        && !input.mixing_dmr && !input.mixing_tau && !input.ocp && !this->exx_info_.info_global.cal_exx
+    const bool save_spins = input.nspin == 2;
+    const bool restart_state = this->totstep > 0 && use_td_moving_gauge
+        && module_rt::zone_policy::density_checkpoint(input) && !this->exx_info_.info_global.cal_exx
         && this->response_phase_ == ResponseWorkerPhase::Unprepared;
     const bool at_join = input.mdp.md_restart && this->totstep == TD_info::estep_shift;
     const bool join = restart_state && at_join;
@@ -1530,6 +1527,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // energy and the saved density used to test this trial.
         this->pelec->pot->update_from_charge(&this->chr, &ucell);
         scf_log << "RT_INPUT_RESTORED step=" << this->totstep << '\n';
+    }
+    else if (state_actions[0])
+    {
+        scf_log << "RT_INPUT_LEGACY step=" << this->totstep
+                << " missing density history; replay may differ from a continuous trajectory\n";
     }
     // A full force frame and its checkpoint replay both rebuild Vlocal
     // from the saved *input*. No extra matrix has to enter the restart.

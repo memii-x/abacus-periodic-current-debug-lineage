@@ -16,6 +16,57 @@ namespace
 {
 using namespace module_rt::zone_policy;
 
+void check_density_checkpoint()
+{
+    struct Input
+    {
+        struct MD { std::string md_type = "nve"; } mdp;
+        std::string esolver_type = "tddft";
+        std::string basis_type = "lcao";
+        std::string calculation = "md";
+        std::string device = "cpu";
+        std::string precision = "double";
+        std::string gint_precision = "double";
+        std::string dft_functional = "pbe";
+        std::string symmetry = "-1";
+        std::string smearing_method = "fixed";
+        int nspin = 1;
+        int td_stype = 2;
+        int kpar = 1;
+        int bndpar = 1;
+        bool cal_force = true;
+        bool shg_imag_time = false;
+        bool td_kpoint_symmetry = false;
+        bool td_fixed_sewing_frame = false;
+        bool td_orthonormalize_diagnostics = false;
+        bool td_sewing_diagnostics = false;
+        bool dft_plus_u = false;
+        bool deepks_scf = false;
+        bool cal_stress = false;
+        bool imp_sol = false;
+        bool mixing_dmr = false;
+        bool mixing_tau = false;
+        bool ocp = false;
+        bool noncolin = false;
+        bool lspinorb = false;
+    } input;
+    assert(density_checkpoint(input));
+    assert(spatial_layout(input) == automatic());
+    input.smearing_method = "gauss";
+    assert(density_checkpoint(input));
+    input.smearing_method = "gaussian";
+    assert(density_checkpoint(input));
+    input.nspin = 2;
+    assert(!density_checkpoint(input));
+    input.smearing_method = "fixed";
+    assert(density_checkpoint(input));
+    input.kpar = 2;
+    assert(!density_checkpoint(input));
+    input.kpar = 1;
+    input.nspin = 4;
+    assert(!density_checkpoint(input));
+}
+
 void check_local_field_window()
 {
     using History = ModuleGint::LocalFieldWindow;
@@ -323,6 +374,7 @@ void check_manual()
 
 int main()
 {
+    check_density_checkpoint();
     struct Weights
     {
         int nr, nc;

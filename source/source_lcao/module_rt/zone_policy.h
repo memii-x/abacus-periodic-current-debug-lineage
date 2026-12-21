@@ -110,15 +110,33 @@ inline bool host_trial_occupations(const std::string& smearing, bool split, bool
     return fixed_split || frozen_drift;
 }
 
+// The physical and representation limits also apply when an RTD companion
+// is read by the host propagator. Backend selection must not hide a file.
 template<class Input>
-bool spatial_layout(const Input& in)
+bool spatial_input(const Input& in)
 {
     return in.esolver_type == "tddft" && in.basis_type == "lcao" && in.calculation == "md"
         && in.mdp.md_type == "nve" && (in.nspin == 1 || in.nspin == 2) && in.td_stype == 2 && in.device == "cpu"
         && in.precision == "double" && in.gint_precision == "double" && in.dft_functional == "pbe"
         && in.kpar == 1 && in.bndpar == 1 && !in.shg_imag_time && ordinary_grid(in)
         && !in.td_orthonormalize_diagnostics && !in.td_sewing_diagnostics
-        && !in.dft_plus_u && !in.deepks_scf && !in.cal_stress && !in.imp_sol && automatic();
+        && !in.dft_plus_u && !in.deepks_scf && !in.cal_stress && !in.imp_sol;
+}
+
+template<class Input>
+bool spatial_layout(const Input& in)
+{
+    return spatial_input(in) && automatic();
+}
+
+template<class Input>
+bool density_checkpoint(const Input& in)
+{
+    const bool fixed = in.smearing_method == "fixed";
+    const bool gaussian = in.smearing_method == "gauss" || in.smearing_method == "gaussian";
+    const bool supported = in.nspin == 1 ? fixed || gaussian : fixed && !in.noncolin && !in.lspinorb;
+    return supported && spatial_input(in) && in.cal_force && in.symmetry == "-1"
+        && !in.mixing_dmr && !in.mixing_tau && !in.ocp;
 }
 
 template<class Input>
