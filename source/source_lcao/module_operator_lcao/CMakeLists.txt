@@ -12,6 +12,7 @@ add_library(
     ekinetic_fs.cpp
     ekinetic_dh.cpp
     nonlocal.cpp
+    spin_projectors.cpp
     nonlocal_dh.cpp
     nonlocal_fs.cpp
     td_ekinetic_lcao.cpp

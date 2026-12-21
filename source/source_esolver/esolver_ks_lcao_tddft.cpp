@@ -991,8 +991,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         else { route.change_geometry(); }
         spatial_probe::dual() = spatial_probe::Dual{};
     }
-    const bool forward = interval.handoff == Handoff::Fast;
-    route.start(this->totstep + 1, handoff, forward);
+    const bool verify_grid = interval.handoff == Handoff::VerifyGrid;
+    const bool forward = interval.handoff == Handoff::Fast || verify_grid;
+    route.start(this->totstep + 1, handoff, forward, verify_grid);
 
     route.save_next = route.fast && !moving && estep + 1 < estep_max;
 
@@ -2547,11 +2548,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         interval = sampling::choose(facts, request);
         // Every rank takes the same collectives even when one local feature is unavailable.
         int missing[] = {!interval.micro, interval.handoff != sampling::Handoff::Check,
-                         interval.handoff != sampling::Handoff::Fast};
-        Parallel_Reduce::reduce_all(missing, 3);
+                         interval.handoff != sampling::Handoff::Fast,
+                         interval.handoff != sampling::Handoff::VerifyGrid};
+        Parallel_Reduce::reduce_all(missing, 4);
         interval.micro = missing[0] == 0;
         if (interval.micro) { interval.sample = std::move(sample); }
-        if (missing[1] && missing[2])
+        if (missing[1] && missing[2] && missing[3])
         {
             interval.handoff = sampling::Handoff::Off;
         }

@@ -159,6 +159,13 @@ void md_line(MDCell& mdcell,
     const bool spatial_defaults = mdcell.has_backing_unitcell() && module_rt::zone_policy::spatial_defaults(input);
     using Family = ModuleBase::SpatialKernelScope::Family;
     Family family = spatial_defaults ? Family::Ordinary : Family::Off;
+    if (mdcell.has_backing_unitcell() && input.esolver_type == "tddft" && input.basis_type == "lcao"
+        && input.nspin == 4 && input.td_stype == 2 && input.device == "cpu" && input.precision == "double"
+        && input.kpar == 1 && input.bndpar == 1 && module_rt::zone_policy::ordinary_grid(input)
+        && module_rt::zone_policy::automatic())
+    {
+        family = Family::Spinor;
+    }
     if (input.td_fixed_sewing_frame && mdcell.has_backing_unitcell())
     {
         int fixed = module_rt::zone_policy::fixed_defaults(input);

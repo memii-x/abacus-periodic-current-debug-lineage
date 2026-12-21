@@ -1,4 +1,5 @@
 #include "zone_policy.h"
+#include "source_lcao/module_operator_lcao/spin_projectors.h"
 #include "weighted_columns.h"
 #include <limits>
 #include "time_density.h"
@@ -391,6 +392,16 @@ int main()
         assert(Scope::fixed());
     }
     assert(!Scope::fixed());
+    {
+        Scope spin(Scope::Family::Spinor);
+        assert(Scope::spinor() && !Scope::enabled() && !Scope::fixed());
+        using hamilt::spin_projectors::paired;
+        assert(paired({}, 2) && paired({2, 3, 0, 1}, 2));
+        assert(!paired({0}, 2) && !paired({0, 2}, 2));
+        assert(!paired({1, 2}, 2) && !paired({-2, -1}, 2));
+        assert(!paired({0, 1, 4, 5}, 2));
+    }
+    assert(!Scope::spinor());
     assert(!Scope::covers(0, 0, 4));
     assert(!Scope::covers(16 * 32 * 32 - 1, 32, 16));
     assert(Scope::covers(16 * 32 * 32, 32, 16));

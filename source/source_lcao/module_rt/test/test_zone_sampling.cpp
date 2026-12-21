@@ -173,6 +173,10 @@ void check_policy()
     cfg.readout = true;
     cfg.compatible_mesh = false;
     assert(choose(cfg, "fast").handoff == Handoff::Fast && !choose(cfg, "fast").micro);
+    assert(choose(cfg, "verify_grid").handoff == Handoff::VerifyGrid);
+    cfg.paired_grid = false;
+    assert(choose(cfg, "verify_grid").handoff == Handoff::Off);
+    cfg.paired_grid = true;
     cfg.zone = false;
     assert(choose(cfg, "fast").handoff == Handoff::Off && !choose(cfg, "fast").micro);
 }

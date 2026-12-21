@@ -144,6 +144,28 @@ TEST(CurrentStreamsTest, DeferredCloseReportsFailureAndAllowsFreshFiles)
     }
 }
 
+TEST(RtEigStreamTest, KeepOrderForRaggedRangesAndRetryBeforeAnyWrites)
+{
+    const auto render = [](std::ostream& out, int first, int last)
+    {
+        for (int i = first; i < last; ++i) { out << i << " "; }
+    };
+    for (int workers : {1, 2, 3, 9})
+    {
+        std::ostringstream out;
+        ModuleIO::RtEigStream::write_ranges(out, 5, 12, workers, render);
+        EXPECT_EQ("5 6 7 8 9 10 11 ", out.str());
+    }
+    std::ostringstream retry;
+    const auto fail_chunk = [&](std::ostream& out, int first, int last)
+    {
+        render(out, first, last);
+        if (first > 5) { out.setstate(std::ios_base::badbit); }
+    };
+    ModuleIO::RtEigStream::write_ranges(retry, 5, 12, 3, fail_chunk);
+    EXPECT_EQ("5 6 7 8 9 10 11 ", retry.str());
+}
+
 TEST(RtEigStreamTest, TruncateAppendFlushAndRestart)
 {
     using ModuleIO::RtEigStream;
@@ -1460,6 +1482,16 @@ TEST(MovingPrediction, ForgetsGeometryBetweenDrifts)
     EXPECT_EQ(storage, route.column_workspace.data());
     route.begin(46);
     EXPECT_TRUE(route.column_workspace.empty());
+    route.start(46, true, true, false);
+    EXPECT_FALSE(route.compare_grid());
+    route.start(46, true, true, true);
+    EXPECT_TRUE(route.compare_grid());
+    route.change_geometry();
+    route.start(47, true, true, true);
+    EXPECT_TRUE(route.compare_grid());
+    route.begin(51);
+    route.start(51, true, true, false);
+    EXPECT_FALSE(route.compare_grid());
 }
 #endif
 

@@ -25,6 +25,10 @@ Policy choose(const Support& support, const char* handoff)
         {
             result.handoff = Handoff::Check;
         }
+        else if (support.paired_grid && std::strcmp(handoff, "verify_grid") == 0)
+        {
+            result.handoff = Handoff::VerifyGrid;
+        }
         else if (support.paired_grid && std::strcmp(handoff, "fast") == 0)
         {
             result.handoff = Handoff::Fast;

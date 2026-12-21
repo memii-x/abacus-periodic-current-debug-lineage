@@ -68,7 +68,9 @@ struct Result {
     std::shared_ptr<grid_transfer::Cache> transfer;
     std::shared_ptr<project_u::Sites> project;
     int interval=0,origin=0;
-    bool compare_grid()const{return interval>1 && q==origin;}
+    // A diagnostic grid projection compares independent constructions.
+    // Its cost must not recur on every ordinary ionic interval.
+    bool compare_grid() const { return verify_grid_ && fast; }
     void begin(int first){
         const int next=interval+1;
         *this=Result{};
@@ -85,7 +87,8 @@ struct Result {
         interval = epoch;
         origin = first;
     }
-    void start(int step, bool use, bool forward){
+    void start(int step, bool use, bool forward, bool verify_grid){
+        verify_grid_ = verify_grid;
         deferred=false;active=use;q=step;accepted=consumed=false;
         fast = active && forward;
         gv=trial=outside=obs=error=sparse_time=check_time=0;
@@ -115,6 +118,9 @@ struct Result {
         std::cout<<row.str()<<std::endl;
         if(!save_next)map.reset();VC{}.swap(d);VC{}.swap(c);h=CurrentBank();s=CurrentBank();active=false;fast=false;
     }
+
+  private:
+    bool verify_grid_ = false;
 };
 inline Result& shared(){static Result a;return a;}
 }

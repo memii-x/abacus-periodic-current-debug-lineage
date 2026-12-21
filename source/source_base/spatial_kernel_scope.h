@@ -11,7 +11,7 @@ namespace ModuleBase
 class SpatialKernelScope
 {
   public:
-    enum class Family { Off, Ordinary, FixedScalar };
+    enum class Family { Off, Ordinary, FixedScalar, Spinor };
 
     explicit SpatialKernelScope(bool enable)
         : SpatialKernelScope(enable ? Family::Ordinary : Family::Off)
@@ -31,6 +31,7 @@ class SpatialKernelScope
     // Fixed-frame kernels consume restored densities and accepted operators.
     // They must not inherit full-zone defaults (or vice versa).
     static bool fixed() { return current() == Family::FixedScalar; }
+    static bool spinor() { return current() == Family::Spinor; }
 
     static bool use_fixed(const char* option, const char* name)
     {

@@ -1,5 +1,6 @@
 #include "projector_blas.h"
 #include "real_projectors.h"
+#include "spin_projectors.h"
 #include "source_base/spatial_kernel_scope.h"
 #include "source_base/module_external/blas_connector.h"
 #include <algorithm>
@@ -335,6 +336,15 @@ void Nonlocal<OperatorLCAO<TK, TR>>::calculate_HR()
 
     const Parallel_Orbitals* paraV = this->HR_fixed->get_atom_pair(0).get_paraV();
     const int npol = this->ucell->get_npol();
+    const char* request = std::getenv("ABACUS_RT_PROJECTORS");
+    const bool spin_batch = request ? std::strcmp(request, "batch") == 0 : ModuleBase::SpatialKernelScope::spinor();
+    if (npol == 2 && spin_batch
+        && spin_projectors::accumulate(*this->ucell, *intor_, *paraV, this->adjs_all, *this->HR_fixed))
+    {
+        std::cout << "RT_PROJECTORS spinor_centers=" << this->ucell->nat << '\n';
+        ModuleBase::timer::end("Nonlocal", "calculate_HR");
+        return;
+    }
     if (npol == 1 && real_projectors_requested()
         && real_projector_h(*this->ucell, *intor_, *paraV, this->adjs_all, *this->HR_fixed))
     {

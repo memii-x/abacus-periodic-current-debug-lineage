@@ -1,4 +1,8 @@
 #include "write_eig_occ.h"
+#include <algorithm>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include "source_io/module_energy/rt_eig_stream.h"
 #include "source_base/parallel_reduce.h"
 
@@ -277,27 +281,42 @@ void ModuleIO::write_eig_file(const ModuleBase::matrix &ekb,
 
                 const int start_ik = nks_np * is;
                 const int end_ik = nks_np * (is + 1);
-                for (int ik = start_ik; ik < end_ik; ++ik)
+                int workers = 1;
+#ifdef _OPENMP
+                if (session && !omp_in_parallel() && 1LL * nks_np * global_ekb.nc >= 1024)
                 {
-                    ofs_eig << " spin=" << is+1 << " k-point="
-                            << kv.ik2iktot[ik] + 1 - is * nkstot_np << "/" << nkstot_np
-                            << " Cartesian=" << kv.kvec_c[ik].x << " " << kv.kvec_c[ik].y
-                            << " " << kv.kvec_c[ik].z << " (" << ngk_tot[ik] << " plane wave)" << '\n';
-
-                    ofs_eig << std::setprecision(16);
-                    ofs_eig << std::setiosflags(std::ios::showpoint);
-                    for (int ib = 0; ib < global_ekb.nc; ib++)
-                    {
-                        double occupation = global_wg(ik, ib);
-                        if (std::abs(occupation) < 1.0e-15)
-                        {
-                            occupation = 0.0;
-                        }
-                        ofs_eig << " " << ib + 1 << " " << global_ekb(ik, ib) * ModuleBase::Ry_to_eV
-                                << " " << occupation << '\n';
-                    }
-                    ofs_eig << '\n';
+                    workers = std::min(omp_get_max_threads(), nks_np);
                 }
+#endif
+                const auto emit = [&](std::ostream& out, int first, int last)
+                {
+                    // The first k header of each spin block historically
+                    // uses 8 digits. All subsequent headers inherit 16.
+                    out << std::setprecision(first == start_ik ? 8 : 16) << std::showpoint;
+                    for (int ik = first; ik < last; ++ik)
+                    {
+                        out << " spin=" << is+1 << " k-point="
+                                << kv.ik2iktot[ik] + 1 - is * nkstot_np << "/" << nkstot_np
+                                << " Cartesian=" << kv.kvec_c[ik].x << " " << kv.kvec_c[ik].y
+                                << " " << kv.kvec_c[ik].z << " (" << ngk_tot[ik] << " plane wave)" << '\n';
+
+                        out << std::setprecision(16);
+                        out << std::setiosflags(std::ios::showpoint);
+                        for (int ib = 0; ib < global_ekb.nc; ib++)
+                        {
+                            double occupation = global_wg(ik, ib);
+                            if (std::abs(occupation) < 1.0e-15)
+                            {
+                                occupation = 0.0;
+                            }
+                            out << " " << ib + 1 << " " << global_ekb(ik, ib) * ModuleBase::Ry_to_eV
+                                    << " " << occupation << '\n';
+                        }
+                        out << '\n';
+                    }
+                };
+                RtEigStream::write_ranges(ofs_eig, start_ik, end_ik, workers, emit);
+                if (end_ik > start_ik) { ofs_eig << std::setprecision(16); }
 
                 if (session) { ofs_eig.flush(); }
             }

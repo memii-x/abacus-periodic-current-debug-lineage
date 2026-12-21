@@ -9,7 +9,7 @@ namespace module_rt
 // The trial rule is defined in physical coordinates. The formal solve never uses it.
 namespace zone_sampling
 {
-enum class Handoff { Off, Check, Fast };
+enum class Handoff { Off, Check, Fast, VerifyGrid };
 
 // Fractional coordinates and the weight of one occupied band. Never
 // modify the host list or the weights of a full propagation.
