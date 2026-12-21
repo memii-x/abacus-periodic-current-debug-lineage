@@ -22,6 +22,7 @@ namespace ModuleGint
 {
 
 class PauliGrid;
+class LocalFieldTrial;
 
 class GintInfo
 {
@@ -84,6 +85,29 @@ class GintInfo
     const PauliGrid* pauli_grid();
     const PauliGrid* pauli_grid(bool automatic);
     const PauliGrid* scalar_grid(const HContainer<double>& bank);
+
+    // Borrow the solver's trial for this grid only, through one full map.
+    // No state is shared across grids, threads or successive force calls.
+    class FieldScope
+    {
+      public:
+        FieldScope(GintInfo* grid, LocalFieldTrial* trial) : grid_(grid)
+        {
+            if (grid_)
+            {
+                saved_ = grid_->field_;
+                grid_->field_ = trial;
+            }
+        }
+        ~FieldScope() { if (grid_) { grid_->field_ = saved_; } }
+        FieldScope(const FieldScope&) = delete;
+        FieldScope& operator=(const FieldScope&) = delete;
+
+      private:
+        GintInfo* grid_;
+        LocalFieldTrial* saved_ = nullptr;
+    };
+    LocalFieldTrial* field_trial() const { return field_; }
     void enable_scalar_planning(int recovered_ranks)
     {
         automatic_scalar_ = true;
@@ -170,6 +194,7 @@ class GintInfo
     bool gamma_only_ = false;
     bool domag_ = false;
     bool use_gpu_ = false;
+    LocalFieldTrial* field_ = nullptr;
 
     #ifdef __CUDA
     public:

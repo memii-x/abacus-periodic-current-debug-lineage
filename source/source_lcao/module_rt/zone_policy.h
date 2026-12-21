@@ -64,6 +64,13 @@ bool needs_matrix_output(const Input& in)
     return in.out_hsk[0] || in.out_hsr[0] || in.out_dmk[0] || in.out_dmr[0] || in.out_dm_npz;
 }
 
+// A scalar field must be large enough to pay for keeping three local
+// matrices, with two interior substeps and room for a full follow-up.
+inline bool local_field_budget(int points, double threshold, int steps, int iterations)
+{
+    return points >= 262144 && threshold > 1.e-7 && threshold <= 1.e-6 && steps >= 3 && iterations >= 3;
+}
+
 // The grid, restoration and force consumers share this input contract.
 // Check per-step observers, validity of historical banks and layout locally.
 template<class Input>

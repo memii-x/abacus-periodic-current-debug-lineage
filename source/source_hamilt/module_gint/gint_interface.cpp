@@ -1,5 +1,7 @@
 #include "gint_interface.h"
 #include "panel_response.h"
+#include "local_field_window.h"
+#include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "gint_vl.h"
 #include "gint_vl_metagga.h"
@@ -62,10 +64,27 @@ void cal_gint_vl(
             }
             if (trial->mapped) { vr_eff = trial->mesh.field(vr_eff, trial->predict); }
         }
+        auto* field = Gint::get_gint_info().field_trial();
+        if (field)
+        {
+            // The owner has already required one complete k pool. Decide
+            // before the first panel or slab collective on all ranks.
+            int use = field->prepare(*hR);
+            Parallel_Reduce::reduce_min(use);
+            if (use)
+            {
+                field->apply(hR->get_wrapper());
+                return;
+            }
+            field->before(hR->get_wrapper());
+        }
         if (split) { vr_eff = split->import_field(vr_eff); }
 #endif
         Gint_vl gint_vl(vr_eff, hR);
         gint_vl.cal_gint();
+#ifdef __MPI
+        if (field) { field->after(hR->get_wrapper()); }
+#endif
     }
 }
 

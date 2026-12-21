@@ -15,6 +15,7 @@
 #include <memory>
 
 class berryphase;
+namespace ModuleGint { class LocalFieldWindow; }
 namespace module_rt { struct FixedSewingStep; class ResidentK; class ZoneStep; class DensityPredictor; class DensitySecants; namespace zone_sampling { struct Policy; } }
 namespace ModuleIO { class AcceptedCurrentDensity; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
@@ -143,7 +144,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::vector<int> response_berry_sample_steps_;
     int response_sequence_step_ = 0;
     std::unique_ptr<ModuleRT::ResponseBranchLayout> response_branch_layout_;
-    void prepare_rt_runner(UnitCell& ucell, int ionic_step);
+    void prepare_rt_runner(UnitCell& ucell, int ionic_step, bool force_frame);
     bool advance_rt_electronic_step(UnitCell& ucell, int ionic_step,
                                     int sequence_step, int sequence_end, module_rt::DensityPredictor* predictor,
                                     const module_rt::zone_sampling::Policy& interval, bool defer_endpoint);
@@ -198,6 +199,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::unique_ptr<module_rt::ResidentK> resident_k_;
 #ifdef __MPI
     std::unique_ptr<module_rt::ZoneStep> zone_;
+    std::unique_ptr<ModuleGint::LocalFieldWindow> local_field_;
     bool zone_reported_ = false;
     void propose_zone(const UnitCell& cell, int step, int iteration,
                       const module_rt::FixedSewingStep* frame);

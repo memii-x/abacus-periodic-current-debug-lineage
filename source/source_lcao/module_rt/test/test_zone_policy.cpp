@@ -2,6 +2,7 @@
 #include "weighted_columns.h"
 #include <limits>
 #include "time_density.h"
+#include "source_hamilt/module_gint/local_field_window.h"
 #include <vector>
 #include "source_hamilt/module_gint/grid_boxes.h"
 #include "source_base/spatial_kernel_scope.h"
@@ -13,6 +14,99 @@
 namespace
 {
 using namespace module_rt::zone_policy;
+
+void check_local_field_window()
+{
+    using History = ModuleGint::LocalFieldWindow;
+    using Trial = ModuleGint::LocalFieldTrial;
+    struct Pair
+    {
+        int get_row_size() const { return 1; }
+        int get_col_size() const { return 2; }
+    };
+    struct Bank
+    {
+        double values[2];
+        int image;
+        const double* get_wrapper() const { return values; }
+        std::size_t get_nnr() const { return 2; }
+        std::vector<int> get_ijr_info() const { return {0, 1, image}; }
+        std::size_t size_atom_pairs() const { return 1; }
+        Pair get_atom_pair(int) const { return {}; }
+    };
+    assert(local_field_budget(262144, 1.e-6, 5, 3));
+    assert(!local_field_budget(262143, 1.e-6, 5, 3));
+    assert(!local_field_budget(262144, 1.e-7, 5, 3));
+    assert(!local_field_budget(262144, 1.e-6, 2, 3));
+    assert(!local_field_budget(262144, 1.e-6, 5, 2));
+    History history;
+    Bank bank{{-8., 100.}, 0};
+    const auto record = [&](int step, bool boundary, int iterations, double residual, double value)
+    {
+        history.arrive(step, boundary);
+        Trial trial(&history, false, 2.);
+        assert(!trial.prepare(bank));
+        trial.before(bank.values);
+        bank.values[0] += value;
+        bank.values[1] -= value;
+        trial.after(bank.values);
+        assert(trial.captured() && !trial.used());
+        trial.accept(step, trial.vetoes(step % 5 == 1, iterations, residual, 1.e-6));
+    };
+    record(10, true, 1, 0., 1.);
+    assert(!history.ready() && history.size() == 1);
+    record(11, false, 2, 1.e-7, 4.);
+    assert(history.ready());
+    history.arrive(12, false);
+    Trial first(&history, true, 2.);
+    assert(first.prepare(bank));
+    first.apply(bank.values);
+    assert(first.used() && !first.captured());
+    assert(bank.values[0] == 4. && bank.values[1] == 88.);
+    // Recompute the same time on the full grid and publish only its result.
+    Trial accepted(&history, false, 2.);
+    assert(!accepted.prepare(bank));
+    accepted.before(bank.values);
+    bank.values[0] += 9.;
+    bank.values[1] -= 9.;
+    accepted.after(bank.values);
+    accepted.accept(12, accepted.vetoes(false, 2, 1.e-7, 1.e-6));
+    history.arrive(13, false);
+    Trial quadratic(&history, true, 2.);
+    assert(quadratic.prepare(bank));
+    quadratic.apply(bank.values);
+    assert(bank.values[0] == 29. && bank.values[1] == 63.);
+    ++bank.image;
+    Trial changed(&history, true, 2.);
+    assert(!changed.prepare(bank) && !changed.used());
+    --bank.image;
+    // An interrupted step, a new force frame, and slow convergence
+    // each prohibit publishing unchecked or stale predictions.
+    history.arrive(14, false);
+    assert(history.size() == 0 && !history.ready());
+    record(15, true, 1, 0., 5.);
+    record(16, false, 2, 2.e-7, 6.);
+    assert(!history.ready());
+    record(20, true, 1, 0., 1.);
+    record(21, false, 2, 1.e-8, 3.);
+    record(22, false, 3, 1.e-8, 4.);
+    assert(!history.ready());
+    record(25, true, 1, 0., 1.);
+    record(26, false, 2, 1.e-8, 3.);
+    history.arrive(27, false);
+    Trial local(&history, false, 2.);
+    assert(!local.prepare(bank));
+    local.before(bank.values);
+    local.after(bank.values);
+    auto veto = local.vetoes(false, 2, 1.e-8, 1.e-6);
+    assert(!veto[0] && !veto[1] && !veto[2]);
+    veto[0] = 1; // Another rank could not capture the full matrix.
+    local.accept(27, veto);
+    assert(!history.ready() && history.size() == 0);
+    assert(Trial::usable(7.e-6, 1.e-6));
+    assert(!Trial::usable(1.e-2, 1.e-6));
+    assert(!Trial::usable(std::numeric_limits<double>::quiet_NaN(), 1.e-6));
+}
 
 void check_time_seed()
 {
@@ -248,6 +342,7 @@ int main()
         assert(module_rt::weighted_columns(w, nullptr) == 0);
     }
     check_time_seed();
+    check_local_field_window();
     using Output = module_charge::ChargeWriteScope;
     assert(!Output::gather(2, 4, 1000));
     {
