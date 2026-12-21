@@ -1662,7 +1662,6 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         const bool preview = response_ready && iter < full_at && iter < this->maxniter
             && !direct_step.fallback();
         bool proposal = preview && ModuleGint::PanelResponse::use_increment(iter, this->maxniter, mesh_sequence);
-        const bool rebase = (mesh_sequence || interior_budget) && !proposal && !direct_step.permits_acceptance();
         panel_response.begin(proposal);
         bool field_prediction = false;
         const bool refresh_anchor = panel_response.narrow() && !host_trials && iter == 3;
@@ -1785,6 +1784,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (fit && !field_prediction && !direct_step.fallback())
         {
             const auto fit_start_time = ac::now();
+            using GridMap = module_rt::DensitySecants::GridMap;
+            const GridMap grid_map = panel_response.sampled && proposal ? GridMap::Sampled : GridMap::Full;
+            const bool rebase = secants->rebases(grid_map);
             if (full_history && !proposal)
             {
                 full_history->record_full(this->chr.rho_save[0], this->chr.rho[0]);
@@ -1799,12 +1801,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             else if (blocked_fit)
             {
                 secants->observe_blocks(this->chr.rho_save[0], this->chr.rho[0], propose, correction,
-                                         reciprocal_fit, !rebase);
+                                         reciprocal_fit, grid_map);
             }
             else if (density_channels)
             {
                 secants->observe_channels(this->chr.rho_save[0], this->chr.rho[0], propose, correction,
-                                           !interior_budget || !rebase);
+                                           grid_map);
             }
             else
             {

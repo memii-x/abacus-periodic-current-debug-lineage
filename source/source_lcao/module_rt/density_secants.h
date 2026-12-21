@@ -77,6 +77,15 @@ class DensitySecants
     };
 
   public:
+    enum class GridMap { Full, Sampled };
+
+    // A sampled increment starts at the full anchor. The return to a
+    // fresh full map can include quadrature error unrelated to the input.
+    bool rebases(GridMap current) const
+    {
+        return previous_map_ == GridMap::Sampled && current == GridMap::Full;
+    }
+
     void begin(int step, int points, int depth, bool fixed)
     {
         if (!fixed || step != last_step_ + 1 || points != points_ || depth != depth_)
@@ -94,6 +103,7 @@ class DensitySecants
         depth_ = depth;
         last_step_ = step;
         first_ = true;
+        previous_map_ = GridMap::Full;
         uncovered_ = 1.0;
     }
 
@@ -191,8 +201,12 @@ class DensitySecants
         observe_impl(x, y, false, unused, false, false);
     }
 
-    void observe_channels(const double* x, const double* y, bool propose, Grid& delta,
-                          bool same_map = true)
+    void observe_channels(const double* x, const double* y, bool propose, Grid& delta)
+    {
+        observe_channels(x, y, propose, delta, GridMap::Full);
+    }
+
+    void observe_channels(const double* x, const double* y, bool propose, Grid& delta, GridMap current)
     {
         if (first_)
         {
@@ -205,9 +219,9 @@ class DensitySecants
                 channels_[i] = std::max(0, std::min(groups - 1, exponent + digits));
             }
         }
-        // A sampled difference uses the exact full anchor at its origin.
-        // Do not extend this fit with the jump back to an independent full map.
+        const bool same_map = !rebases(current);
         observe_impl(x, y, propose, delta, true, true, same_map);
+        previous_map_ = current;
     }
 
     template<class Layout>
@@ -238,18 +252,20 @@ class DensitySecants
     // and optionally apply its transpose on unmeasured directions.
     void observe_blocks(const double* x, const double* y, bool propose, Grid& delta, bool reciprocal)
     {
-        observe_blocks(x, y, propose, delta, reciprocal, true);
+        observe_blocks(x, y, propose, delta, reciprocal, GridMap::Full);
     }
 
     // A change of integration rule can contribute more to the difference
     // than a change of input. Rebase the vector pair without fitting this
     // jump. Keep the previously learned directions for the next proposal.
     void observe_blocks(const double* x, const double* y, bool propose, Grid& delta, bool reciprocal,
-                        bool same_map)
+                        GridMap current)
     {
         delta.clear();
         uncovered_ = 1.0;
         if (depth_ <= 0 || !propose) { return; }
+        const bool same_map = !rebases(current);
+        previous_map_ = current;
         if (stencil_.enabled()) { reciprocal = false; }
         if (first_)
         {
@@ -971,6 +987,7 @@ class DensitySecants
     int points_ = 0;
     int depth_ = 0;
     bool first_ = true;
+    GridMap previous_map_ = GridMap::Full;
     double uncovered_ = 1.0;
     std::vector<unsigned char> channels_;
     Grid previous_r_;

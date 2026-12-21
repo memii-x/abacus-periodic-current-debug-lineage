@@ -433,6 +433,7 @@ TEST_F(DensitySecantsTest, SampledDirectionNeverEntersNextFullHistory)
     using module_rt::DensitySecants;
     DensitySecants full;
     DensitySecants saved;
+    DensitySecants control;
     const std::vector<int> layout{7};
     const double zero[] = {0., 0.};
     const double first[] = {1., 0.};
@@ -442,13 +443,22 @@ TEST_F(DensitySecantsTest, SampledDirectionNeverEntersNextFullHistory)
     const double orthogonal[] = {0., 1.};
     full.begin(1, 2, 4, false);
     history.begin(1, 2, 4, false);
+    control.begin(1, 2, 4, false);
+    // The same vectors treated as three ordinary maps produce two
+    // independent directions. A numerical rank rejection cannot hide a leak.
+    control.observe_channels(zero, first, true, delta);
+    control.observe_channels(perturbed, sampled, true, delta);
+    control.observe_channels(first, second, true, delta);
+    ASSERT_EQ(control.rank(), 2);
     full.record_full(zero, first);
     history.observe_channels(zero, first, true, delta);
-    history.observe_channels(perturbed, sampled, true, delta);
+    history.observe_channels(perturbed, sampled, true, delta, DensitySecants::GridMap::Sampled);
+    ASSERT_EQ(history.rank(), 1);
     full.record_full(first, second);
-    history.observe_channels(first, second, false, delta);
+    // The first full check can still require another SCF update.
+    history.observe_channels(first, second, true, delta);
     ASSERT_EQ(full.rank(), 1);
-    ASSERT_EQ(history.rank(), 2);
+    ASSERT_EQ(history.rank(), 1);
     full.publish(saved, 1, layout);
     history.begin(2, 2, 4, false);
     history.recycle(&saved, 1, layout);
@@ -612,6 +622,7 @@ TEST_F(DensitySecantsTest, ChannelChangeIsNeutralAcrossSlabs)
 
 TEST_F(DensitySecantsTest, ChannelFitRebasesOnFullEvaluation)
 {
+    using GridMap = module_rt::DensitySecants::GridMap;
     history.begin(1, 3, 4, false);
     const double first[] = {1.0, 1.0, 2.0};
     const double anchor[] = {1.1, 0.9, 2.0};
@@ -619,12 +630,38 @@ TEST_F(DensitySecantsTest, ChannelFitRebasesOnFullEvaluation)
     const double full[] = {1.09, 0.92, 1.99};
     const double next[] = {1.09, 0.917, 1.993};
     history.observe_channels(first, anchor, false, delta);
-    history.observe_channels(anchor, trial, false, delta);
+    history.observe_channels(anchor, trial, false, delta, GridMap::Sampled);
     ASSERT_EQ(1, history.rank());
-    history.observe_channels(trial, full, false, delta, false);
+    EXPECT_TRUE(history.rebases(GridMap::Full));
+    history.observe_channels(trial, full, false, delta);
     EXPECT_EQ(1, history.rank());
+    EXPECT_FALSE(history.rebases(GridMap::Full));
     history.observe_channels(full, next, false, delta);
     EXPECT_EQ(2, history.rank());
+}
+
+TEST_F(DensitySecantsTest, OnlyObservedSamplesAffectTheNextSecant)
+{
+    using GridMap = module_rt::DensitySecants::GridMap;
+    const double x[] = {0., 0., 0.};
+    const double first[] = {1., 1., 1.};
+    const double second[] = {1.1, 1., 1.};
+    const double third[] = {1.1, 1.01, 1.};
+    const double fourth[] = {1.1, 1.01, 1.001};
+    history.begin(1, 3, 4, false);
+    history.observe_channels(x, first, true, delta);
+    // An abandoned preview never reaches the fit.
+    EXPECT_FALSE(history.rebases(GridMap::Sampled));
+    history.observe_channels(first, second, true, delta);
+    ASSERT_EQ(history.rank(), 1);
+    history.observe_channels(second, third, true, delta, GridMap::Sampled);
+    EXPECT_FALSE(history.rebases(GridMap::Sampled));
+    EXPECT_TRUE(history.rebases(GridMap::Full));
+    history.observe_channels(third, fourth, true, delta, GridMap::Sampled);
+    ASSERT_EQ(history.rank(), 3);
+    EXPECT_TRUE(history.rebases(GridMap::Full));
+    history.begin(2, 3, 4, false);
+    EXPECT_FALSE(history.rebases(GridMap::Full));
 }
 
 TEST(PanelResponseTest, AdditiveReferencesAndTrialScope)
@@ -1188,6 +1225,7 @@ TEST_F(DensitySecantsTest, TentAcrossUnevenBoundaries)
 
 TEST_F(DensitySecantsTest, ChangeOfGridSkipsOnlyTheCrossingSecant)
 {
+    using GridMap = module_rt::DensitySecants::GridMap;
     const double x[] = {0., 0., 0.};
     const double first[] = {1., 1., 1.};
     const double second[] = {1.1, 1., 1.};
@@ -1195,9 +1233,9 @@ TEST_F(DensitySecantsTest, ChangeOfGridSkipsOnlyTheCrossingSecant)
     const double fourth[] = {1.1, 1.01, 1.001};
     history.begin(1, 3, 4, false);
     history.observe_blocks(x, first, true, delta, false);
-    history.observe_blocks(first, second, true, delta, false);
+    history.observe_blocks(first, second, true, delta, false, GridMap::Sampled);
     ASSERT_EQ(history.rank(), 1);
-    history.observe_blocks(second, third, true, delta, false, false);
+    history.observe_blocks(second, third, true, delta, false);
     EXPECT_EQ(history.rank(), 1);
     EXPECT_EQ(delta.size(), 3);
     history.observe_blocks(third, fourth, true, delta, false);
@@ -1340,8 +1378,10 @@ TEST_F(DensitySecantsTest, RecoverFieldFromSuccessiveProjections)
                 y[i] = 1.0 + 0.2*std::sin(0.2*a) + 0.12*r*std::cos(a);
                 x[i] = y[i]-r;
             }
-            history.observe_blocks(x.data(), y.data(), true, delta, false, m != 3);
-            reuse.observe_blocks(x.data(), y.data(), true, other, false, m != 3);
+            using GridMap = module_rt::DensitySecants::GridMap;
+            const GridMap grid_map = m == 2 ? GridMap::Sampled : GridMap::Full;
+            history.observe_blocks(x.data(), y.data(), true, delta, false, grid_map);
+            reuse.observe_blocks(x.data(), y.data(), true, other, false, grid_map);
             ASSERT_EQ(delta.size(), other.size());
             if (m) { ASSERT_EQ(delta.size(), x.size()); }
             double diff = 0.0;

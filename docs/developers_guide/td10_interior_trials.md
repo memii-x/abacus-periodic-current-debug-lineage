@@ -86,3 +86,27 @@ controls, dense and fractional occupation patterns, several thresholds,
 different MPI layouts and a restart within a driven trajectory. Record
 both the number of full trials and total electronic time. Leave systems
 with no measured benefit on their prior path until further evidence.
+
+## Returning from a sampled map
+
+The single-substep interlaced path can use a sampled second iteration
+even when the multi-substep interior budget is zero. It has two histories.
+The full-only history supplies the next step. The working fit supplies
+the next input at this geometry. Filtering the former still leaves the
+working fit exposed to a change of quadrature.
+
+Each channel or block fit records the grid of its last observed pair.
+The first sampled increment uses the full anchor as its origin. When a
+full map follows a sampled observation, replace the input/output reference
+and retain earlier directions without fitting the jump. The next two
+consecutive full observations can form a direction as usual. Discarded
+trials never reach the fit. Starting a step clears the grid marker.
+An increment evaluated on all points at reduced precision still counts
+as a sampled proposal until the independent full check.
+
+The regression feeds the same vectors to a full-only control and a
+full/sample/full sequence. The control must retain two directions and
+the working fit one, even when the third iteration needs another update.
+Also check the first subsequent full pair, consecutive samples, and
+recycling of the independent full history. The physical acceptance test
+and iteration budget are unchanged.
