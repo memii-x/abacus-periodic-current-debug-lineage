@@ -407,6 +407,14 @@ void force_virial(ModuleESolver::ESolver* p_esolver,
         p_esolver->runner(ucell, istep); potential = 0.5 * p_esolver->cal_energy();
         if (final_streams) { final_streams->start_close(); }
         ModuleBase::matrix full_force(ucell.nat, 3); p_esolver->cal_force(ucell, full_force); full_force *= 0.5;
+        // Close the generation-specific companion before replacing the
+        // shared backup name. A failed write must not release the new clock.
+        if (frame.awaiting_density())
+        {
+            int failed = !frame.finish_density();
+            Parallel_Reduce::reduce_max(failed);
+            if (failed) { throw std::runtime_error("Cannot complete RT input density history"); }
+        }
         if (!charge_output.finish()) { throw std::runtime_error("Error writing RT charge density backup"); }
         if (frame.pending())
         {

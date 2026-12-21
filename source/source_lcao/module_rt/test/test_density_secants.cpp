@@ -10,6 +10,7 @@
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_base/parallel_comm.h"
 #include "source_io/module_energy/rt_eig_stream.h"
+#include "source_io/module_wf/wfc_nao_tar.h"
 #include "source_io/module_current/current_streams.h"
 #include <cstdio>
 #include <gtest/gtest.h>
@@ -142,6 +143,47 @@ TEST(CurrentStreamsTest, DeferredCloseReportsFailureAndAllowsFreshFiles)
         input.close();
         EXPECT_EQ(0, std::remove(name.c_str()));
     }
+}
+
+TEST(FramePublication, PublishHistoryBeforeArchiveAndClock)
+{
+    using ModuleIO::wfc_tar::FrameOutput;
+    FrameOutput frame;
+    int published = 0;
+    std::function<bool()> density = [&]() { return ++published == 1; };
+    frame.on_density(density);
+    EXPECT_FALSE(density);
+    frame.on_archive([&]() { return ++published == 2; });
+    frame.on_clock([&]() { return ++published == 3; });
+    EXPECT_TRUE(frame.awaiting_density());
+    EXPECT_FALSE(frame.finish_archive());
+    EXPECT_FALSE(frame.finish_clock());
+    EXPECT_TRUE(frame.finish_density());
+    EXPECT_TRUE(frame.finish_density());
+    EXPECT_FALSE(frame.awaiting_density());
+    EXPECT_TRUE(frame.finish_archive());
+    EXPECT_TRUE(frame.finish_clock());
+    EXPECT_EQ(published, 3);
+}
+
+TEST(FramePublication, NoPublicationAfterFailedCompanion)
+{
+    using ModuleIO::wfc_tar::FrameOutput;
+    FrameOutput frame;
+    int published = 0;
+    std::function<bool()> fault = []() { return false; };
+    frame.on_density(fault);
+    frame.on_archive([&]() { ++published; return true; });
+    frame.on_clock([&]() { ++published; return true; });
+    EXPECT_FALSE(frame.finish_density());
+    EXPECT_FALSE(frame.finish_archive());
+    EXPECT_FALSE(frame.finish_clock());
+    EXPECT_EQ(published, 0);
+    FrameOutput peer;
+    std::function<bool()> passive;
+    peer.on_density(passive);
+    EXPECT_TRUE(peer.awaiting_density());
+    EXPECT_TRUE(peer.finish_density());
 }
 
 TEST(RtEigStreamTest, KeepOrderForRaggedRangesAndRetryBeforeAnyWrites)

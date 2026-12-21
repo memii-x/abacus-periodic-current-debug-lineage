@@ -39,6 +39,21 @@ class FrameOutput
     bool available() const { return allowed_ && !archive_; }
     bool pending() const { return bool(archive_); }
 
+    // The density writer runs on the pool root. Other ranks hold an
+    // empty action but enter the same completion vote before the archive.
+    void on_density(std::function<bool()>& action) noexcept
+    {
+        density_.swap(action);
+        awaiting_density_ = true;
+    }
+    bool awaiting_density() const { return awaiting_density_; }
+    bool finish_density()
+    {
+        awaiting_density_ = false;
+        if (!run(density_)) { density_failed_ = true; }
+        return !density_failed_;
+    }
+
     void on_archive(const std::function<bool()>& commit) { archive_ = commit; }
     template<class Clock>
     void on_clock(const Clock& action) noexcept
@@ -49,8 +64,8 @@ class FrameOutput
 
     // The archive and the field marker may have different root ranks.
     // The integrator shares the status between these two calls.
-    bool finish_archive() { return !clock_failed_ && run(archive_); }
-    bool finish_clock() { return !clock_failed_ && run(clock_); }
+    bool finish_archive() { return ready() && run(archive_); }
+    bool finish_clock() { return ready() && run(clock_); }
 
   private:
     static bool run(std::function<bool()>& task)
@@ -69,7 +84,11 @@ class FrameOutput
 
     FrameOutput* previous_;
     bool allowed_ = false;
+    bool ready() const { return !awaiting_density_ && !density_failed_ && !clock_failed_; }
     bool clock_failed_ = false;
+    bool awaiting_density_ = false;
+    bool density_failed_ = false;
+    std::function<bool()> density_;
     std::function<bool()> archive_;
     std::function<bool()> clock_;
 };

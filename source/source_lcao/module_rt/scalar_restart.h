@@ -4,6 +4,7 @@
 #include <string>
 
 class Parallel_Grid;
+namespace ModuleIO { namespace wfc_tar { class FrameOutput; } }
 class UnitCell;
 namespace ModuleBase { class matrix; template<class T> class Vector3; }
 namespace ModulePW { class PW_Basis; }
@@ -36,7 +37,8 @@ struct ScalarEndpoint
 // extrapolation. Old checkpoints do not have this optional companion.
 void save_scalar_input(const std::string& directory, const ScalarEndpoint& endpoint,
                        const ModulePW::PW_Basis& mesh, const Parallel_Grid& grid,
-                       const double* const* input_density, module_charge::Charge_Extra& history);
+                       const double* const* input_density, module_charge::Charge_Extra& history,
+                       ModuleIO::wfc_tar::FrameOutput* publication);
 bool load_scalar_input(const std::string& directory, const ScalarEndpoint& endpoint,
                        const ModulePW::PW_Basis& mesh,
                        double* const* input_density, module_charge::Charge_Extra& history);

@@ -7,6 +7,7 @@
 #include "source_base/parallel_grid.h"
 #include "source_cell/unitcell.h"
 #include "source_estate/module_charge/chg_extra.h"
+#include "source_io/module_wf/wfc_nao_tar.h"
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,11 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <functional>
+#include <future>
+#include <memory>
+#include <new>
+#include <system_error>
 #include <stdexcept>
 #include <vector>
 
@@ -150,6 +156,58 @@ void transfer_vectors(History& h, Grid& values, bool restore)
     }
 }
 
+// The worker owns only an immutable sequence of gathered grid fields and
+// its private stream. MPI, renaming and error propagation stay on the caller.
+class DensitySnapshot
+{
+  public:
+    DensitySnapshot(const std::string& file, std::size_t size) : values(size), path_(file), part_(file + ".part") {}
+    ~DensitySnapshot()
+    {
+        if (result_.valid()) { result_.wait(); }
+        if (out_.is_open()) { out_.close(); }
+        if (temporary_) { std::remove(part_.c_str()); }
+    }
+
+    void start(std::ofstream& out)
+    {
+        out_.swap(out);
+        temporary_ = out_.is_open();
+        if (!temporary_ || !out_) { return; }
+        try
+        {
+            result_ = std::async(std::launch::async, &DensitySnapshot::write_fields, this);
+        }
+        catch (const std::system_error&) { written_ = write_fields(); }
+        catch (const std::bad_alloc&) { written_ = write_fields(); }
+    }
+
+    bool publish()
+    {
+        if (result_.valid()) { written_ = result_.get(); }
+        if (!written_ || std::rename(part_.c_str(), path_.c_str()) != 0) { return false; }
+        temporary_ = false;
+        return true;
+    }
+
+    Grid values;
+
+  private:
+    bool write_fields()
+    {
+        out_.write(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(double));
+        out_.close();
+        return out_.good();
+    }
+
+    const std::string path_;
+    const std::string part_;
+    bool temporary_ = false;
+    bool written_ = false;
+    std::ofstream out_;
+    std::future<bool> result_;
+};
+
 void check_io(int failed, const Mesh& mesh, const std::string& path)
 {
     Parallel_Reduce::reduce_comm_in_place(&failed, 1, MPI_MAX, mesh.pool_world);
@@ -159,30 +217,62 @@ void check_io(int failed, const Mesh& mesh, const std::string& path)
 
 void save_scalar_input(const std::string& directory, const ScalarEndpoint& endpoint,
                        const Mesh& mesh, const Parallel_Grid& grid,
-                       const double* const* input_density, History& history)
+                       const double* const* input_density, History& history,
+                       ModuleIO::wfc_tar::FrameOutput* publication)
 {
     const auto path = filename(directory, endpoint.step);
     const std::string part = path + ".part";
     const Header header = metadata(mesh, history, endpoint);
     const bool root = mesh.poolrank == 0;
-    Grid global(root ? mesh.nxyz : 0);
-    std::ofstream out;
-    if (root)
-    {
-        out.open(part, std::ios::binary | std::ios::trunc);
-        out.write(reinterpret_cast<const char*>(header.data()), sizeof(header));
-        if (endpoint.gaussian) { write_seed(out, *endpoint.gaussian); }
-        const Grid state = identity(endpoint);
-        out.write(reinterpret_cast<const char*>(state.data()), state.size() * sizeof(double));
-        Grid vectors(9 * header[7]);
-        transfer_vectors(history, vectors, false);
-        if (!vectors.empty())
-        {
-            out.write(reinterpret_cast<const char*>(vectors.data()), vectors.size() * sizeof(double));
-        }
-    }
     const int fields = history.get_nspin();
     const int count = (ages(history) + 1) * fields;
+    int overlap = publication && !publication->awaiting_density() && fields == 1;
+    std::shared_ptr<DensitySnapshot> snapshot;
+    std::function<bool()> commit;
+    if (root && overlap)
+    {
+        try
+        {
+            snapshot = std::make_shared<DensitySnapshot>(path, std::size_t(mesh.nxyz) * count);
+            commit = [snapshot]() { return snapshot->publish(); };
+        }
+        catch (const std::bad_alloc&) { overlap = 0; }
+    }
+    Parallel_Reduce::reduce_comm_in_place(&overlap, 1, MPI_MIN, mesh.pool_world);
+    if (!overlap)
+    {
+        commit = {};
+        snapshot.reset();
+    }
+    Grid global;
+    std::ofstream out;
+    int failed = 0;
+    if (root)
+    {
+        try
+        {
+            if (!overlap) { global.resize(mesh.nxyz); }
+            const Grid state = identity(endpoint);
+            Grid vectors(9 * header[7]);
+            transfer_vectors(history, vectors, false);
+            out.open(part, std::ios::binary | std::ios::trunc);
+            out.write(reinterpret_cast<const char*>(header.data()), sizeof(header));
+            if (endpoint.gaussian) { write_seed(out, *endpoint.gaussian); }
+            out.write(reinterpret_cast<const char*>(state.data()), state.size() * sizeof(double));
+            if (!vectors.empty())
+            {
+                out.write(reinterpret_cast<const char*>(vectors.data()), vectors.size() * sizeof(double));
+            }
+            failed = !out;
+        }
+        catch (const std::bad_alloc&) { failed = 1; }
+        if (failed && out.is_open())
+        {
+            out.close();
+            std::remove(part.c_str());
+        }
+    }
+    check_io(failed, mesh, path);
     for (int index = 0; index < count; ++index)
     {
         const int spin = index % fields;
@@ -190,10 +280,16 @@ void save_scalar_input(const std::string& directory, const ScalarEndpoint& endpo
         const double* field = input_density[spin];
         if (i == 1) { field = history.get_delta_rho1()[spin].data(); }
         if (i == 2) { field = history.get_delta_rho2()[spin].data(); }
-        grid.reduce(global.data(), field, false);
-        if (root) { out.write(reinterpret_cast<const char*>(global.data()), global.size() * sizeof(double)); }
+        auto* data = snapshot ? snapshot->values.data() + std::size_t(index) * mesh.nxyz : global.data();
+        grid.reduce(data, field, false);
+        if (root && !overlap) { out.write(reinterpret_cast<const char*>(data), global.size() * sizeof(double)); }
     }
-    int failed = 0;
+    if (overlap)
+    {
+        if (root) { snapshot->start(out); }
+        publication->on_density(commit);
+        return;
+    }
     if (root)
     {
         out.close();

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <complex>
 #include <cstdlib>
+#include <cstring>
 #include <iomanip>
 #include <map>
 #include <limits>
@@ -1804,8 +1805,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         }
         if (state_actions[1] && conv_esolver)
         {
+            const char* archive = std::getenv("ABACUS_RT_WFC");
+            const bool prepare = !save_spins && estep + 1 == estep_max && archive && std::strcmp(archive, "tar") == 0;
+            auto* publication = prepare ? ModuleIO::wfc_tar::FrameOutput::current() : nullptr;
             module_rt::save_scalar_input(endpoint_directory, endpoint, *this->pw_rhod, this->Pgrid,
-                                         this->chr.rho_save, this->CE);
+                                         this->chr.rho_save, this->CE, publication);
         }
 #endif
 
@@ -1963,6 +1967,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     this->after_scf(ucell, totstep, conv_esolver);
     if (frame) { frame->allow(false); }
 #ifdef __MPI
+    if (frame && !frame->pending() && frame->awaiting_density())
+    {
+        // The packed writer may have selected synchronous output. Finish
+        // its companion before the field clock can identify this generation.
+        int failed = !frame->finish_density();
+        Parallel_Reduce::reduce_max(failed);
+        if (failed) { throw std::runtime_error("Cannot save the RT input density history"); }
+    }
     if (state_actions[1] && (!frame || !frame->pending()) && !module_charge::ChargeWriteScope::before_backup())
     {
         throw std::runtime_error("Cannot save the RT density backup");
