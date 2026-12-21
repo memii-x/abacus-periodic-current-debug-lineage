@@ -1826,14 +1826,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 #endif
         const bool predicted_map = panel || field_prediction;
         proposal_count += static_cast<int>(predicted_map);
-        if (schedule.adaptive)
-        {
-            const double seconds = schedule.price ? ac::now() - check_start : 0.0;
-            work.checks.record(iter, this->drho, predicted_map, seconds);
-        }
+        const double seconds = schedule.price ? ac::now() - check_start : 0.0;
         if (preview)
         {
-            const bool early = schedule.adaptive && work.checks.check_next(iter, this->scf_thr, prior_checks, schedule.price);
+            const bool early = schedule.adaptive && work.checks.check_next(
+                iter, this->drho, this->scf_thr, prior_checks, schedule.price);
             const bool separate = work.full_history != nullptr;
             const bool more = schedule.continue_after(plan, iter, this->drho, this->scf_thr, separate);
             // Every rank schedules the same next map. Reuse the vote for
@@ -1867,6 +1864,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             continue;
         }
         const bool proposal = action != Action::Full;
+        // Only a complete map may inform this or the next step's schedule.
+        if (schedule.adaptive) { work.checks.record(iter, this->drho, proposal, seconds); }
         last_proposal = proposal;
         if (schedule.sequence) { direct_step.set_sequence_proposal(proposal); }
         else { direct_step.set_proposal(proposal); }

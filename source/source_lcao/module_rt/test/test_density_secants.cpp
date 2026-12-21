@@ -95,6 +95,21 @@ TEST(IonicSubstepTest, LocalWrapAndExactEndpoints)
     }
 }
 
+TEST(ScfCheckHistoryTest, IncompleteCandidateLeavesNoSchedulingSample)
+{
+    module_rt::ScfCheckHistory history;
+    history.step = 4;
+    history.record(1, 1.e-4, false, 0.);
+    EXPECT_TRUE(history.check_next(2, 2.e-6, 1.e-7, nullptr, false));
+    // A peer vetoes the map. No record is published for iteration two.
+    EXPECT_EQ(0., history.residual[1]);
+    EXPECT_EQ(0., history.trial_seconds[1]);
+    history.record(3, 2.e-8, false, 1.);
+    module_rt::ScfCheckHistory next;
+    next.step = 5;
+    EXPECT_FALSE(next.check_next(2, 2.e-6, 1.e-7, &history, false));
+}
+
 TEST(ScfCheckHistoryTest, PreviousStepOrCurrentContractionOnly)
 {
     module_rt::ScfCheckHistory a;
@@ -107,18 +122,18 @@ TEST(ScfCheckHistoryTest, PreviousStepOrCurrentContractionOnly)
     b.step = 9;
     b.record(1, 3e-6, false, 0.5);
     b.record(2, 6e-7, true, 0.1);
-    EXPECT_FALSE(b.check_next(1, 1e-8, nullptr, false));
-    EXPECT_FALSE(b.check_next(2, 1e-8, nullptr, false));
-    EXPECT_FALSE(b.check_next(2, 1e-8, &a, false));
-    EXPECT_TRUE(b.check_next(2, 1e-8, &a, true));
-    EXPECT_FALSE(b.check_next(2, 1e-9, &a, true));
-    EXPECT_TRUE(b.check_next(1, 1e-6, &a, false));
+    EXPECT_FALSE(b.check_next(1, b.residual[0], 1e-8, nullptr, false));
+    EXPECT_FALSE(b.check_next(2, b.residual[1], 1e-8, nullptr, false));
+    EXPECT_FALSE(b.check_next(2, b.residual[1], 1e-8, &a, false));
+    EXPECT_TRUE(b.check_next(2, b.residual[1], 1e-8, &a, true));
+    EXPECT_FALSE(b.check_next(2, b.residual[1], 1e-9, &a, true));
+    EXPECT_TRUE(b.check_next(1, b.residual[0], 1e-6, &a, false));
     b.step = 10;
-    EXPECT_FALSE(b.check_next(2, 1e-8, &a, true));
+    EXPECT_FALSE(b.check_next(2, b.residual[1], 1e-8, &a, true));
     b.record(3, 7e-9, true, 0.2);
-    EXPECT_TRUE(b.check_next(3, 1e-9, nullptr, false));
-    EXPECT_FALSE(b.check_next(3, 7e-9, &a, true));
-    EXPECT_FALSE(b.check_next(4, 1e-9, &a, true));
+    EXPECT_TRUE(b.check_next(3, b.residual[2], 1e-9, nullptr, false));
+    EXPECT_FALSE(b.check_next(3, b.residual[2], 7e-9, &a, true));
+    EXPECT_FALSE(b.check_next(4, b.residual[3], 1e-9, &a, true));
 }
 
 TEST(CurrentStreamsTest, BoundTheLargestRankIncludingTheLastPartialBatch)

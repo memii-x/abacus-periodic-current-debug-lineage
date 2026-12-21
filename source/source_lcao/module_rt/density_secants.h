@@ -35,10 +35,10 @@ struct ScfCheckHistory
 
     // Decide after iteration i, before building H for i+1. A missed
     // estimate costs an earlier full iteration, never a relaxed check.
-    bool check_next(int i, double threshold, const ScfCheckHistory* prior, bool price) const
+    // The current sample is speculative until every rank has voted.
+    bool check_next(int i, double d, double threshold, const ScfCheckHistory* prior, bool price) const
     {
         if (i < 1 || i >= 4 || !(threshold > 0.0)) { return false; }
-        const double d = residual[i-1];
         if (!(d > threshold)) { return false; }
         const bool adjacent = prior && prior->step >= 0 && prior->step + 1 == step;
         double factor = 1.0;
