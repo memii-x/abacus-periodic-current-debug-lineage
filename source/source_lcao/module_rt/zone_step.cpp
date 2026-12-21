@@ -149,13 +149,28 @@ struct ZoneStep::State
     void connect(const ZoneSetup& setup, const ZoneLayout<T>& map, const hamilt::HContainer<T>& s_bank)
     {
         if (!setup.motion) { return; }
-        hamilt::HContainer<T> local(s_bank);
+        const auto& images = setup.motion->midpoint_images();
+        int shared = s_bank.get_paraV() == &layout && s_bank.get_ijr_info() == images;
+        Parallel_Reduce::reduce_min(shared);
+        std::unique_ptr<hamilt::HContainer<T>> local;
         bool valid = true;
-        try { setup.motion->connection(*setup.cell, local); }
+        try
+        {
+            if (shared) { local.reset(new hamilt::HContainer<T>(s_bank)); }
+            else { local.reset(new hamilt::HContainer<T>(&layout, nullptr, &images)); }
+            setup.motion->connection(*setup.cell, *local);
+        }
         catch (const std::exception&) { valid = false; }
-        collective(valid, "Moving connection does not match the overlap graph");
+        collective(valid, "Failed to construct moving connection");
         ZoneBlocks values;
-        map.gather(local, values);
+        std::unique_ptr<ZoneLayout<T>> separate;
+        if (!shared)
+        {
+            const auto kind = map.graph().kind();
+            separate.reset(new ZoneLayout<T>(*local, layout, kind));
+        }
+        const auto& mapping = shared ? map : *separate;
+        mapping.gather(*local, values);
         const char* option = std::getenv("ABACUS_RT_MOVING_GAUGE_PROBE");
         const double scale = option && option[0] == '1' ? 1.0 : 0.0;
         double peak = 0;
@@ -165,8 +180,15 @@ struct ZoneStep::State
             peak = std::max(peak, std::abs(value));
             value *= ZoneScalar(0.0, scale);
         }
-        std::cout << "RT_ZONE_MOTION spin=" << spin << " scale=" << scale << " realspace_max_ry=" << peak << std::endl;
-        if (scale != 0.0) { math->set_connection(std::move(values)); }
+        std::cout << "RT_ZONE_MOTION spin=" << spin << " scale=" << scale << " realspace_max_ry=" << peak
+                  << " shared_support=" << shared << std::endl;
+        if (scale == 0.0) { return; }
+        if (shared) { math->set_connection(std::move(values)); }
+        else
+        {
+            const auto& graph = separate->graph();
+            math->set_midpoint_connection(graph, std::move(values));
+        }
     }
 
     void build_math(const ZoneSetup& setup, Reuse reuse)

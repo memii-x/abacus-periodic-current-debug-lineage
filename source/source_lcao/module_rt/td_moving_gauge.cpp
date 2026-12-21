@@ -1,5 +1,9 @@
 #include "td_moving_gauge.h"
 
+#include "source_cell/module_neighbor/sltk_grid_driver.h"
+
+#include <algorithm>
+#include <cmath>
 #include <exception>
 
 #include "source_base/global_function.h"
@@ -18,12 +22,71 @@ TD_MovingGauge::~TD_MovingGauge()
     }
 }
 
-template <typename T_sR>
-void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
-                             const UnitCell* ucell,
-                             const Parallel_Orbitals* paraV,
-                             TwoCenterIntegrator* intor)
+namespace
 {
+using Vector = ModuleBase::Vector3<double>;
+
+Vector displacement(const UnitCell& cell, int i)
+{
+    return cell.atoms[cell.iat2it[i]].dis[cell.iat2ia[i]];
+}
+
+void midpoint_support(const UnitCell& cell, const Parallel_Orbitals& layout,
+                      const Grid_Driver& grid, const std::vector<double>& cutoffs,
+                      hamilt::HContainer<double>& support, std::ofstream& log)
+{
+    // Half a relative displacement is bounded by the largest full atomic
+    // displacement. Even a tangential crossing can miss BOTH endpoint lists.
+    double margin = 0.0;
+    for (int i = 0; i < cell.nat; ++i)
+    {
+        const Vector shift = displacement(cell, i) * cell.latvec;
+        margin = std::max(margin, shift.norm());
+    }
+    const double radius = 2.0 * *std::max_element(cutoffs.begin(), cutoffs.end()) / cell.lat0 + margin;
+    if (!std::isfinite(radius)) { throw std::invalid_argument("Invalid moving orbital radius"); }
+    Grid_Driver extended;
+    const Grid_Driver* candidates = &grid;
+    if (grid.sradius <= radius)
+    {
+        const double search = radius + 0.001 / cell.lat0;
+        extended.init(log, cell, search, grid.pbc);
+        candidates = &extended;
+    }
+    AdjacentAtomInfo neighbors;
+    for (int i = 0; i < cell.nat; ++i)
+    {
+        const int ti = cell.iat2it[i];
+        candidates->Find_atom(cell, ti, cell.iat2ia[i], &neighbors);
+        for (int a = 0; a <= neighbors.adj_num; ++a)
+        {
+            const int tj = neighbors.ntype[a];
+            const int j = cell.itia2iat(tj, neighbors.natom[a]);
+            if (layout.is_invalid_atom_pair(i, j)) { continue; }
+            const auto& image = neighbors.box[a];
+            const Vector drift = (displacement(cell, j) - displacement(cell, i)) * cell.latvec;
+            const Vector mid = cell.cal_dtau(i, j, image) - 0.5 * drift;
+            const double distance = mid.norm() * cell.lat0;
+            if (!std::isfinite(distance)) { throw std::invalid_argument("Invalid midpoint distance"); }
+            if (distance >= cutoffs[ti] + cutoffs[tj]) { continue; }
+            const hamilt::AtomPair<double> pair(i, j, image, &layout);
+            support.insert_pair(pair);
+        }
+    }
+}
+} // namespace
+
+void TD_MovingGauge::init_DR(const Grid_Driver& grid, const std::vector<double>& cutoffs,
+                             const UnitCell* ucell, const Parallel_Orbitals* paraV,
+                             TwoCenterIntegrator* intor, std::ofstream& log)
+{
+    if (nat_ || cutoffs.size() < static_cast<std::size_t>(ucell->ntype) || cutoffs.empty())
+    {
+        throw std::invalid_argument("Invalid moving connection initialization");
+    }
+    hamilt::HContainer<double> support(paraV);
+    midpoint_support(*ucell, *paraV, grid, cutoffs, support, log);
+    midpoint_images_ = support.get_ijr_info();
     nat_ = ucell->nat;
     DR_x_.resize(nat_, nullptr);
     DR_y_.resize(nat_, nullptr);
@@ -37,10 +100,10 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
         DR_z_[K] = new hamilt::HContainer<double>(paraV);
     }
 
-    // 2. Construct the sparsity pattern based on sR_template, only allocate terms where delta_{JK} is non-zero
-    for (int iap = 0; iap < sR_template->size_atom_pairs(); ++iap)
+    // 2. Construct the sparsity pattern on the midpoint graph, only allocate terms where delta_{JK} is non-zero
+    for (int iap = 0; iap < support.size_atom_pairs(); ++iap)
     {
-        const auto& ap = sR_template->get_atom_pair(iap);
+        const auto& ap = support.get_atom_pair(iap);
         int iat1 = ap.get_atom_i();
         int iat2 = ap.get_atom_j(); // target ket atom J
 
@@ -89,9 +152,9 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
         rows[i] = paraV->get_indexes_row(i);
         cols[i] = paraV->get_indexes_col(i);
     }
-    for (int iap = 0; iap < sR_template->size_atom_pairs(); ++iap)
+    for (int iap = 0; iap < support.size_atom_pairs(); ++iap)
     {
-        const auto& ap = sR_template->get_atom_pair(iap);
+        const auto& ap = support.get_atom_pair(iap);
         const int i = ap.get_atom_i();
         const int j = ap.get_atom_j();
         if (rows[i].empty() || cols[j].empty()) { continue; }
@@ -183,75 +246,6 @@ void TD_MovingGauge::init_DR(const hamilt::HContainer<T_sR>* sR_template,
     }
 }
 
-template <typename T_sR>
-void TD_MovingGauge::update_DR(const hamilt::HContainer<T_sR>* sR_template,
-                               const UnitCell* ucell,
-                               const Parallel_Orbitals* paraV,
-                               TwoCenterIntegrator* intor)
-{
-    // Update the R-space derivatives of the overlap matrix with the current atomic positions
-    int npol = ucell->get_npol();
-    for (int iap = 0; iap < sR_template->size_atom_pairs(); ++iap)
-    {
-        const auto& ap = sR_template->get_atom_pair(iap);
-        int iat1 = ap.get_atom_i();
-        int iat2 = ap.get_atom_j();
-
-        int T1 = ucell->iat2it[iat1];
-        int T2 = ucell->iat2it[iat2];
-        const Atom& atom1 = ucell->atoms[T1];
-        const Atom& atom2 = ucell->atoms[T2];
-
-        auto row_indexes = paraV->get_indexes_row(iat1);
-        auto col_indexes = paraV->get_indexes_col(iat2);
-
-        for (int ir = 0; ir < ap.get_R_size(); ++ir)
-        {
-            auto R_idx = ap.get_R_index(ir);
-            ModuleBase::Vector3<double> dtau = ucell->cal_dtau(iat1, iat2, R_idx);
-
-            int R_arr[3] = {R_idx.x, R_idx.y, R_idx.z};
-            double* dx = DR_x_[iat2]->data(iat1, iat2, R_arr);
-            double* dy = DR_y_[iat2]->data(iat1, iat2, R_arr);
-            double* dz = DR_z_[iat2]->data(iat1, iat2, R_arr);
-
-            for (int iw1l = 0; iw1l < row_indexes.size(); ++iw1l)
-            {
-                const int iw1 = row_indexes[iw1l] / npol;
-                int L1 = atom1.iw2l[iw1];
-                int N1 = atom1.iw2n[iw1];
-                int m1 = atom1.iw2m[iw1];
-                int M1 = (m1 % 2 == 0) ? -m1 / 2 : (m1 + 1) / 2;
-
-                for (int iw2l = 0; iw2l < col_indexes.size(); ++iw2l)
-                {
-                    // A distributed block can end between the two spin rows.
-                    const auto linear_idx = iw1l * col_indexes.size() + iw2l;
-                    if (row_indexes[iw1l] % npol != col_indexes[iw2l] % npol)
-                    {
-                        dx[linear_idx] = 0.0;
-                        dy[linear_idx] = 0.0;
-                        dz[linear_idx] = 0.0;
-                        continue;
-                    }
-                    const int iw2 = col_indexes[iw2l] / npol;
-                    int L2 = atom2.iw2l[iw2];
-                    int N2 = atom2.iw2n[iw2];
-                    int m2 = atom2.iw2m[iw2];
-                    int M2 = (m2 % 2 == 0) ? -m2 / 2 : (m2 + 1) / 2;
-
-                    double olm[4] = {0.0, 0.0, 0.0, 0.0};
-                    intor->calculate(T1, L1, N1, M1, T2, L2, N2, M2, dtau * ucell->lat0, &olm[0], &olm[1]);
-
-                    dx[linear_idx] = olm[1];
-                    dy[linear_idx] = olm[2];
-                    dz[linear_idx] = olm[3];
-                }
-            }
-        }
-    }
-}
-
 template <typename TK>
 void TD_MovingGauge::get_D_k(int K, const ModuleBase::Vector3<double>& kvec_d, TK* Dk_x, TK* Dk_y, TK* Dk_z, int hk_ld)
     const
@@ -300,27 +294,6 @@ void TD_MovingGauge::get_P_k(const UnitCell* ucell,
         }
     }
 }
-
-template void TD_MovingGauge::init_DR<double>(const hamilt::HContainer<double>* sR_template,
-                                              const UnitCell* ucell,
-                                              const Parallel_Orbitals* paraV,
-                                              TwoCenterIntegrator* intor);
-
-template void TD_MovingGauge::init_DR<std::complex<double>>(const hamilt::HContainer<std::complex<double>>* sR_template,
-                                                            const UnitCell* ucell,
-                                                            const Parallel_Orbitals* paraV,
-                                                            TwoCenterIntegrator* intor);
-
-template void TD_MovingGauge::update_DR<double>(const hamilt::HContainer<double>* sR_template,
-                                                const UnitCell* ucell,
-                                                const Parallel_Orbitals* paraV,
-                                                TwoCenterIntegrator* intor);
-
-template void TD_MovingGauge::update_DR<std::complex<double>>(
-    const hamilt::HContainer<std::complex<double>>* sR_template,
-    const UnitCell* ucell,
-    const Parallel_Orbitals* paraV,
-    TwoCenterIntegrator* intor);
 
 template void TD_MovingGauge::get_D_k<std::complex<double>>(int K,
                                                             const ModuleBase::Vector3<double>& kvec_d,

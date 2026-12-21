@@ -340,15 +340,55 @@ void ZoneMath::set_connection(ZoneBlocks values)
     connection_ = std::move(values);
 }
 
+void ZoneMath::set_midpoint_connection(const ZoneMap& support, ZoneBlocks values)
+{
+    if (fields_.frame || !interval_.empty() || !connection_.empty() || midpoint_graph_
+        || support.kind() != graphs_.s.kind() || values.size() != static_cast<std::size_t>(support.size()))
+    {
+        throw std::invalid_argument("Invalid midpoint connection");
+    }
+    // Only a changed support needs its own stage table. Keep the arrival
+    // metric, physical Hamiltonian and their optimized transforms intact.
+    midpoint_graph_.reset(new ZoneMap(support));
+    const std::size_t width = std::min<std::size_t>(tile_width, shape_.points.size());
+    std::size_t capacity = 0;
+    for (const auto& pair : support.pairs())
+    {
+        const std::size_t nr = pair.images.size();
+        const std::size_t area = std::size_t(pair.rows) * pair.cols;
+        capacity = std::max(capacity, area * std::max(nr, width));
+        midpoint_phase_.pairs.emplace_back(nr * shape_.points.size());
+        auto& phases = midpoint_phase_.pairs.back();
+        for (std::size_t r = 0; r < nr; ++r)
+        {
+            const auto& image = pair.images[r];
+            const ZoneVector shift(image.x, image.y, image.z);
+            const Scalar gauge = field_factor(image, fields_.stage, fields_, false);
+            for (std::size_t k = 0; k < shape_.points.size(); ++k)
+            {
+                const double angle = (shape_.points[k] * shift) * ModuleBase::TWO_PI;
+                phases[k * nr + r] = std::polar(1.0, angle) * gauge;
+            }
+        }
+    }
+    for (auto& work : scratch_)
+    {
+        if (work.output.size() < capacity) { work.output.resize(capacity); }
+    }
+    connection_ = std::move(values);
+}
+
 void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot,const int* ids)
 {
     fold_blocks(graph, phase, values, slot, ids, false);
     // CN uses (H_left + H_right)/2. Add 2P in the private left scratch
-    // using the arriving S graph at the common stage phase. Never modify
+    // at the common stage phase on the actual derivative support. Never modify
     // the physical Hamiltonian used by energy, forces or the next step.
     if (slot == 4 && !connection_.empty())
     {
-        fold_blocks(graphs_.s, stage_s_, connection_, slot, ids, true);
+        const auto& support = midpoint_graph_ ? *midpoint_graph_ : graphs_.s;
+        const auto& phases = midpoint_graph_ ? midpoint_phase_ : stage_s_;
+        fold_blocks(support, phases, connection_, slot, ids, true);
     }
 }
 
@@ -715,7 +755,7 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
         for (auto& work : scratch_) { work.phase.resize(length); }
     }
     std::vector<DenseInterval> prepared(nk);
-    if (graphs_.s.kind() == ZoneBasis::Spinor && !fixed_right
+    if (!midpoint_graph_ && graphs_.s.kind() == ZoneBasis::Spinor && !fixed_right
         && startup::bind(connection_, shape_, graphs_, s, old_s, old_h, stage_s_.pairs, arrival_s_.pairs,
                          left_s_.pairs, left_h_.pairs, plane_.get(), threads_, prepared))
     {

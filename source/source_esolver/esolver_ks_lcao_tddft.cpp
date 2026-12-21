@@ -889,14 +889,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
         td_p->calculate_grad_overlap(this->pv, ucell, this->gd, this->orb_.cutoffs(),
                                      this->two_center_bundle_.overlap_orb.get());
     }
+    auto& setup_log = GlobalV::ofs_running;
     // Initialize the moving spatial gauge
     if (use_td_moving_gauge && istep > 0)
     {
         // Each ionic move can change the sparse pair/image topology.
         std::unique_ptr<module_rt::TD_MovingGauge> next(new module_rt::TD_MovingGauge());
-        auto* hamilt_lcao = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
-        const hamilt::HContainer<TR>* sR_template = hamilt_lcao->getSR();
-        next->init_DR(sR_template, &ucell, &this->pv, this->two_center_bundle_.overlap_orb.get());
+        const auto& cutoffs = this->orb_.cutoffs();
+        auto* overlap = this->two_center_bundle_.overlap_orb.get();
+        next->init_DR(this->gd, cutoffs, &ucell, &this->pv, overlap, setup_log);
         delete this->td_mg_;
         this->td_mg_ = next.release();
     }
@@ -935,7 +936,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
     {
         this->dmat.dm->cal_dmr(-1);
     }
-    ModuleBase::GlobalFunc::DONE(GlobalV::ofs_running, "INIT SCF");
+    ModuleBase::GlobalFunc::DONE(setup_log, "INIT SCF");
 
     // Initialize velocity operator for current calculation
     if (this->inp_->dft_plus_u && TD_info::out_current == 1

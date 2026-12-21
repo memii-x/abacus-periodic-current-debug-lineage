@@ -95,6 +95,7 @@ class ZoneMath
     void propose_interval(const ZoneBlocks& h, ZoneTrial& out);
     // The connection belongs to this electronic interval only.
     void set_connection(ZoneBlocks values);
+    void set_midpoint_connection(const ZoneMap& support, ZoneBlocks values);
     std::size_t interval_elements() const;
     int scalar_metrics() const;
     bool direct_scalar() const
@@ -139,6 +140,8 @@ class ZoneMath
     std::vector<DenseInterval> interval_;
     ZoneBlocks left_;
     ZoneBlocks connection_;
+    std::unique_ptr<ZoneMap> midpoint_graph_;
+    Table midpoint_phase_;
     Table stage_h_;
     Table stage_s_;
     Table arrival_h_;

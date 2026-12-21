@@ -8,8 +8,11 @@
 #include "source_hamilt/module_hcontainer/hcontainer_funcs.h"
 
 #include <complex>
+#include <iosfwd>
 #include <stdexcept>
 #include <vector>
+
+class Grid_Driver;
 
 namespace module_rt
 {
@@ -20,21 +23,12 @@ class TD_MovingGauge
     TD_MovingGauge() = default;
     ~TD_MovingGauge();
 
-    // Initialize the R-space derivative matrices D_R (x, y, z)
-    // using the provided sR_template for consistent sparse atomic pair topology
-    // D_{K,\mu\nu}(R) = <\phi_{\mu 0}|∂\phi_{\nu R}/∂\tau_K> where tau_K is the position of atom K
-    template <typename T_sR>
-    void init_DR(const hamilt::HContainer<T_sR>* sR_template,
-                 const UnitCell* ucell,
-                 const Parallel_Orbitals* paraV,
-                 TwoCenterIntegrator* intor);
-
-    // Update the R-space matrix D_R (x, y, z)
-    template <typename T_sR>
-    void update_DR(const hamilt::HContainer<T_sR>* sR_template,
-                   const UnitCell* ucell,
-                   const Parallel_Orbitals* paraV,
-                   TwoCenterIntegrator* intor);
+    // The derivative belongs to the unwrapped midpoint. Its images use the
+    // arriving cell labels, independently of the support of either endpoint.
+    void init_DR(const Grid_Driver& grid, const std::vector<double>& cutoffs,
+                 const UnitCell* ucell, const Parallel_Orbitals* paraV,
+                 TwoCenterIntegrator* intor, std::ofstream& log);
+    const std::vector<int>& midpoint_images() const { return midpoint_images_; }
 
     // Fourier transform D(R) to D(k)
     // Note: folding_HR performs an accumulation (+=) operation, need to ensure Dk matrices are zeroed before calling
@@ -78,6 +72,7 @@ class TD_MovingGauge
 
   private:
     int nat_ = 0;
+    std::vector<int> midpoint_images_;
 
     std::vector<hamilt::HContainer<double>*> DR_x_;
     std::vector<hamilt::HContainer<double>*> DR_y_;

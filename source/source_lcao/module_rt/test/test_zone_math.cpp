@@ -648,6 +648,80 @@ void check_moving_columns(bool weighted)
     for (int p = 0; p < 4; ++p) { EXPECT_NEAR(out.pauli[p], density[p], 2.e-12); }
 }
 
+TEST(ZoneMath, IndependentMidpointImagesUseStagePhaseOnlyInCN)
+{
+    using namespace module_rt;
+    const std::vector<int> cell{4, 1, 0, 0, 2, 2, 1, 0, 1, 0, 1, 0, 0, 0};
+    const std::vector<int> images{12, 1, 0, 0, 2, 2, 3, 0, 1, 0, 1, -1, -3, 0, 0, 0, 0, 1, 3, 0};
+    const ZoneMap map(2, cell, 0, ZoneBasis::Scalar);
+    const ZoneMap motion(2, images, 0, ZoneBasis::Scalar);
+    const ZoneGeometry graphs{map, map, map, map, map};
+    const ZonePhases fields{{1,0,0}, {.2,1,0}, {0,0,1}, 2., {.13,-.07,0}, {.31,.09,0}};
+    const ZoneBlocks h{.41, .18, .18, -.21};
+    const ZoneBlocks s{1., 0., 0., 1.};
+    const ZoneBlocks left{1., 0.};
+    const ZoneOperators op{h, s, h, s};
+    const ZoneDimensions shape{2, 1, 0, .23, {{.17,.06,0}}, {1.}, {}};
+    ZoneBlocks values;
+    motion.unpack({0., {0., .12}, 0., 0., 0., 0., 0., 0., 0., 0., {0., -.03}, 0.}, values);
+    const double theta = -2.0 * std::acos(-1.) * (.17 + 3. * .06) - 2. * (1.6 * .13 - 3. * .07);
+    const auto phase = std::polar(1., theta);
+    ZoneBlocks corrected = h;
+    corrected[1] += ZoneScalar(0., .24) * phase;
+    corrected[2] += ZoneScalar(0., -.06) * std::conj(phase);
+    const ZoneOperators explicit_cn{h, s, corrected, s};
+    ZoneMath reference(shape, graphs, fields);
+    ZoneTrial expected;
+    reference.propose(explicit_cn, left, expected);
+    ZoneMath solver(shape, graphs, fields);
+    solver.set_midpoint_connection(motion, values);
+    ZoneTrial direct;
+    solver.propose(op, left, direct);
+    solver.bind_interval(s, h, s, left, false);
+    ZoneTrial cached;
+    solver.propose_interval(h, cached);
+    for (const auto* trial : {&direct, &cached})
+    {
+        ASSERT_EQ(trial->coefficients.size(), 2u);
+        EXPECT_LT(std::abs(trial->coefficients[0] - expected.coefficients[0]), 1.e-13);
+        EXPECT_LT(std::abs(trial->coefficients[1] - expected.coefficients[1]), 1.e-13);
+        EXPECT_NEAR(trial->energies[0], expected.energies[0], 1.e-13);
+    }
+}
+
+TEST(ZoneMath, SpinorMidpointWithAdditionalImagesMatchesPaddedReference)
+{
+    using namespace module_rt;
+    const ZoneMap small(2, {4,1, 0,0,2,2,1, 0,1,0,1, 0,0,0}, 0);
+    const ZoneMap large(2, {12,1, 0,0,2,2,3, 0,1,0,1, 0,0,0, -1,0,0, 1,0,0}, 0);
+    const ZoneGeometry graphs{small, small, small, small, small};
+    const ZoneGeometry padded{small, large, small, large, small};
+    const ZonePhases fields{{1,.2,0}, {0,1,0}, {0,0,1}, 2., {.13,-.02,0}, {.17,.01,.07}};
+    const ZoneDimensions shape{2, 1, 0, .07, {{0,0,0},{.5,0,0},{0,.5,0},{.5,.5,0}}, {.25,.25,.25,.25}, {}};
+    const ZoneBlocks h{.17, .08, .08, -.11};
+    const ZoneBlocks s{1., 0., 0., 1.};
+    const ZoneBlocks left{1.,0., 1.,0., 1.,0., 1.,0.};
+    ZoneBlocks motion;
+    ZoneBlocks identity;
+    large.unpack({0.,0.,0.,0., {0.,.09},0.,0.,{0.,.09}, {0.,-.09},0.,0.,{0.,-.09}}, motion);
+    large.unpack({1.,0.,0.,1., 0.,0.,0.,0., 0.,0.,0.,0.}, identity);
+    ZoneMath full(shape, padded, fields, true, true);
+    full.set_connection(motion);
+    full.bind_interval(identity, h, identity, left, false);
+    ZoneMath separate(shape, graphs, fields, true, true);
+    separate.set_midpoint_connection(large, motion);
+    separate.bind_interval(s, h, s, left, false);
+    ZoneTrial expected;
+    ZoneTrial actual;
+    full.propose_interval(h, expected);
+    separate.propose_interval(h, actual);
+    ASSERT_EQ(expected.coefficients.size(), actual.coefficients.size());
+    for (std::size_t i = 0; i < expected.coefficients.size(); ++i)
+    {
+        EXPECT_LT(std::abs(actual.coefficients[i] - expected.coefficients[i]), 1.e-12);
+    }
+}
+
 TEST(ZoneMath, MovingVariableWidthWeightedPolarAndDensity)
 {
     check_moving_columns(true);
