@@ -35,6 +35,17 @@ inline RTForcePolicy rt_force_policy(const Input_para& input, bool mobile, int l
     }
     return {true, false};
 }
+
+// The default can also keep the mean in an external field. Preserve the
+// requested convention and its effective action independently.
+inline int checkpoint_force_mode(const Input_para& input, const char* request)
+{
+    const int raw = raw_force_request(request);
+    if (raw < 0) { return -1; }
+    const auto policy = rt_force_policy(input, true, raw, raw);
+    if (policy.keep_raw) { return 1; }
+    return policy.remove_mean ? 0 : 2;
+}
 } // namespace LCAO_domain
 
 #endif

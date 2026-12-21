@@ -9,6 +9,8 @@
 #include "fstream"
 #include "esolver_ks_lcao_tddft.h"
 #include "source_lcao/force_stress_lcao.h"
+#include "source_lcao/rt_force_policy.h"
+#include <sys/stat.h>
 
 #include <cmath>
 #include <algorithm>
@@ -43,6 +45,7 @@
 //------LCAO HSolver ElecState-------
 #include "source_estate/elecstate_tools.h"
 #include "source_io/module_wf/wfc_nao_tar.h"
+#include "source_io/module_restart/td_generation.h"
 #include "source_estate/module_charge/charge_write_scope.h"
 #include "source_estate/module_charge/chg_atomic.h"
 #include "source_estate/module_charge/chg_routine.h"
@@ -339,16 +342,34 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             throw std::invalid_argument("Mobile RT electronic and ionic checkpoint clocks disagree");
         }
     }
-    else if (inp.mdp.md_restart)
+    else if (ModuleIO::TDGeneration::ordinary(inp) || (inp.mdp.md_restart && this->use_td_moving_gauge))
     {
-        td_field_manager_->read_restart(read_dir);
+        std::ifstream marker(read_dir + "Restart_md.txt");
+        ModuleIO::TDGeneration generation;
+        if (generation.read(marker))
+        {
+            const char* raw = std::getenv("ABACUS_RT_KEEP_RAW_FORCE");
+            const int force_mode = LCAO_domain::checkpoint_force_mode(inp, raw);
+            int mismatch = !this->use_td_moving_gauge || generation.connection != moving_option - 1
+                || generation.stride != inp.estep_per_md || generation.spins != inp.nspin
+                || generation.force != force_mode || !module_rt::zone_policy::density_checkpoint(inp);
+#ifndef __MPI
+            mismatch = 1;
+#endif
+            Parallel_Reduce::reduce_max(mismatch);
+            if (mismatch)
+            {
+                throw std::invalid_argument("Incompatible moving PBE restart mode, stride, spin or force convention");
+            }
+            td_field_manager_->read_restart(marker);
+        }
+        else
+        {
+            td_field_manager_->read_restart(read_dir);
+        }
         if (this->use_td_moving_gauge)
         {
-            // Ordinary mobile checkpoints keep the two clocks separately.
-            std::ifstream marker(read_dir + "Restart_md.txt");
-            int md_step = 0;
-            int mismatch = !(marker >> md_step) || md_step < 0
-                || td_field_manager_->current_step() != 1LL * md_step * inp.estep_per_md;
+            int mismatch = td_field_manager_->current_step() != 1LL * generation.step * inp.estep_per_md;
             Parallel_Reduce::reduce_max(mismatch);
             if (mismatch)
             {
@@ -356,8 +377,31 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             }
         }
     }
+    else if (inp.mdp.md_restart)
+    {
+        td_field_manager_->read_restart(read_dir);
+    }
     const bool is_world_root = GlobalV::MY_RANK == 0;
     const std::string& output_dir = PARAM.globalv.global_out_dir;
+    int collision = 0;
+    if (is_world_root)
+    {
+        std::ifstream prior(output_dir + "Restart_md.txt");
+        std::string step;
+        std::string temperature;
+        std::string tag;
+        if ((prior >> step >> temperature >> tag) && tag == "RT_PBE_1")
+        {
+            struct stat from = {};
+            struct stat to = {};
+            const bool same = stat(read_dir.c_str(), &from) == 0 && stat(output_dir.c_str(), &to) == 0
+                && from.st_dev == to.st_dev && from.st_ino == to.st_ino;
+            collision = !inp.mdp.md_restart || !same || !this->use_td_moving_gauge
+                || inp.out_wfc_lcao != 2 || inp.out_app_flag || inp.out_freq_td <= 0;
+        }
+    }
+    Parallel_Reduce::reduce_max(collision);
+    if (collision) { throw std::runtime_error("Output contains a committed PBE generation. Use a fresh output directory."); }
     if (inp.out_efield && is_world_root)
     {
         ModuleIO::prepare_td_field_output(output_dir, td_field_manager_->fields().size(), inp.mdp.md_restart);
@@ -1482,7 +1526,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                                     : cumulative ? Update(correction, Update::Progress::SinceStart)
                                     : Update(correction, fit_start);
     module_charge::DirectDensity* direct = enabled ? &direct_step : nullptr;
-    const std::string& endpoint_directory = PARAM.globalv.global_out_dir;
+    const auto& directories = PARAM.globalv;
+    const std::string& endpoint_directory = directories.global_out_dir;
     // A diagnostic run can retain the actual input/output pairs for
     // offline comparisons without modifying the iteration or its state.
     const char* sample = std::getenv("ABACUS_RT_FIT_SAMPLE");
@@ -1520,7 +1565,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     const module_rt::ScalarEndpoint endpoint{this->totstep, input.estep_per_md, input.td_dt, ucell,
                                               state_field, gaussian ? &seed : nullptr};
     const bool restored = state_actions[0] && module_rt::load_scalar_input(
-        input.read_file_dir, endpoint, *this->pw_rhod, this->chr.rho, this->CE);
+        directories.global_readin_dir, endpoint, *this->pw_rhod, this->chr.rho, this->CE);
     if (restored)
     {
         // iter_init must see the original SCF input for both the Harris
@@ -1530,6 +1575,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     }
     else if (state_actions[0])
     {
+        std::ifstream marker(directories.global_readin_dir + "Restart_md.txt");
+        ModuleIO::TDGeneration generation;
+        if (generation.read(marker))
+        {
+            throw std::runtime_error("Missing committed RT input density history");
+        }
         scf_log << "RT_INPUT_LEGACY step=" << this->totstep
                 << " missing density history; replay may differ from a continuous trajectory\n";
     }
@@ -1965,6 +2016,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     if (frame)
     {
         frame->allow(input.nspin == 1 && state_actions[1] && conv_esolver && estep + 1 == estep_max);
+        if (restored)
+        {
+            const auto marker_path = endpoint_directory + "Restart_md.txt";
+            int existing = std::ifstream(marker_path).good();
+            Parallel_Reduce::reduce_max(existing);
+            if (existing) { frame->protect_generation(this->totstep); }
+        }
     }
 #endif
     this->after_scf(ucell, totstep, conv_esolver);

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Small data-only tests for the shipped restart inspector. No job, BLAS or solver."""
 import runpy
+import subprocess
+import sys
 import struct
 import tarfile
 import tempfile
@@ -22,6 +24,65 @@ class RestartInspector(unittest.TestCase):
 
     def check(self, spin):
         return restart["wave_files"](self.path, 5, 2, spin, 1, self.coords)
+
+    def test_generation_ignores_later_intermediate_outputs(self):
+        marker = "1 0.002 RT_PBE_1 5 5 1 1 1 4\n5 4 2 0.2 0\n0 0 0\n1 2 3\n"
+        (self.path/"Restart_td.txt").write_text("6 5 2 0.2 0\n")
+        (self.path/"ABACUS-CHARGE-DENSITY.restart").write_bytes(b"later")
+        (self.path/"Restart_density_5.bin").write_bytes(b"history")
+        committed = self.path/"Restart_g5-CHARGE-DENSITY.restart"
+        committed.write_bytes(b"left")
+        read = restart["read_generation"]
+        field, charge, scale, mode = read(self.path, marker, 5, 1)
+        self.assertEqual((charge, scale, mode), (committed, 1, 1))
+        self.assertTrue(field.startswith("5 4 2 "))
+        committed.write_bytes(b"bad")
+        with self.assertRaisesRegex(SystemExit, "charge backup"):
+            read(self.path, marker, 5, 1)
+        with self.assertRaisesRegex(SystemExit, "field clock"):
+            read(self.path, marker.replace("5 4 2", "6 5 2"), 5, 1)
+
+    def test_generation_requires_history_even_without_charge(self):
+        read = restart["read_generation"]
+        self.assertIsNone(read(self.path, "1\n0.002\n", 5, 2))
+        marker = "1 0.002 RT_PBE_1 5 5 2 1 0 0\n5 4 2 0.2 0\n0 0 0\n1 2 3\n"
+        with self.assertRaisesRegex(SystemExit, "Restart_density"):
+            read(self.path, marker, 5, 2)
+        (self.path/"Restart_density_5.bin").write_bytes(b"history")
+        self.assertIsNone(read(self.path, marker, 5, 2)[1])
+        for bad in ("1", "1 0.002", marker.replace("PBE_1", "PBE_9"), marker.replace("5 5 2", "6 5 2")):
+            with self.assertRaises(SystemExit):
+                read(self.path, bad, 5, 2)
+
+    def test_stage_committed_parent_after_later_electronic_dump(self):
+        parent = self.path/"parent"
+        child = self.path/"next"
+        out = parent/"OUT.ABACUS"
+        (out/"WFC").mkdir(parents=True)
+        (out/"STRU").mkdir()
+        inp = ("suffix ABACUS\nesolver_type tddft\nmd_type nve\ntd_stype 2\n"
+               "out_wfc_lcao 2\nnspin 1\nnbands 1\nestep_per_md 5\nsmearing_method fixed\n")
+        (parent/"INPUT").write_text(inp)
+        (out/"INPUT.info").write_text(inp)
+        (parent/"KPT").write_text("K_POINTS\n0\nGamma\n2 1 1 0 0 0\n")
+        (out/"KPT.info").write_text("nkstot now = 2\n")
+        (out/"STRU"/"STRU_MD_1").write_text("structure")
+        (out/"Restart_td.txt").write_text("6 5 2 0.2 0\n")
+        (out/"Restart_md.txt").write_text("1 0.002 RT_PBE_1 5 5 1 1 1 4\n5 4 2 0.2 0\n0 0 0\n1 2 3\n")
+        (out/"Restart_g5-CHARGE-DENSITY.restart").write_bytes(b"left")
+        (out/"ABACUS-CHARGE-DENSITY.restart").write_bytes(b"later")
+        header = struct.pack("<11i", 0x52544432, 5, 2, 3, 4, 1, 1, 0, 5, 5, 2)
+        (out/"Restart_density_5.bin").write_bytes(header + bytes(8*(14+10+24)))
+        self.write(1, True)
+        self.tar.rename(out/"WFC"/self.tar.name)
+        command = [sys.executable, "-B", str(tool), str(child), "4"]
+        subprocess.run(command+["--check"], cwd=parent, check=True)
+        self.assertFalse(child.exists())
+        subprocess.run(command, cwd=parent, check=True)
+        self.assertEqual((child/"TD10_FORCE_MODE").read_text().strip(), "1")
+        self.assertTrue((child/"seed"/"Restart_td.txt").read_text().startswith("5 4 2 "))
+        self.assertEqual((child/"seed"/"Restart_g5-CHARGE-DENSITY.restart").read_bytes(), b"left")
+        self.assertFalse((child/"seed"/"ABACUS-CHARGE-DENSITY.restart").exists())
 
     def write(self, spin, packed, renumber=False, swap=False):
         tags = {1: [""], 2: ["s1", "s2"], 4: ["s4"]}[spin]

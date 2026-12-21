@@ -38,6 +38,8 @@ class FrameOutput
     void allow(bool enable) { allowed_ = enable; }
     bool available() const { return allowed_ && !archive_; }
     bool pending() const { return bool(archive_); }
+    void protect_generation(int step) { protected_step_ = step; }
+    bool protected_generation(int step) const { return protected_step_ >= 0 && protected_step_ == step; }
 
     // The density writer runs on the pool root. Other ranks hold an
     // empty action but enter the same completion vote before the archive.
@@ -84,6 +86,7 @@ class FrameOutput
 
     FrameOutput* previous_;
     bool allowed_ = false;
+    int protected_step_ = -1;
     bool ready() const { return !awaiting_density_ && !density_failed_ && !clock_failed_; }
     bool clock_failed_ = false;
     bool awaiting_density_ = false;

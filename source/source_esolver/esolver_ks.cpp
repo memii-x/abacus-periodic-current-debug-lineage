@@ -3,6 +3,9 @@
 #include <cstdlib>
 #include <cstring>
 #include "esolver_ks.h"
+#include "source_io/module_restart/td_generation.h"
+#include <fstream>
+#include <stdexcept>
 #include "source_base/matrix.h"
 #include "source_base/timer_wrapper.h"
 
@@ -111,6 +114,29 @@ void ESolver_KS::before_all_runners(BaseCell& basecell, const Input_para& inp)
     init_rho_cfg.suffix = inp.suffix;
     init_rho_cfg.esolver_type = inp.esolver_type;
     init_rho_cfg.global_readin_dir = PARAM.globalv.global_readin_dir;
+    if (ModuleIO::TDGeneration::ordinary(inp))
+    {
+        const auto& directory = init_rho_cfg.global_readin_dir;
+        std::ifstream marker(directory + "Restart_md.txt");
+        ModuleIO::TDGeneration generation;
+        if (generation.read(marker))
+        {
+            if (generation.charge_bytes)
+            {
+                init_rho_cfg.suffix = generation.charge_prefix();
+                const auto path = directory + init_rho_cfg.suffix + "-CHARGE-DENSITY.restart";
+                std::ifstream backup(path, std::ios::binary | std::ios::ate);
+                if (!backup || static_cast<std::streamoff>(backup.tellg()) != generation.charge_bytes)
+                {
+                    throw std::runtime_error("Missing or truncated committed RT charge backup");
+                }
+            }
+            else if (inp.init_chg != "atomic")
+            {
+                throw std::invalid_argument("A generation without charge backup requires init_chg atomic");
+            }
+        }
+    }
     init_rho_cfg.nelec = inp.nelec;
     init_rho_cfg.nbands = inp.nbands;
     init_rho_cfg.test_charge = inp.test_charge;

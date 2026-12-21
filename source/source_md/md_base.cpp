@@ -3,8 +3,10 @@
 #include "source_cell/unitcell.h"
 #include "source_cell/print_cell.h"
 #include "source_base/parallel_reduce.h"
+#include "source_io/module_restart/td_generation.h"
 #include <cstdio>
 #include <fstream>
+#include <sstream>
 #include <limits>
 #include <stdexcept>
 #ifdef __MPI
@@ -281,6 +283,98 @@ void MD_base::write_mobile_restart(const std::string& directory, const std::stri
     Parallel_Reduce::reduce_max(failed);
 #endif
     if (failed) { throw std::runtime_error("Cannot commit mobile RT structure and clock"); }
+}
+
+// Called by the root after the force, both kicks, the structure write and
+// all deferred electronic writers. Later SCF steps can truncate the ordinary
+// backup in place, so the committed bytes cannot be a hard link to it.
+void MD_base::write_spatial_restart(const std::string& directory, const std::string& charge_prefix,
+                                    int stride, int spins, int connection, int force_mode) const
+{
+    ModuleIO::TDGeneration generation;
+    generation.step = step_ + step_rst_;
+    const long long q = 1LL * generation.step * stride;
+    if (q <= 0 || q > std::numeric_limits<int>::max() || !std::isfinite(md_tfirst) || force_mode < 0)
+    {
+        throw std::invalid_argument("Invalid electronic checkpoint step");
+    }
+    generation.q = static_cast<int>(q);
+    const std::string density = directory + "Restart_density_" + std::to_string(q) + ".bin";
+    std::ifstream history(density, std::ios::binary);
+    std::ifstream clock(directory + "Restart_td.txt");
+    int format = 0;
+    int saved_step = 0;
+    history.read(reinterpret_cast<char*>(&format), sizeof(format));
+    history.read(reinterpret_cast<char*>(&saved_step), sizeof(saved_step));
+    const bool supported = spins == 2 ? format == 0x52544434 : format == 0x52544432 || format == 0x52544433;
+    if (!history || !supported || saved_step != q || !clock)
+    {
+        throw std::runtime_error("Missing or mismatched moving PBE checkpoint component");
+    }
+    std::string line;
+    std::ostringstream rows;
+    int count = 0;
+    while (std::getline(clock, line))
+    {
+        const auto body = line.substr(0, line.find('#'));
+        if (body.find_first_not_of(" \r\t") == std::string::npos) { continue; }
+        std::istringstream row(body);
+        if (count == 0)
+        {
+            int right = 0;
+            int left = 0;
+            int gauge = 0;
+            int source = 0;
+            double dt = 0.0;
+            if (!(row >> right >> left >> gauge >> dt >> source) || right != q || left != q - 1
+                || gauge != 2 || source != 0 || !std::isfinite(dt) || dt <= 0.0)
+            {
+                throw std::runtime_error("Incompatible PBE generation field clock");
+            }
+        }
+        else
+        {
+            double value = 0.0;
+            for (int i = 0; i < 3; ++i)
+            {
+                if (!(row >> value) || !std::isfinite(value)) { throw std::runtime_error("Invalid field vector"); }
+            }
+        }
+        row >> std::ws;
+        if (!row.eof()) { throw std::runtime_error("Unexpected PBE field data"); }
+        rows << line << '\n';
+        ++count;
+    }
+    if (clock.bad() || count != 3 || !rows) { throw std::runtime_error("Incomplete PBE field clock"); }
+    if (!charge_prefix.empty())
+    {
+        if (charge_prefix == generation.charge_prefix()) { throw std::invalid_argument("Reserved RT charge name"); }
+        const std::string tail = "-CHARGE-DENSITY.restart";
+        std::ifstream source(directory + charge_prefix + tail, std::ios::binary | std::ios::ate);
+        generation.charge_bytes = static_cast<std::streamoff>(source.tellg());
+        source.seekg(0);
+        const std::string path = directory + generation.charge_prefix() + tail;
+        std::ofstream copy(path, std::ios::binary);
+        copy << source.rdbuf();
+        const auto copied = static_cast<std::streamoff>(copy.tellp());
+        copy.close();
+        if (generation.charge_bytes <= 0 || !source || !copy || copied != generation.charge_bytes)
+        {
+            throw std::runtime_error("Cannot preserve the moving PBE charge backup");
+        }
+    }
+    const std::string path = directory + "Restart_md.txt";
+    const std::string temp = path + ".part";
+    std::ofstream out(temp);
+    out << std::setprecision(std::numeric_limits<double>::max_digits10)
+        << generation.step << ' ' << md_tfirst << ' '
+        << "RT_PBE_1 " << q << ' ' << stride << ' ' << spins << ' ' << connection << ' '
+        << force_mode << ' ' << generation.charge_bytes << '\n' << rows.str();
+    out.close();
+    if (!out || clock.bad() || std::rename(temp.c_str(), path.c_str()) != 0)
+    {
+        throw std::runtime_error("Cannot publish the moving PBE checkpoint");
+    }
 }
 
 void MD_base::restart(const std::string& global_readin_dir)

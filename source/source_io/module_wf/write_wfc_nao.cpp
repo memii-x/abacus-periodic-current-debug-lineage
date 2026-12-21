@@ -332,7 +332,8 @@ void write_wfc_nao_to_dir(const std::string& dir,
                          const int istep,
                          const bool ordinary_grid)
 {
-    if (!out_type)
+    const auto* publication = wfc_tar::FrameOutput::current();
+    if (!out_type || (publication && publication->protected_generation(istep)))
     {
         return;
     }

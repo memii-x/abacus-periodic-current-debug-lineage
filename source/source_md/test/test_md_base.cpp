@@ -3,6 +3,7 @@
 #include "source_cell/domain_decomposition.h"
 #include "source_esolver/esolver_lj.h"
 #include "source_io/module_parameter/input_parameter.h"
+#include "source_io/module_restart/td_generation.h"
 #include "source_md/md_func.h"
 #include "source_md/verlet.h"
 
@@ -62,6 +63,52 @@ TEST_F(BathTemperatureTest, DefaultEndpointUsesSuppliedVelocities)
     // Two unit masses moving oppositely have three internal degrees of freedom.
     const double expected = 2.0 * speed * speed / 3.0;
     EXPECT_NEAR(rescale_at_midpoint(""), expected, 1e-14);
+}
+
+TEST_F(BathTemperatureTest, CommitMovingPbeOnlyWithMatchingClockAndPrivateCharge)
+{
+    input.mdp.md_type = "nve";
+    Verlet integrator(input.mdp, false, true, 0, cell);
+    const std::string prefix = "td_generation_test_";
+    const std::string marker = prefix + "Restart_md.txt";
+    const std::string field = prefix + "Restart_td.txt";
+    const std::string charge = prefix + "sample-CHARGE-DENSITY.restart";
+    const auto history = [&](int q) {
+        const auto name = prefix + "Restart_density_" + std::to_string(q) + ".bin";
+        std::ofstream out(name, std::ios::binary);
+        const int header[] = {0x52544432, q};
+        out.write(reinterpret_cast<const char*>(header), sizeof(header));
+    };
+    integrator.step_ = 1;
+    integrator.step_rst_ = 0;
+    history(5);
+    std::ofstream(field) << "5 4 2 0.2 0\n0 0 0\n1 2 3\n";
+    std::ofstream(charge) << "old";
+    integrator.write_spatial_restart(prefix, "sample", 5, 1, 1, 1);
+    integrator.step_ = 2;
+    history(10);
+    std::ofstream(charge) << "later";
+    for (const auto* bad : {"9 8 2", "10 8 2", "10 9 1"})
+    {
+        std::ofstream(field) << bad << " 0.2 0\n0 0 0\n1 2 3\n";
+        EXPECT_THROW(integrator.write_spatial_restart(prefix, "sample", 5, 1, 1, 1), std::runtime_error);
+    }
+    ModuleIO::TDGeneration generation;
+    std::ifstream in(marker);
+    ASSERT_TRUE(generation.read(in));
+    EXPECT_EQ(5, generation.q);
+    EXPECT_EQ(1, generation.force);
+    EXPECT_EQ(3, generation.charge_bytes);
+    in.close();
+    const std::string saved = prefix + generation.charge_prefix() + "-CHARGE-DENSITY.restart";
+    std::string bytes;
+    std::ifstream(saved) >> bytes;
+    EXPECT_EQ("old", bytes);
+    for (const auto& path : {field, marker, charge, saved, prefix + "Restart_density_5.bin",
+                             prefix + "Restart_density_10.bin"})
+    {
+        std::remove(path.c_str());
+    }
 }
 
 TEST_F(BathTemperatureTest, RestartResolvesDefaultAfterLoadingInitialTemperature)

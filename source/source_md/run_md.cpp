@@ -2,6 +2,7 @@
 #include "source_io/module_energy/rt_eig_stream.h"
 #include "source_lcao/module_rt/endpoint_banks.h"
 #include "source_lcao/module_rt/zone_policy.h"
+#include "source_lcao/rt_force_policy.h"
 #include "source_base/spatial_kernel_scope.h"
 #include "source_basis/module_pw/stick_scope.h"
 #include <chrono>
@@ -142,6 +143,12 @@ void md_line(MDCell& mdcell,
         && input.basis_type == "lcao" && input.td_stype == 2 && (input.nspin == 1 || input.nspin == 2)
         && (input.out_wfc_lcao == 2 || mdp.md_restart);
     const bool scalar_td = spatial_td && input.nspin == 1;
+    const char* connection = std::getenv("ABACUS_RT_MOVING_GAUGE_PROBE");
+    bool generation = false;
+#ifdef __MPI
+    generation = spatial_td && connection && module_rt::zone_policy::density_checkpoint(input)
+        && input.out_wfc_lcao == 2 && !input.out_app_flag && input.out_freq_td > 0 && !input.init_vecpot_file;
+#endif
     const char* exchange = std::getenv("ABACUS_RT_FFT_EXCHANGE");
     int shared = 0;
     if (exchange && scalar_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1)
@@ -277,7 +284,8 @@ void md_line(MDCell& mdcell,
                                mdrun->virial);
         }
 
-        if (param_in.mdp.md_restartfreq > 0
+        const bool replay = generation && mdp.md_restart && mdrun->step_ == 0;
+        if (!replay && param_in.mdp.md_restartfreq > 0
             && (mdrun->step_ + mdrun->step_rst_) % param_in.mdp.md_restartfreq == 0)
         {
             if (mdcell.has_backing_unitcell())
@@ -312,15 +320,26 @@ void md_line(MDCell& mdcell,
                         {
                             unitcell::write_collinear_td_restart(file.str(), mdcell.backing_unitcell());
                         }
+                        const long long q = 1LL * (mdrun->step_ + mdrun->step_rst_) * input.estep_per_md;
+                        if (generation && q > 0 && q % input.out_freq_td == 0)
+                        {
+                            const std::string charge = input.out_chg[0] == -1 ? "" : input.suffix;
+                            const int scale = connection[0] == '1' ? 1 : 0;
+                            const char* raw = std::getenv("ABACUS_RT_KEEP_RAW_FORCE");
+                            const int convention = LCAO_domain::checkpoint_force_mode(input, raw);
+                            mdrun->write_spatial_restart(param_in.globalv.global_out_dir, charge,
+                                                        input.estep_per_md, input.nspin, scale, convention);
+                        }
                     }
-                    catch (const std::exception&)
+                    catch (const std::exception& error)
                     {
+                        std::fprintf(stderr, "RT checkpoint: %s\n", error.what());
                         failed = 1;
                     }
                 }
                 Parallel_Reduce::reduce_max(failed);
                 if (failed) { throw std::runtime_error("Cannot write spatial TD restart " + file.str()); }
-                mdrun->write_restart(param_in.globalv.global_out_dir);
+                if (!generation) { mdrun->write_restart(param_in.globalv.global_out_dir); }
             }
             else
             {

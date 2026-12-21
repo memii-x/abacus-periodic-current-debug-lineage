@@ -15,9 +15,12 @@ TEST(RTForcePolicy, ExplicitAndConsistent)
     EXPECT_EQ(1, raw_force_request("1"));
     EXPECT_EQ(-1, raw_force_request(""));
     EXPECT_EQ(-1, raw_force_request("10"));
+    EXPECT_EQ(0, checkpoint_force_mode(input, nullptr));
+    EXPECT_EQ(1, checkpoint_force_mode(input, "1"));
     EXPECT_TRUE(rt_force_policy(input, true, 0, 0).remove_mean);
     EXPECT_FALSE(rt_force_policy(input, true, 1, 1).remove_mean);
     input.gate_flag = true;
+    EXPECT_EQ(2, checkpoint_force_mode(input, "0"));
     EXPECT_FALSE(rt_force_policy(input, true, 0, 0).remove_mean);
     input.gate_flag = false;
     input.efield_flag = true;

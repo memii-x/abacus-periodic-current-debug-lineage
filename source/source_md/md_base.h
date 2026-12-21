@@ -73,6 +73,9 @@ class MD_base
     void write_mobile_restart(const std::string& directory, const std::string& structure,
                               int electronic_steps, int release_step) const;
 
+    void write_spatial_restart(const std::string& directory, const std::string& charge_prefix,
+                               int stride, int spins, int connection, int force_mode) const;
+
     /**
      * @brief restart MD when md_restart is true
      *

@@ -4,6 +4,8 @@
 #include "source_base/tool_quit.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
+#include "source_io/module_restart/td_generation.h"
+#include <fstream>
 namespace ModuleIO
 {
 /// @note Here para.inp has been synchronized of all ranks.
@@ -124,7 +126,14 @@ void ReadInput::set_global_dir(const Input_para& inp, System_para& sys, const St
     {
         int istep = current_md_step(sys.global_readin_dir);
 
-        if (ModuleRT::mobile_imaginary_rt(inp))
+        bool spatial = false;
+        if (TDGeneration::ordinary(inp))
+        {
+            std::ifstream marker(sys.global_readin_dir + "Restart_md.txt");
+            TDGeneration generation;
+            spatial = generation.read(marker);
+        }
+        if (ModuleRT::mobile_imaginary_rt(inp) || spatial)
         {
             sys.global_in_stru = sys.global_readin_dir + "STRU/STRU_MD_" + std::to_string(istep);
         }

@@ -271,6 +271,40 @@ def native_files(out,q):
     print("RTHSEND4: use the same %d MPI ranks, %d x %d matrix grid and original nb2d."%(len(shards),rows,cols))
     return list(shards.values())
 
+def read_generation(out, marker, stride, spin):
+    """Select only the immutable payload named by the ordinary NVE commit."""
+    lines=marker.splitlines()
+    row=lines[0].split() if lines else []
+    if len(row)==1:
+        require(len(marker.split())==2 and math.isfinite(float(marker.split()[1])),
+                "Invalid legacy MD checkpoint.")
+        return None
+    require(len(row)==9 and row[2]=="RT_PBE_1","Unknown or incomplete PBE generation.")
+    try:
+        q,saved_stride,channels,connection,force,size=map(int,row[3:])
+        step=int(row[0])
+        temperature=float(row[1])
+    except ValueError:
+        raise SystemExit("Invalid PBE generation numbers.")
+    require(step>0 and math.isfinite(temperature) and saved_stride==stride>0 and q==step*stride
+            and channels==spin and spin in (1,2) and connection in (0,1) and force in (0,1,2) and size>=0,
+            "Incompatible PBE checkpoint generation.")
+    clock="\n".join(lines[1:])+"\n"
+    values=[fields(line) for line in lines[1:] if fields(line)]
+    require([len(v) for v in values]==[5,3,3] and values[0][:3]==[str(q),str(q-1),"2"]
+            and values[0][-1]=="0","Invalid embedded field clock.")
+    try:
+        valid=all(math.isfinite(float(w)) for row in values for w in row) and float(values[0][3])>0
+    except ValueError:
+        valid=False
+    require(valid,"Invalid embedded field data.")
+    present(out/("Restart_density_%d.bin"%q))
+    charge=None
+    if size:
+        charge=present(out/("Restart_g%d-CHARGE-DENSITY.restart"%q))
+        require(charge.stat().st_size==size,"Wrong committed charge backup size.")
+    return clock,charge,connection,force
+
 def prepare():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("destination",type=Path,help="new directory, for example ../next")
@@ -353,12 +387,24 @@ def prepare():
     m=re.search(r"nkstot\s+now\s*=\s*(\d+)",text(out/"KPT.info"))
     require(m and int(m.group(1))>0,"Cannot infer the actual number of k points from KPT.info.")
     nk=int(m.group(1))
-    files=[present(out/x) for x in ("Restart_md.txt","Restart_td.txt")]
-    charge=out/(suffix+"-CHARGE-DENSITY.restart")
-    if not native or charge.exists():
-        files.append(present(charge))
-    step=int(text(files[0]).split()[0])
-    clock=next((fields(x) for x in text(files[1]).splitlines() if fields(x)),[])
+    mdfile=out/"Restart_md.txt"
+    marker=text(mdfile)
+    files=[]
+    step=int(marker.split()[0])
+    generation=None
+    if not native and not args.fixed_frame and spin in (1,2):
+        generation=read_generation(out,marker,int(info["estep_per_md"]),spin)
+    if generation:
+        field,charge,connection,force=generation
+        if charge:
+            files.append(charge)
+        print("Committed RT_PBE_1. Preserve ABACUS_RT_MOVING_GAUGE_PROBE=%d."%connection)
+    else:
+        field=text(out/"Restart_td.txt")
+        charge=out/(suffix+"-CHARGE-DENSITY.restart")
+        if not native or charge.exists():
+            files.append(present(charge))
+    clock=next((fields(x) for x in field.splitlines() if fields(x)),[])
     q=step*int(info["estep_per_md"])
     require(q>0 and len(clock)>=3 and list(map(int,clock[:3]))==[q,q-1,2],
             "Missing or mismatched ionic and electronic checkpoints.")
@@ -414,7 +460,9 @@ def prepare():
                     match=re.search(r"\bkeep_raw=([01])\b",line)
                     require(match,"Invalid force policy marker")
                     modes.add(match[1])
-    require(len(modes)<2,"More than one force policy in the parent log.")
+    if generation:
+        modes.add("1" if force==1 else "0")
+    require(len(modes)<2,"Conflicting force policies in the parent log or checkpoint.")
     if modes:
         print("Carry forward force convention keep_raw="+next(iter(modes)))
     else:
@@ -428,7 +476,7 @@ def prepare():
             return value
         old=(base/value).resolve()
         return Path(os.path.relpath(old,dest)).as_posix()+"/"
-    updates={"md_nstep":str(args.frames),"md_restart":"1","init_chg":"atomic" if args.fixed_frame or native else "file",
+    updates={"md_nstep":str(args.frames),"md_restart":"1","init_chg":"atomic" if args.fixed_frame or native or not charge else "file",
              "init_wfc":"file binary","read_file_dir":"./seed/","stru_file":"STRU",
              "kpoint_file":"KPT","pseudo_dir":resource("pseudo_dir"),"orbital_dir":resource("orbital_dir")}
     for key in ("pseudo_dir","orbital_dir"):
@@ -444,6 +492,9 @@ def prepare():
         (seed/"STRU").mkdir()
         for f in files+waves+[geom]:
             shutil.copyfile(str(f),str(seed/f.relative_to(out)))
+        require(text(mdfile)==marker,"Parent checkpoint changed while staging.")
+        (seed/"Restart_md.txt").write_bytes(marker.encode())
+        (seed/"Restart_td.txt").write_bytes(field.encode())
         shutil.copyfile(str(geom),str(seed/geom.name))
         shutil.copyfile(str(geom),str(folder/"STRU"))
         shutil.copyfile(str(kpt),str(folder/"KPT"))
