@@ -10,8 +10,8 @@
 
 namespace ModuleGint
 {
-// One solver owns the history. The force frame (or its exact replay)
-// replaces the history, so a checkpoint never needs auxiliary matrices.
+// A drift includes its arrival force frame. Only after the full map is
+// accepted does that frame replace the history for the next drift.
 class LocalFieldWindow
 {
   public:
@@ -22,19 +22,18 @@ class LocalFieldWindow
     {
         count_ = 0;
         next_ = -1;
-        permit_ = false;
         layout_.clear();
         for (auto& x : values_) { x.clear(); }
     }
 
-    void arrive(int step, bool boundary)
+    void arrive(int step, bool replay)
     {
-        if (boundary || step != next_) { clear(); }
+        if (replay || step != next_) { clear(); }
         // A rejected or abandoned step cannot donate its partial history.
         next_ = -1;
     }
 
-    bool ready() const { return permit_ && count_ >= 2; }
+    bool ready() const { return count_ >= 2; }
     int size() const { return count_; }
 
     bool matches(const Layout& ids, std::size_t n) const
@@ -60,9 +59,9 @@ class LocalFieldWindow
         return true;
     }
 
-    // Call only after an accepted full map. Measure the spare margin in
-    // the first substep. A later expensive or marginal step ends the trial.
-    void accept(int step, bool permit, Layout& ids, Field& values)
+    // Only full, accepted inputs enter the recurrence. Solver effort and
+    // convergence margin are not properties of the stored operator.
+    void accept(int step, Layout& ids, Field& values)
     {
         if (!matches(ids, values.size())) { clear(); }
         layout_.swap(ids);
@@ -71,13 +70,6 @@ class LocalFieldWindow
         values_[0].swap(values);
         count_ = std::min(3, count_ + 1);
         next_ = static_cast<long long>(step) + 1;
-        permit_ = permit;
-    }
-
-    bool margin(bool first, int iterations, double residual, double threshold) const
-    {
-        return iterations == 2 && residual >= 0.0 && threshold > 0.0
-            && (first ? 8.0 * residual < threshold : permit_ && 2.0 * residual < threshold);
     }
 
   private:
@@ -85,7 +77,6 @@ class LocalFieldWindow
     Layout layout_;
     int count_ = 0;
     long long next_ = -1;
-    bool permit_ = false;
 };
 
 // This view belongs to one Hamiltonian build. A failed allocation or a
@@ -145,25 +136,23 @@ class LocalFieldTrial
         captured_ = true;
     }
 
-    // Return vetoes for a single collective vote. A history of length
-    // two and a history of length three use different coefficients.
-    std::array<int, 3> vetoes(bool first, int iterations, double residual, double threshold) const
+    // A force endpoint seeds the next drift, just like its replay. Do
+    // not discard the preceding matrices before predicting this endpoint.
+    std::array<int, 2> vetoes(bool end_drift) const
     {
-        return {{!captured(), !history_ || !history_->matches(ids_, scratch_.size()),
-                 !history_ || !history_->margin(first, iterations, residual, threshold)}};
+        return {{!captured(), end_drift || !history_ || !history_->matches(ids_, scratch_.size())}};
     }
 
-    void accept(int step, const std::array<int, 3>& veto)
+    void accept(int step, const std::array<int, 2>& veto)
     {
         if (!history_) { return; }
         if (veto[0] || veto[1]) { history_->clear(); }
-        if (!veto[0]) { history_->accept(step, !veto[2], ids_, scratch_); }
+        if (!veto[0]) { history_->accept(step, ids_, scratch_); }
     }
 
-    static bool usable(double residual, double threshold)
+    static bool valid_residual(double residual)
     {
-        // A trial far from convergence should not replace the time seed.
-        return std::isfinite(residual) && residual > 0.0 && residual <= 8.0 * threshold;
+        return std::isfinite(residual) && residual >= 0.0;
     }
 
   private:

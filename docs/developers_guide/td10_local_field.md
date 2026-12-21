@@ -17,12 +17,16 @@ integral. This excludes any kinetic, overlap and nonlocal matrices in
 that bank. Only publish the contribution if that full map was accepted.
 A missing contribution or an abandoned step breaks the sequence.
 
-Every force endpoint starts a new sequence. A restart recalculates the
-same contribution from the saved input density. No new checkpoint member
-is required. The first substep always performs full integration. If it
-needed exactly two SCF iterations and the last residual was below one
-eighth of the threshold, allow a first proposal on subsequent interior
-steps. Two stored matrices give a linear extrapolate. Three give
+When there are two or more consecutive compatible accepted inputs, use
+the predictor on the first SCF iteration of every eligible electronic
+step, including the arrival force frame. After full acceptance, that
+frame starts the next drift as its only history entry. This keeps the
+change of ionic velocity out of the recurrence. Replay reconstructs the
+same entry from the stored input. The first new substep thus supplies
+the second matrix by integration. Neither output cadence nor prior SCF
+effort controls the window.
+
+Two stored matrices give a linear extrapolate. Three give
 
 ```
 V* = V0 + 2 cos(2 pi f dt) (V0 - V1) - (V1 - V2).
@@ -33,15 +37,13 @@ sinusoid at the carrier frequency. Actual matrix elements also depend on
 the moving orbitals and nonlinear response. Every use therefore requires
 an independent full-resolution SCF iteration from the same left wave.
 No sampled real grid is used for this proposal. It cannot be accepted or
-provide a secant connecting different operators. A separate trial update
-leaves the progress history of the full map untouched. If the residual is
-nonpositive, nonfinite or above eight times the threshold, restore the
-input before mixing. An interior step with
-a different iteration count or a final residual of at least half the
-target closes the window. The fractions are empirical cost controls.
-They never change the user's convergence test.
+provide a secant connecting different operators. An isolated initial-guess update cannot authorize acceptance, even
+at zero residual. It cannot change Broyden history or the contraction
+statistics of full iterations. Every finite nonnegative residual is
+eligible. A nonfinite or negative residual restores the input before
+mixing. The final physical map still has to pass the configured SCF test.
 
-All ranks agree on capture, continuity and margin before saving a matrix.
+All ranks agree on capture and continuity before saving a matrix.
 They vote again before skipping integration. Check the image order, local
 block shapes, linear storage, finite values and the step number. A changed
 layout, unavailable workspace, or a failed estimate causes full integration.
@@ -54,13 +56,9 @@ before any consumer. Onsite U and density-matrix outputs keep their input.
 
 ## Checks
 
-Use the policy test for the timeline, graph change, analytic continuation
-and failed-step reset. Check the actual RT_LOCAL_FIELD records in
-running_md.log. The first substep and each force frame must have none.
-RT_SCF_SUMMARY must show convergence at the user's threshold with a full
-last map. Compare force, current, dipole and accepted history against
-both the previous implementation and a tighter reference. Use the same
-initial wave, pulse, atom motion, physical outputs and checkpoint cadence.
-A comparison with prediction disabled checks the physical path separately.
-This is an optional numerical proposal. It does not imply identical
-trajectories at finite SCF tolerance.
+Use the policy test for drift boundaries, graph changes, history loss
+and numerical validity. RT_LOCAL_FIELD reports actual applications,
+including end_drift=1 at a force endpoint with sufficient history.
+RT_SCF_SUMMARY must show a full last map meeting the original threshold.
+Check a continuous run against a restart at the same force endpoint.
+Different initial guesses can yield different forces at finite tolerance.

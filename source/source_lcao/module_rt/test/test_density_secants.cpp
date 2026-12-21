@@ -6,6 +6,7 @@
 #include "source_hamilt/module_gint/panel_support.h"
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_estate/module_charge/chg_routine.h"
+#include "source_estate/module_charge/direct_density.h"
 #include "source_lcao/module_rt/ionic_substeps.h"
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_lcao/module_rt/trial_plan.h"
@@ -14,6 +15,7 @@
 #include "source_io/module_wf/wfc_nao_tar.h"
 #include "source_io/module_current/current_streams.h"
 #include <cstdio>
+#include <stdexcept>
 #include <gtest/gtest.h>
 
 namespace
@@ -53,6 +55,51 @@ TEST(TrialPlanTest, FallbackAndLastIterationRequireCompleteMaps)
     EXPECT_EQ(TrialAction::Field, classify_trial(true, true, false, true));
     EXPECT_EQ(TrialAction::Panel, classify_trial(false, true, true, true));
     EXPECT_EQ(TrialAction::Full, classify_trial(false, true, false, false));
+}
+
+TEST(TrialPlanTest, PredictionChangesOnlyTheNextInput)
+{
+    using namespace module_rt;
+    using Update = module_charge::DirectDensity;
+    TrialPlan plan;
+    plan.mixer = TrialPlan::Mixer::TimeSeed;
+    TrialSchedule schedule;
+    EXPECT_EQ(FieldMode::Advance, plan.local_field(true, false, false, false));
+    EXPECT_EQ(FieldMode::Rebuild, plan.local_field(false, true, false, false));
+    EXPECT_EQ(FieldMode::Off, plan.local_field(true, false, true, false));
+    EXPECT_EQ(FieldMode::Off, plan.local_field(true, false, false, true));
+    struct Charge
+    {
+        int nspin = 1;
+        int nrxx = 1;
+        int saves = 0;
+        double** rho = nullptr;
+        void save_rho_before_sum_band() { ++saves; }
+    } charge;
+    struct Mixer
+    {
+        void mix_rho(Charge*) { FAIL(); }
+    } mixer;
+    Update regular;
+    Update guess = Update::initial_guess();
+    for (double residual : {0., 1.e-2})
+    {
+        auto* update = schedule.update_for(TrialAction::Field, plan, regular, guess);
+        ASSERT_EQ(update, &guess);
+        EXPECT_FALSE(update->permits_acceptance());
+        update->update(charge, mixer, residual);
+        EXPECT_FALSE(regular.fallback());
+        EXPECT_EQ(0, regular.updates());
+        EXPECT_EQ(&regular, schedule.update_for(TrialAction::Full, plan, regular, guess));
+        EXPECT_TRUE(regular.permits_acceptance());
+    }
+    EXPECT_EQ(2, charge.saves);
+    EXPECT_THROW(schedule.update_for(TrialAction::Retry, plan, regular, guess), std::logic_error);
+    EXPECT_THROW(schedule.update_for(TrialAction::Field, plan, regular, regular), std::logic_error);
+    plan.mixer = TrialPlan::Mixer::HostTrials;
+    EXPECT_EQ(&regular, schedule.update_for(TrialAction::Panel, plan, regular, guess));
+    EXPECT_FALSE(regular.permits_acceptance());
+    EXPECT_EQ(nullptr, schedule.update_for(TrialAction::Full, plan, regular, guess));
 }
 
 TEST(TrialPlanTest, PreserveDistinctSecantModes)

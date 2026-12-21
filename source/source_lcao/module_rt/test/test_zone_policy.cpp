@@ -133,9 +133,9 @@ void check_local_field_window()
     assert(!local_field_budget(262144, 1.e-6, 5, 2));
     History history;
     Bank bank{{-8., 100.}, 0};
-    const auto record = [&](int step, bool boundary, int iterations, double residual, double value)
+    const auto record = [&](int step, bool end_drift, double value)
     {
-        history.arrive(step, boundary);
+        history.arrive(step, false);
         Trial trial(&history, false, 2.);
         assert(!trial.prepare(bank));
         trial.before(bank.values);
@@ -143,11 +143,11 @@ void check_local_field_window()
         bank.values[1] -= value;
         trial.after(bank.values);
         assert(trial.captured() && !trial.used());
-        trial.accept(step, trial.vetoes(step % 5 == 1, iterations, residual, 1.e-6));
+        trial.accept(step, trial.vetoes(end_drift));
     };
-    record(10, true, 1, 0., 1.);
+    record(10, true, 1.);
     assert(!history.ready() && history.size() == 1);
-    record(11, false, 2, 1.e-7, 4.);
+    record(11, false, 4.);
     assert(history.ready());
     history.arrive(12, false);
     Trial first(&history, true, 2.);
@@ -162,7 +162,7 @@ void check_local_field_window()
     bank.values[0] += 9.;
     bank.values[1] -= 9.;
     accepted.after(bank.values);
-    accepted.accept(12, accepted.vetoes(false, 2, 1.e-7, 1.e-6));
+    accepted.accept(12, accepted.vetoes(false));
     history.arrive(13, false);
     Trial quadratic(&history, true, 2.);
     assert(quadratic.prepare(bank));
@@ -172,32 +172,46 @@ void check_local_field_window()
     Trial changed(&history, true, 2.);
     assert(!changed.prepare(bank) && !changed.used());
     --bank.image;
-    // An interrupted step, a new force frame, and slow convergence
-    // each prohibit publishing unchecked or stale predictions.
+    // Abandoning step 13 breaks history. A completed force endpoint can
+    // predict on arrival, then seeds the next drift just like its replay.
     history.arrive(14, false);
-    assert(history.size() == 0 && !history.ready());
-    record(15, true, 1, 0., 5.);
-    record(16, false, 2, 2.e-7, 6.);
-    assert(!history.ready());
-    record(20, true, 1, 0., 1.);
-    record(21, false, 2, 1.e-8, 3.);
-    record(22, false, 3, 1.e-8, 4.);
-    assert(!history.ready());
-    record(25, true, 1, 0., 1.);
-    record(26, false, 2, 1.e-8, 3.);
+    assert(!history.ready() && history.size() == 0);
+    record(15, true, 5.);
+    record(16, false, 6.);
+    record(17, false, 7.);
+    record(18, false, 8.);
+    record(19, false, 9.);
+    history.arrive(20, false);
+    Trial arrival(&history, true, 2.);
+    assert(arrival.prepare(bank));
+    Trial exact(&history, false, 2.);
+    assert(!exact.prepare(bank));
+    exact.before(bank.values);
+    bank.values[0] += 10.;
+    exact.after(bank.values);
+    exact.accept(20, exact.vetoes(true));
+    assert(!history.ready() && history.size() == 1);
+    record(21, false, 11.);
+    assert(history.ready());
+    history.arrive(22, true);
+    assert(history.size() == 0);
+    record(25, true, 1.);
+    record(26, false, 3.);
     history.arrive(27, false);
     Trial local(&history, false, 2.);
     assert(!local.prepare(bank));
     local.before(bank.values);
     local.after(bank.values);
-    auto veto = local.vetoes(false, 2, 1.e-8, 1.e-6);
-    assert(!veto[0] && !veto[1] && !veto[2]);
+    auto veto = local.vetoes(false);
+    assert(!veto[0] && !veto[1]);
     veto[0] = 1; // Another rank could not capture the full matrix.
     local.accept(27, veto);
     assert(!history.ready() && history.size() == 0);
-    assert(Trial::usable(7.e-6, 1.e-6));
-    assert(!Trial::usable(1.e-2, 1.e-6));
-    assert(!Trial::usable(std::numeric_limits<double>::quiet_NaN(), 1.e-6));
+    assert(Trial::valid_residual(0.));
+    assert(Trial::valid_residual(1.e-2));
+    assert(!Trial::valid_residual(-1.));
+    assert(!Trial::valid_residual(std::numeric_limits<double>::infinity()));
+    assert(!Trial::valid_residual(std::numeric_limits<double>::quiet_NaN()));
 }
 
 void check_time_seed()

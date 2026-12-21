@@ -57,9 +57,9 @@ history and local grid before the usual collective vote. TrialPlan resolves
 the mixer and interior budget. TrialSchedule controls only the next map.
 An unavailable slab can veto an interior map while preserving the time seed.
 
-A TrialWorkspace lives for one electronic step. Both a rejected local
-field and an incomplete sampled proposal release the pending Zone trial,
-restore the saved input and refresh H before retry. A usable proposal may
+A TrialWorkspace lives for one electronic step. A numerically invalid field
+or an incomplete sampled proposal releases the pending Zone trial,
+restores the saved input and refreshes H before retry. A usable proposal may
 update the input. DirectDensity prevents it from authorizing convergence.
 Full-map acceptance transfers the complex density and columns. Only after
 the physical endpoint and its outputs are complete can the step publish its

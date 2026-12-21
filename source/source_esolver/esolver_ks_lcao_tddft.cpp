@@ -232,6 +232,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     this->fixed_occupied_set_.reset();
     this->totstep = -1;
     *handoff_ = ac::Result{};
+#ifdef __MPI
+    local_field_.reset();
+#endif
     trial_options_.reset(new module_rt::TrialOptions(inp));
     this->restart_done = false;
     this->current_density_frame_ = ExxDensityFrame();
@@ -1527,6 +1530,43 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_trial(
 
 #ifdef __MPI
 template <typename TR, typename Device>
+ModuleGint::LocalFieldWindow* ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_local_field(
+    const UnitCell& cell, const TrialWorkspace& work, bool restored)
+{
+    const auto& input = *this->inp_;
+    const bool moving_basis = this->use_td_moving_gauge;
+    const bool exchange = this->exx_info_.info_global.cal_exx;
+    const auto mode = work.plan.local_field(work.moving, restored, work.schedule.ready, exchange);
+    const bool affordable = module_rt::zone_policy::local_field_budget(
+        this->pw_rhod->nxyz, this->scf_thr, input.estep_per_md, this->maxniter);
+    // As with the time seed, eligibility is independent of past residuals.
+    // All ranks in a single pool must agree even if a local grid is absent.
+    if (input.kpar != 1 || input.bndpar != 1 || input.nspin != 1 || !affordable || !(work.moving || restored))
+    {
+        local_field_.reset();
+        return nullptr;
+    }
+    int available = trial_options_->local_field_supported && moving_basis
+        && mode != module_rt::FieldMode::Off && this->gint_info_;
+    for (int i = 0; available && i < cell.nat; ++i)
+    {
+        const auto& image = cell.atoms[cell.iat2it[i]].boundary_shift[cell.iat2ia[i]];
+        if (image.x || image.y || image.z) { available = 0; }
+    }
+    if (available && !local_field_) { local_field_.reset(new (std::nothrow) ModuleGint::LocalFieldWindow); }
+    available = available && local_field_;
+    Parallel_Reduce::reduce_min(available);
+    if (!available)
+    {
+        local_field_.reset();
+        return nullptr;
+    }
+    const bool replay = mode == module_rt::FieldMode::Rebuild;
+    local_field_->arrive(this->totstep, replay);
+    return local_field_.get();
+}
+
+template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::sample_response(
     UnitCell& ucell, TrialWorkspace& work, int iter, const module_rt::zone_sampling::Policy& interval, bool interior)
 {
@@ -1666,7 +1706,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                                     : plan.contracting() ? Update(work.correction, Update::Progress::Contracting)
                                     : plan.cumulative() ? Update(work.correction, Update::Progress::SinceStart)
                                     : Update(work.correction, plan.start());
-    module_charge::DirectDensity* direct = plan.direct() ? &direct_step : nullptr;
+    Update field_guess = Update::initial_guess();
     const auto& directories = PARAM.globalv;
     const std::string& endpoint_directory = directories.global_out_dir;
     // A diagnostic run can retain the actual input/output pairs for
@@ -1723,40 +1763,11 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         scf_log << "RT_INPUT_LEGACY step=" << this->totstep
                 << " missing density history; replay may differ from a continuous trajectory\n";
     }
-    // A full force frame and its checkpoint replay both rebuild Vlocal
-    // from the saved *input*. No extra matrix has to enter the restart.
-    ModuleGint::LocalFieldWindow* window = nullptr;
-    const bool boundary = restored || estep + 1 == estep_max;
-    double tone = 0.0;
-    if ((moving || restored) && input.kpar == 1 && input.bndpar == 1 && input.nspin == 1
-        && module_rt::zone_policy::local_field_budget(this->pw_rhod->nxyz, this->scf_thr,
-                                                      input.estep_per_md, this->maxniter))
-    {
-        const bool replay_field = restored && gaussian && use_td_moving_gauge
-            && module_rt::zone_policy::motion(true, true, options.predict.get())
-                == module_rt::zone_policy::Motion::Predict;
-        const bool active = (plan.time_seed() && direct) || replay_field;
-        int permit = active && !schedule.ready && !this->exx_info_.info_global.cal_exx && !input.berry_phase
-            && !input.scf_os_stop
-            && this->gint_info_ && (options.automatic && input.nspin == 1 && options.spatial)
-            && !module_rt::zone_policy::needs_matrix_output(input)
-            && !options.custom_grid() && !options.rho;
-        for (int i = 0; permit && i < ucell.nat; ++i)
-        {
-            const auto& image = ucell.atoms[ucell.iat2it[i]].boundary_shift[ucell.iat2ia[i]];
-            if (image.x || image.y || image.z) { permit = 0; }
-        }
-        if (permit && !local_field_) { local_field_.reset(new (std::nothrow) ModuleGint::LocalFieldWindow); }
-        permit = permit && local_field_;
-        Parallel_Reduce::reduce_min(permit);
-        if (permit)
-        {
-            window = local_field_.get();
-            window->arrive(this->totstep, boundary);
-            if (plan.time_seed()) { tone = module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt); }
-        }
-    }
-    if (!window) { local_field_.reset(); }
+    auto* window = prepare_local_field(ucell, work, restored);
+    const bool end_drift = estep + 1 == estep_max;
+    const bool predict_field = window && !restored && window->ready();
+    const double tone = predict_field
+        ? module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt) : 0.0;
 #endif
     int proposal_count = 0;
     bool last_proposal = false;
@@ -1772,7 +1783,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 
 
 #ifdef __MPI
-        const bool request_field = !boundary && estep > 0 && iter == 1 && iter < this->maxniter;
+        const bool request_field = predict_field && iter == 1 && iter < this->maxniter;
         ModuleGint::LocalFieldTrial field(window, request_field, tone);
         auto* field_grid = window ? this->gint_info_.get() : nullptr;
         if (restored)
@@ -1817,10 +1828,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         field_prediction = field.used();
         if (field_prediction)
         {
-            int usable = field.usable(this->drho, this->scf_thr);
+            int usable = field.valid_residual(this->drho);
             Parallel_Reduce::reduce_min(usable);
             scf_log << "RT_LOCAL_FIELD q=" << totstep << " history=" << window->size()
-                    << " drho=" << this->drho << " usable=" << usable << '\n';
+                    << " drho=" << this->drho << " usable=" << usable << " end_drift=" << end_drift << '\n';
             field_usable = usable != 0;
         }
 #endif
@@ -1867,8 +1878,6 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // Only a complete map may inform this or the next step's schedule.
         if (schedule.adaptive) { work.checks.record(iter, this->drho, proposal, seconds); }
         last_proposal = proposal;
-        if (schedule.sequence) { direct_step.set_sequence_proposal(proposal); }
-        else { direct_step.set_proposal(proposal); }
 
         if (take)
         {
@@ -1928,12 +1937,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
                 && input.dft_functional == "pbe" && !options.rhog;
 #endif
             module_charge::ChargeWriteScope::Permit permit(accepted && (interior || paired), paired);
-            // A field guess must not count as a real update or provide
-            // a reference residual to the first complete map.
-            Update trial_field;
-            trial_field.set_proposal(true);
-            auto* trial_update = plan.host_trials() && proposal ? &direct_step : direct;
-            if (action == Action::Field) { trial_update = &trial_field; }
+            auto* trial_update = schedule.update_for(action, plan, direct_step, field_guess);
             this->finish_rt_trial(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory,
                                   defer_endpoint, trial_update);
         }
@@ -1941,8 +1945,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 #ifdef __MPI
         if (window && conv_esolver)
         {
-            auto veto = field.vetoes(!boundary && estep == 0, iter, this->drho, this->scf_thr);
-            Parallel_Reduce::reduce_all(veto.data(), 3);
+            auto veto = field.vetoes(end_drift);
+            const int count = static_cast<int>(veto.size());
+            Parallel_Reduce::reduce_all(veto.data(), count);
             field.accept(totstep, veto);
         }
         if (state_actions[1] && conv_esolver)
@@ -1990,13 +1995,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     } // end SCF iterations
     // Include the ordinary mixer and the seed replay. A small SCF residual
     // alone gives no bound on the error of an individual force component.
-    const char* mixer = plan.host_trials() ? "host_trials" : direct ? "direct" : "host";
+    const char* mixer = plan.host_trials() ? "host_trials" : plan.direct() ? "direct" : "host";
     scf_log << "RT_SCF_SUMMARY q=" << this->totstep << " initial=" << work.ground_state
             << " nspin=" << input.nspin << " thr=" << this->scf_thr << " mixer=" << mixer
             << " iterations=" << this->niter << " proposals=" << proposal_count
             << " last_proposal=" << last_proposal << " converged=" << conv_esolver
             << " drho=" << this->drho << '\n';
-    if (direct)
+    if (plan.direct())
     {
         if (plan.fit() && (!conv_esolver || (direct_step.fallback() && (!plan.recycle() || plan.drift()))))
         {

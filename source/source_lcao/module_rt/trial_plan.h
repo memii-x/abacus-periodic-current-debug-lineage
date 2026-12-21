@@ -4,6 +4,7 @@
 #include <string>
 
 struct Input_para;
+namespace module_charge { class DirectDensity; }
 
 namespace module_rt
 {
@@ -44,6 +45,7 @@ struct TrialOptions
     bool ordinary_soc;
     bool native_soc;
     bool mixing_supported;
+    bool local_field_supported;
     explicit TrialOptions(const Input_para& input);
     bool fit_override() const { return scf.get() || fit.get() || response.get() || history.get(); }
     bool custom_grid() const { return grid || slab || sample.get(); }
@@ -60,6 +62,9 @@ struct TrialVotes
     TrialVotes();
     void offer(Candidate candidate, bool available);
 };
+
+// A replay reconstructs one exact operator but must never propagate.
+enum class FieldMode { Off, Rebuild, Advance };
 
 struct TrialPlan
 {
@@ -80,6 +85,7 @@ struct TrialPlan
     bool channels() const;
     const char* name(int spin) const;
     static TrialPlan resolve(const TrialVotes& votes);
+    FieldMode local_field(bool moving, bool restored, bool panel, bool exact_exchange) const;
 };
 
 // A prediction may update the next input but never authorize publication.
@@ -99,6 +105,9 @@ struct TrialSchedule
     bool continue_after(const TrialPlan& plan, int iteration, double residual,
                         double threshold, bool separate_history) const;
     void advance(int iteration, bool more, bool early, bool second);
+    module_charge::DirectDensity* update_for(TrialAction action, const TrialPlan& plan,
+                                             module_charge::DirectDensity& regular,
+                                             module_charge::DirectDensity& guess) const;
 };
 } // namespace module_rt
 #endif

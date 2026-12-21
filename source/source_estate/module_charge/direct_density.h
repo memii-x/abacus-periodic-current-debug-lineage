@@ -17,13 +17,27 @@ class DirectDensity
     DirectDensity(const std::vector<double>& correction, bool fit_start)
         : correction_(&correction), fit_start_(fit_start) {}
 
-    enum class Progress { PerTrial, SinceStart, Contracting, HostMixer };
+    // A predicted potential supplies a single density input. It has no
+    // correction, contraction test, or access to Broyden history.
+    static DirectDensity initial_guess()
+    {
+        DirectDensity guess;
+        guess.progress_ = Progress::InitialGuess;
+        return guess;
+    }
+
+    enum class Progress { PerTrial, SinceStart, Contracting, HostMixer, InitialGuess };
     DirectDensity(const std::vector<double>& correction, Progress policy)
         : correction_(&correction), fit_start_(true), progress_(policy) {}
 
     template<class Density, class Mixer>
     void update(Density& charge, Mixer& mixer, double residual)
     {
+        if (progress_ == Progress::InitialGuess)
+        {
+            charge.save_rho_before_sum_band();
+            return;
+        }
         // A sampled output can supply the original mixer, but it
         // cannot be accepted or replace the mixer by a direct update.
         if (progress_ == Progress::HostMixer)
@@ -88,7 +102,7 @@ class DirectDensity
         if (proposal_ && !proposal) { previous_ = full_residual_; }
         set_proposal(proposal);
     }
-    bool permits_acceptance() const { return !proposal_; }
+    bool permits_acceptance() const { return !proposal_ && progress_ != Progress::InitialGuess; }
     int updates() const { return updates_; }
     bool fallback() const { return fallback_; }
 

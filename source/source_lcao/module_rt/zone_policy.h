@@ -114,7 +114,7 @@ inline ScalarWork scalar_work(bool uniform, bool direct, int local_k, int elemen
 }
 
 // A scalar field must be large enough to pay for keeping three local
-// matrices, with two interior substeps and room for a full follow-up.
+// matrices. This launch preference never inspects an observed residual.
 inline bool local_field_budget(int points, double threshold, int steps, int iterations)
 {
     return points >= 262144 && threshold > 1.e-7 && threshold <= 1.e-6 && steps >= 3 && iterations >= 3;

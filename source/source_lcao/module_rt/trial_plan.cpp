@@ -2,9 +2,11 @@
 #include "zone_policy.h"
 #include "native_restart_contract.h"
 
+#include "source_estate/module_charge/direct_density.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
 
 namespace module_rt
 {
@@ -38,6 +40,12 @@ TrialOptions::TrialOptions(const Input_para& input)
     drift_trace = std::getenv("ABACUS_RT_DRIFT_TRACE") != nullptr;
     const char* wfc = std::getenv("ABACUS_RT_WFC");
     archive = wfc && std::strcmp(wfc, "tar") == 0;
+
+    const auto motion = zone_policy::motion(true, automatic, predict.get());
+    local_field_supported = automatic && spatial && input.nspin == 1
+        && zone_policy::gaussian_smearing(input.smearing_method) && motion == zone_policy::Motion::Predict
+        && !input.berry_phase && !input.scf_os_stop && !zone_policy::needs_matrix_output(input)
+        && !custom_grid() && !rho;
 }
 
 TrialVotes::TrialVotes()
@@ -101,6 +109,13 @@ const char* TrialPlan::name(int spin) const
     return direct() ? "direct" : host_trials() ? "host_trials" : "host";
 }
 
+FieldMode TrialPlan::local_field(bool moving, bool restored, bool panel, bool exact_exchange) const
+{
+    if (panel || exact_exchange) { return FieldMode::Off; }
+    if (restored) { return FieldMode::Rebuild; }
+    return moving && time_seed() ? FieldMode::Advance : FieldMode::Off;
+}
+
 TrialAction classify_trial(bool field, bool field_usable, bool panel, bool panel_complete)
 {
     if (field) { return field_usable ? TrialAction::Field : TrialAction::Retry; }
@@ -130,5 +145,21 @@ void TrialSchedule::advance(int iteration, bool more, bool early, bool second)
     }
     ready = more && !early;
     if (adaptive && more && early) { full_at = iteration + 1; }
+}
+
+module_charge::DirectDensity* TrialSchedule::update_for(
+    TrialAction action, const TrialPlan& plan, module_charge::DirectDensity& regular,
+    module_charge::DirectDensity& guess) const
+{
+    if (action == TrialAction::Retry) { throw std::logic_error("A rejected map cannot update the density"); }
+    if (action == TrialAction::Field)
+    {
+        if (guess.permits_acceptance()) { throw std::logic_error("Missing isolated field guess"); }
+        return &guess;
+    }
+    const bool sampled = action == TrialAction::Panel;
+    if (sequence) { regular.set_sequence_proposal(sampled); }
+    else { regular.set_proposal(sampled); }
+    return sampled || plan.direct() ? &regular : nullptr;
 }
 } // namespace module_rt
