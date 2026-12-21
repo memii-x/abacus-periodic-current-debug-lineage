@@ -155,7 +155,7 @@ void merge_hr_part_to_hR(const std::vector<HContainer<double>>& parts,
     ModuleBase::TITLE("Gint_k", "transfer_pvpR");
     ModuleBase::timer::start("Gint_k", "transfer_pvpR");
 
-    const bool route=ac::shared().fast&&info.get_domag();
+    const bool route=ac::shared().fast()&&info.get_domag();
     auto& plan=grid_transfer::cache();
     if(route&&!ac::shared().compare_grid()){
         plan.write(parts,*hR,false);
@@ -391,7 +391,7 @@ void gather_pauli_dm(const GintInfo& info, const HContainer<double>& source, HCo
 {
 
     auto& plan=grid_transfer::cache();
-    if(ac::shared().fast&&plan.full)plan.read(source,grid);
+    if(ac::shared().fast()&&plan.full)plan.read(source,grid);
     else gather_dm(source,grid,info);
 }
 

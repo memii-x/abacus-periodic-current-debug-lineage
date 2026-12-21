@@ -1051,16 +1051,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         else { route.change_geometry(); }
         spatial_probe::dual() = spatial_probe::Dual{};
     }
-    const bool verify_grid = interval.handoff == Handoff::VerifyGrid;
-    const bool forward = interval.handoff == Handoff::Fast || verify_grid;
-    route.start(this->totstep + 1, handoff, forward, verify_grid);
+    const bool carry = !moving && estep + 1 < estep_max;
+    route.start(this->totstep + 1, interval, carry);
 
-    route.save_next = route.fast && !moving && estep + 1 < estep_max;
-
-    if(route.fast&&route.saved){
+    if(route.fast()&&route.saved){
         ac::check(route.prev_source==this->accepted_source_version_,this->pv.comm(),"left source mismatch");
     }
-    if(route.fast && estep==0){
+    if(route.fast() && estep==0){
         this->Hk_laststep=ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
         this->Sk_laststep=ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     }
@@ -2090,7 +2087,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         }
     }
     route.mark(19);
-    if(route.active)route.report(this->pv.comm());
+    if (route.active()) { route.finish(this->pv.comm()); }
     // A Broyden rescue does not invalidate the measured F(x) pairs before
     // the switch. No proposed density or post-switch pair is exported.
     if (adaptive && conv_esolver)
@@ -2604,10 +2601,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
                 && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk,
                                                           module_rt::ZoneStep::Readout::Electronic);
         }
-        // The host current writer requires a BLACS rectangle on every rank.
-        // This is independent of the k slice and the grid's orbital support.
-        facts.readout = TD_info::out_current == 2 && this->pv.get_local_size() > 0
-            && option("ABACUS_RT_CURRENT", "zone") == "zone";
+        // A disabled observable has no BLACS or position-bank dependency.
+        if (TD_info::out_current == 0) { facts.current = sampling::Current::None; }
+        else if (TD_info::out_current == 2 && this->pv.get_local_size() > 0
+                 && option("ABACUS_RT_CURRENT", "zone") == "zone")
+        {
+            facts.current = sampling::Current::Zone;
+        }
         facts.interval = reuse == "planes_series" || reuse == "series" || reuse == "planes"
                          || reuse == "rhs" || reuse == "fold";
         facts.paired_grid = facts.zone && (grid == "xsmm" || grid == "panel")
@@ -2616,7 +2616,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         // orbital to reside on the same owner, including the last block.
         if (facts.paired_grid && this->pv.get_block_size() % 2 != 0)
         {
-            facts.readout = false;
+            facts.paired_rows = false;
         }
         facts.joint = (history && prediction && std::string(prediction) == "joint")
                       || motion == module_rt::zone_policy::Motion::Predict;
@@ -2637,23 +2637,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         }
         const char* request = std::getenv("TD_HANDOFF");
         if (automatic && !request) { request = "fast"; }
-        interval = sampling::choose(facts, request);
-        // Every rank takes the same collectives even when one local feature is unavailable.
-        int missing[] = {!interval.micro, interval.handoff != sampling::Handoff::Check,
-                         interval.handoff != sampling::Handoff::Fast,
-                         interval.handoff != sampling::Handoff::VerifyGrid};
-        Parallel_Reduce::reduce_all(missing, 4);
-        interval.micro = missing[0] == 0;
+        sampling::Votes votes;
+        votes.add(facts, request);
+        Parallel_Reduce::reduce_all(votes.count, sampling::Votes::Count);
+        interval = votes.decision();
         if (interval.micro) { interval.sample = std::move(sample); }
-        if (missing[1] && missing[2] && missing[3])
+        if (request || facts.zone)
         {
-            interval.handoff = sampling::Handoff::Off;
-        }
-        if (facts.zone)
-        {
+            const char* requested = request ? request : "off";
             std::cout << "RT_INTERVAL_POLICY first=" << this->totstep + 1
                       << " polynomial=" << (history && facts.joint) << " micro=" << interval.micro
-                      << " handoff=" << static_cast<int>(interval.handoff) << std::endl;
+                      << " handoff=" << static_cast<int>(interval.handoff)
+                      << " requested=" << requested << " reason=" << interval.reason
+                      << " current=" << interval.read_current << std::endl;
         }
     };
     if (!split) { choose_interval(); }
@@ -3152,7 +3148,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         const auto& input = *this->inp_;
         const bool spatial = (input.nspin == 1 || input.nspin == 2) && !input.dft_plus_u;
         const bool spinor = input.nspin == 4 && use_td_moving_gauge
-            && ((route.fast && mobile) || ModuleRT::ordinary_soc_layout(input));
+            && ((route.fast() && mobile) || ModuleRT::ordinary_soc_layout(input));
         // Keep the file-backed owner export separate from trial eligibility.
         const bool frozen = input.init_wfc == "file" && input.smearing_method == "gaussian"
             && input.nspin == 1 && input.td_orthonormalize && this->fixed_occupied_set_.ready();
@@ -3170,7 +3166,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
             // This pilot retains every orbital export, real density and onsite update.
             // An interior accepted column endpoint can feed all local observables.
             const char* cur=std::getenv("ABACUS_RT_CURRENT");
-            route.deferred=route.fast && route.accepted && route.save_next && !replay && !save_endpoint
+            route.deferred=route.fast() && route.accepted() && route.save_next && !replay && !save_endpoint
                 && !this->exx_info_.info_global.cal_exx && TD_info::out_current==2
                 && cur && std::string(cur)=="zone" && this->inp_->td_stype==2
                 && this->inp_->nspin==4 && !this->inp_->td_kpoint_symmetry
@@ -3381,9 +3377,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         else if (this->inp_->shg_imag_time)
         {
 
-            if(route.fast){
+            if(route.fast()){
                 const auto t=ac::now();
-                ac::check(route.accepted && route.map && route.q==istep && onsite_dftu && !replay, this->pv.comm(),"unexpected endpoint");
+                ac::check(route.accepted() && route.map && route.q==istep && onsite_dftu && !replay, this->pv.comm(),"unexpected endpoint");
                 route.h.pairs=route.map->graph().pairs();
                 route.map->gather(*module_rt::complex_bank(hamilt_lcao->getHR()),route.h.values);
 
@@ -3487,7 +3483,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(const bool save, const boo
 
     if (save)
     {
-        const bool dense = !real_history && !ac::shared().fast;
+        const bool dense = !real_history && !ac::shared().fast();
         if (real_history && this->Hk_laststep.NumElements() != 0)
         {
             // Retire the old dense generation. The next step folds H(R), S(R)
@@ -3545,7 +3541,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(const bool save, const boo
             // Preserve the final Hamiltonian cursor and refresh the live
             // matrix pointers even when no dense copy will be consumed.
             if (real_history && ik + 1 < this->kv.get_nks()) { continue; }
-            if (ac::shared().fast)
+            if (ac::shared().fast())
             {
                 if (ik + 1 == this->kv.get_nks()) { this->p_hamilt->updateHk(ik); }
                 continue;
@@ -3907,7 +3903,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 const std::size_t extent = static_cast<std::size_t>(this->kv.get_nks()) * this->pv.nloc;
                 if (active.x == arriving.x && active.y == arriving.y && active.z == arriving.z
 
-                    && ((ac::shared().fast && zone && mode=="zone" && ac::shared().accepted && ac::shared().q==istep)
+                    && ((ac::shared().fast() && zone && mode=="zone" && ac::shared().accepted() && ac::shared().q==istep)
                         || (this->Hk_laststep.NumElements()==extent && this->Sk_laststep.NumElements()==extent)))
                 {
                     audit.mode = mode == "check" ? ModuleIO::CurrentDmkProbe::Mode::Check
@@ -3919,8 +3915,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                     }
                     audit.source = this->accepted_source_version_;
                     audit.density = ac::shared().deferred ? nullptr : &this->dmat.dm->get_dmk_vec();
-                    audit.h = ac::shared().fast?nullptr:this->Hk_laststep.template data<std::complex<double>>();
-                    audit.s = ac::shared().fast?nullptr:this->Sk_laststep.template data<std::complex<double>>();
+                    audit.h = ac::shared().fast()?nullptr:this->Hk_laststep.template data<std::complex<double>>();
+                    audit.s = ac::shared().fast()?nullptr:this->Sk_laststep.template data<std::complex<double>>();
                 }
             }
         }

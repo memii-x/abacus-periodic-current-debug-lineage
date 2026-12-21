@@ -2,6 +2,7 @@
 #define MODULE_RT_ACCEPTED_H
 #include "source_base/parallel_reduce.h"
 #include "zone_current.h"
+#include "zone_sampling.h"
 #include "source_base/timer_wrapper.h"
 #include <algorithm>
 #include <chrono>
@@ -44,7 +45,11 @@ inline void check(bool local,MPI_Comm comm,const char* label){
     if(failed)throw std::runtime_error(label);
 }
 struct Result {
-    bool fast=false,active=false,accepted=false,consumed=false;
+    bool active() const { return mode_ != zone_sampling::Handoff::Off; }
+    bool fast() const { return mode_ == zone_sampling::Handoff::Fast || compare_grid(); }
+    bool accepted() const { return phase_ != Phase::Trial; }
+    bool pending_current() const { return read_current_ && phase_ == Phase::Accepted; }
+    void accept() { phase_ = Phase::Accepted; }
     int q=0,first=0,count=0,bands=0;
     unsigned long long source=0;
     double stamp[22]={},old_energy=0.,new_energy=0.,error=0.,prep=0.,sparse_time=0.,check_time=0.;
@@ -71,12 +76,12 @@ struct Result {
     int interval=0,origin=0;
     // A diagnostic grid projection compares independent constructions.
     // Its cost must not recur on every ordinary ionic interval.
-    bool compare_grid() const { return verify_grid_ && fast; }
+    bool compare_grid() const { return mode_ == zone_sampling::Handoff::VerifyGrid; }
     // H and S are replicated. Only C is sliced over k owners, so a valid
     // endpoint can have no local columns while still owning BLACS rows.
     bool current_ready(unsigned long long version, int step, int nk, int orbitals) const
     {
-        if (!active || !fast || !accepted || consumed || !source || version != source || q != step
+        if (!fast() || !pending_current() || !source || version != source || q != step
             || h.values.empty() || s.values.empty() || nk <= 0 || first < 0 || count < 0 || first > nk - count
             || bands <= 0 || bands > orbitals || nk > std::numeric_limits<int>::max() / orbitals / bands)
         {
@@ -100,13 +105,57 @@ struct Result {
         interval = epoch;
         origin = first;
     }
-    void start(int step, bool use, bool forward, bool verify_grid){
-        verify_grid_ = verify_grid;
-        deferred=false;active=use;q=step;accepted=consumed=false;
-        fast = active && forward;
+    void start(int step, const zone_sampling::Policy& plan, bool same_geometry_next)
+    {
+        mode_ = plan.handoff;
+        read_current_ = plan.read_current;
+        phase_ = Phase::Trial;
+        deferred = false;
+        q = step;
+        save_next = fast() && same_geometry_next;
         gv=trial=outside=obs=error=sparse_time=check_time=0;
-
         stamp[0]=now();
+    }
+
+    // The observer borrows the accepted banks through the last snapshot.
+    // Only the endpoint owner can advance the history generation.
+    void return_current(CurrentFrame& frame)
+    {
+        if (!pending_current()) { throw std::logic_error("Unexpected accepted current"); }
+        if (fast() || !axes_set)
+        {
+            for (int i = 0; i < 3; ++i) { axes[i] = std::move(frame.banks[i + 2]); }
+            axes_set = true;
+        }
+        if (save_next)
+        {
+            c = std::move(frame.coefficients);
+            h = std::move(frame.banks[0]);
+            s = std::move(frame.banks[1]);
+        }
+        phase_ = Phase::Observed;
+    }
+
+    void commit(MPI_Comm comm)
+    {
+        const bool complete = accepted() && !pending_current() && source && origin > 0 && q >= origin;
+        check(complete, comm, "missed transfer");
+        if (save_next)
+        {
+            left_c = std::move(c);
+            left_h = std::move(h.values);
+            left_s = std::move(s.values);
+            saved = true;
+            prev_step = q;
+            prev_source = source;
+        }
+        else { map.reset(); }
+        VC{}.swap(d);
+        VC{}.swap(c);
+        h = CurrentBank();
+        s = CurrentBank();
+        mode_ = zone_sampling::Handoff::Off;
+        phase_ = Phase::Trial;
     }
     void mark(int n){stamp[n]=now();}
     double diff(int i,int j)const{return stamp[j]-stamp[i];}
@@ -118,10 +167,17 @@ struct Result {
         if(!std::isfinite(u))throw std::runtime_error("nonfinite sparse energy");
         return u;
     }
-    void report(MPI_Comm comm){
-        check(accepted&&consumed&&source&&origin>0&&q>=origin,comm,"missed transfer");
+    void finish(MPI_Comm comm)
+    {
+        const auto dmap_size = d.size();
+        const bool forwarded = fast();
+        commit(comm);
+        report(forwarded, dmap_size);
+    }
+    void report(bool forwarded, std::size_t dmap_size) const
+    {
         std::ostringstream row;
-        row<<std::setprecision(16)<<"RT_ACCEPT q="<<q<<" fast="<<fast<<" source="<<source<<" b="<<bands<<" nr="<<d.size()
+        row<<std::setprecision(16)<<"RT_ACCEPT q="<<q<<" fast="<<forwarded<<" source="<<source<<" b="<<bands<<" nr="<<dmap_size<<" current="<<read_current_
            <<" epoch="<<interval<<" first="<<origin<<" deferred="<<int(deferred)<<" step="<<diff(0,19)<<" prep="<<diff(0,1)<<" scf="<<gv<<" trial="<<trial
            <<" export="<<diff(3,4)<<" dmk="<<diff(4,5)<<" U="<<diff(5,6)<<" store="<<diff(6,7)
            <<" history="<<diff(7,8)<<" energy="<<diff(8,9)<<" rest="<<diff(9,10)
@@ -129,11 +185,13 @@ struct Result {
            <<" finish="<<diff(13,19)<<" eval="<<new_energy<<" delta="<<error
            <<" compare="<<check_time<<" sparse="<<sparse_time<<" import="<<obs;
         std::cout<<row.str()<<std::endl;
-        if(!save_next)map.reset();VC{}.swap(d);VC{}.swap(c);h=CurrentBank();s=CurrentBank();active=false;fast=false;
     }
 
   private:
-    bool verify_grid_ = false;
+    enum class Phase { Trial, Accepted, Observed };
+    Phase phase_ = Phase::Trial;
+    zone_sampling::Handoff mode_ = zone_sampling::Handoff::Off;
+    bool read_current_ = false;
 };
 inline Result& shared(){static Result a;return a;}
 }

@@ -198,7 +198,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         const int spin_fold = (this->nspin == 4) ? 4 : 1;
         std::vector<double> occ(tlp1 * tlp1 * spin_fold, 0.0);
 
-        const bool accelerated=ac::shared().fast && this->dmr_is_full_bz_ && this->nspin==4
+        const bool accelerated=ac::shared().fast() && this->dmr_is_full_bz_ && this->nspin==4
              && this->current_spin==0 && target_L==2 && !use_saved_occupation && !dmr_sym;
 
         // compute or load occupation matrix

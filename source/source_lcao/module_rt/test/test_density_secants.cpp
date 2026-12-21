@@ -1546,7 +1546,7 @@ TEST(MovingPrediction, ForgetsGeometryBetweenDrifts)
 {
     ac::Result route;
     route.begin(41);
-    route.accepted = true;
+    route.accept();
     route.saved = true;
     route.axes_set = true;
     route.local_s.resize(7);
@@ -1557,22 +1557,26 @@ TEST(MovingPrediction, ForgetsGeometryBetweenDrifts)
     EXPECT_EQ(41, route.origin);
     EXPECT_EQ(1, route.interval);
     EXPECT_FALSE(route.saved);
-    EXPECT_FALSE(route.accepted);
+    EXPECT_FALSE(route.accepted());
     EXPECT_FALSE(route.axes_set);
     EXPECT_TRUE(route.local_s.empty());
     EXPECT_TRUE(route.left_c.empty());
     EXPECT_EQ(storage, route.column_workspace.data());
     route.begin(46);
     EXPECT_TRUE(route.column_workspace.empty());
-    route.start(46, true, true, false);
+    module_rt::zone_sampling::Policy plan;
+    plan.handoff = module_rt::zone_sampling::Handoff::Fast;
+    route.start(46, plan, false);
     EXPECT_FALSE(route.compare_grid());
-    route.start(46, true, true, true);
+    plan.handoff = module_rt::zone_sampling::Handoff::VerifyGrid;
+    route.start(46, plan, false);
     EXPECT_TRUE(route.compare_grid());
     route.change_geometry();
-    route.start(47, true, true, true);
+    route.start(47, plan, false);
     EXPECT_TRUE(route.compare_grid());
     route.begin(51);
-    route.start(51, true, true, false);
+    plan.handoff = module_rt::zone_sampling::Handoff::Fast;
+    route.start(51, plan, false);
     EXPECT_FALSE(route.compare_grid());
 }
 #endif

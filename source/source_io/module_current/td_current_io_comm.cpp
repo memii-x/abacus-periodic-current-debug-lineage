@@ -1422,8 +1422,8 @@ void ModuleIO::write_current(const UnitCell& ucell,
         enum Vote { Invalid, Ranks, Requested, Check, Dmk, Zone, ZoneCheck, Active, Fast, Bound, Columns, Axes, Count };
         int votes[Count] = {invalid, 1, requested, usable && probe->mode == Probe::Mode::Check,
                             usable && probe->mode == Probe::Mode::Dmk, usable && probe->mode == Probe::Mode::Zone,
-                            usable && probe->mode == Probe::Mode::ZoneCheck, hand.active, hand.fast, bound,
-                            columns, hand.active && hand.axes_set};
+                            usable && probe->mode == Probe::Mode::ZoneCheck, hand.active(), hand.fast(), bound,
+                            columns, hand.active() && hand.axes_set};
         Parallel_Reduce::reduce_all(votes, Count);
         invalid = votes[Invalid];
         // A committed handoff can already own the only H/S or deferred DMK.

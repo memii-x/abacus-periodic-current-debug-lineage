@@ -48,9 +48,11 @@ CurrentFrame spinor()
 TEST(ZoneCurrent, EmptyOwnerCanTransferOnlyAnIntactAcceptedEndpoint)
 {
     ac::Result hand;
-    hand.active = true;
-    hand.fast = true;
-    hand.accepted = true;
+    module_rt::zone_sampling::Policy plan;
+    plan.handoff = module_rt::zone_sampling::Handoff::Fast;
+    plan.read_current = true;
+    hand.start(1, plan, false);
+    hand.accept();
     hand.source = 7;
     hand.q = 11;
     hand.bands = 2;
@@ -71,11 +73,50 @@ TEST(ZoneCurrent, EmptyOwnerCanTransferOnlyAnIntactAcceptedEndpoint)
     hand.count = 0;
     EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
     hand.c.clear();
-    hand.consumed = true;
-    EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
-    hand.consumed = false;
     hand.s.values.clear();
     EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
+    hand.s.values = {1.0};
+    module_rt::CurrentFrame frame;
+    hand.return_current(frame);
+    EXPECT_THROW(hand.return_current(frame), std::logic_error);
+    EXPECT_FALSE(hand.current_ready(7, 11, 1, 2));
+}
+
+TEST(ZoneCurrent, EndpointOwnerCommitsWithOrWithoutAReader)
+{
+    for (bool current : {false, true})
+    {
+        module_rt::zone_sampling::Policy plan;
+        plan.handoff = module_rt::zone_sampling::Handoff::Fast;
+        plan.read_current = current;
+        ac::Result hand;
+        hand.begin(11);
+        hand.start(11, plan, true);
+        hand.source = 7;
+        hand.c = {3.0};
+        hand.s.values = {4.0};
+        hand.h.values = {5.0};
+        const auto* data = hand.c.data();
+        hand.accept();
+        if (current)
+        {
+            EXPECT_THROW(hand.commit(MPI_COMM_WORLD), std::runtime_error);
+            module_rt::CurrentFrame frame;
+            frame.coefficients = std::move(hand.c);
+            frame.banks[0] = std::move(hand.h);
+            frame.banks[1] = std::move(hand.s);
+            hand.return_current(frame);
+        }
+        EXPECT_FALSE(hand.saved);
+        hand.commit(MPI_COMM_WORLD);
+        EXPECT_TRUE(hand.saved);
+        EXPECT_EQ(hand.prev_source, 7u);
+        EXPECT_EQ(hand.prev_step, 11);
+        EXPECT_EQ(data, hand.left_c.data());
+        EXPECT_EQ(hand.left_h.at(0), module_rt::ZoneScalar(5.0));
+        EXPECT_EQ(hand.left_s.at(0), module_rt::ZoneScalar(4.0));
+        EXPECT_THROW(hand.commit(MPI_COMM_WORLD), std::runtime_error);
+    }
 }
 
 TEST(ZoneCurrent, AcceptedSlicesReproduceFullSpinorCurrentAcrossOwnerBoundary)
@@ -96,9 +137,11 @@ TEST(ZoneCurrent, AcceptedSlicesReproduceFullSpinorCurrentAcrossOwnerBoundary)
         slice.weights.assign(all.weights.begin() + 2 * first, all.weights.begin() + 2 * end);
         slice.coefficients.assign(all.coefficients.begin() + 4 * first, all.coefficients.begin() + 4 * end);
         ac::Result hand;
-        hand.active = true;
-        hand.fast = true;
-        hand.accepted = true;
+        module_rt::zone_sampling::Policy plan;
+        plan.handoff = module_rt::zone_sampling::Handoff::Fast;
+        plan.read_current = true;
+        hand.start(1, plan, false);
+        hand.accept();
         hand.source = 3;
         hand.q = 7;
         hand.first = first;

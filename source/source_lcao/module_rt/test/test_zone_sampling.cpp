@@ -141,6 +141,13 @@ void check_mesh()
     }
 }
 
+Policy choose(const Support& support, const char* request)
+{
+    Votes votes;
+    votes.add(support, request);
+    return votes.decision();
+}
+
 void check_policy()
 {
     assert(return_to_full(2.e-8, .15, 1.e-8));
@@ -156,7 +163,8 @@ void check_policy()
     catch (const std::invalid_argument&) { rejected = true; }
     assert(rejected);
     Support cfg;
-    cfg.zone = cfg.readout = cfg.interval = cfg.paired_grid = cfg.compatible_mesh = true;
+    cfg.current = Current::Zone;
+    cfg.zone = cfg.interval = cfg.paired_grid = cfg.compatible_mesh = true;
     for (bool predict : {false, true})
     {
         cfg.joint = predict;
@@ -168,9 +176,21 @@ void check_policy()
             assert((result.handoff == Handoff::Check) == (name[0] == 'c'));
         }
     }
-    cfg.readout = false;
+    cfg.current = Current::Host;
     assert(choose(cfg, "fast").handoff == Handoff::Off && choose(cfg, "fast").micro);
-    cfg.readout = true;
+    cfg.current = Current::None;
+    const auto silent = choose(cfg, "fast");
+    assert(!silent.read_current && silent.handoff == Handoff::Fast);
+    assert(choose(cfg, "check").handoff == Handoff::Off);
+    cfg.paired_rows = false;
+    assert(choose(cfg, "fast").handoff == Handoff::Off);
+    cfg.paired_rows = true;
+    Votes votes;
+    votes.add(cfg, "fast");
+    cfg.current = Current::Zone;
+    votes.add(cfg, "fast");
+    assert(votes.decision().micro && votes.decision().handoff == Handoff::Off);
+    assert(choose(cfg, "fast").read_current);
     cfg.compatible_mesh = false;
     assert(choose(cfg, "fast").handoff == Handoff::Fast && !choose(cfg, "fast").micro);
     assert(choose(cfg, "verify_grid").handoff == Handoff::VerifyGrid);

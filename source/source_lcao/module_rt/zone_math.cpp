@@ -968,6 +968,6 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
     }
     pauli(graphs_.density, total, out.pauli);
 
-    if(ac::shared().active)ac::shared().d.swap(total);
+    if(ac::shared().active())ac::shared().d.swap(total);
 }
 } // namespace module_rt

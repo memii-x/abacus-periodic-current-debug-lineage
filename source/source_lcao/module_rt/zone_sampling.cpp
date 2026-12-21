@@ -11,28 +11,49 @@ namespace module_rt
 {
 namespace zone_sampling
 {
-Policy choose(const Support& support, const char* handoff)
+void Votes::add(const Support& support, const char* request)
 {
-    Policy result;
+    ++count[Ranks];
     if (!support.zone)
     {
-        return result;
+        ++count[NoZone];
+        return;
     }
-    result.micro = support.interval && support.paired_grid && support.joint && support.compatible_mesh;
-    if (support.readout && handoff)
+    count[Micro] += support.interval && support.paired_grid && support.joint && support.compatible_mesh;
+    if (!request || !*request || std::strcmp(request, "off") == 0) { return; }
+    const bool current = support.current == Current::Zone;
+    if (support.current == Current::Host) { ++count[HostCurrent]; }
+    else if (!support.paired_rows) { ++count[Unpaired]; }
+    else if (std::strcmp(request, "check") == 0)
     {
-        if (std::strcmp(handoff, "check") == 0)
-        {
-            result.handoff = Handoff::Check;
-        }
-        else if (support.paired_grid && std::strcmp(handoff, "verify_grid") == 0)
-        {
-            result.handoff = Handoff::VerifyGrid;
-        }
-        else if (support.paired_grid && std::strcmp(handoff, "fast") == 0)
-        {
-            result.handoff = Handoff::Fast;
-        }
+        if (current) { ++count[Check]; }
+        else { ++count[NoCheck]; }
+    }
+    else if (!support.paired_grid) { ++count[NoGrid]; }
+    else if (std::strcmp(request, "fast") == 0) { ++count[current ? Fast : Silent]; }
+    else if (std::strcmp(request, "verify_grid") == 0) { ++count[current ? Verify : SilentVerify]; }
+}
+
+Policy Votes::decision() const
+{
+    Policy result;
+    const int n = count[Ranks];
+    if (!n) { return result; }
+    result.micro = count[Micro] == n;
+    if (count[Check] == n) { result.handoff = Handoff::Check; }
+    else if (count[Fast] == n || count[Silent] == n) { result.handoff = Handoff::Fast; }
+    else if (count[Verify] == n || count[SilentVerify] == n) { result.handoff = Handoff::VerifyGrid; }
+
+    result.read_current = count[Fast] == n || count[Verify] == n || count[Check] == n;
+    if (result.handoff != Handoff::Off) { result.reason = "ready"; }
+    else if (count[NoZone]) { result.reason = "zone_unavailable"; }
+    else if (count[HostCurrent]) { result.reason = "host_current"; }
+    else if (count[Unpaired]) { result.reason = "spin_layout"; }
+    else if (count[NoGrid]) { result.reason = "grid_unavailable"; }
+    else if (count[NoCheck]) { result.reason = "no_current_to_check"; }
+    else if (count[Check] || count[Fast] || count[Silent] || count[Verify] || count[SilentVerify])
+    {
+        result.reason = "rank_disagreement";
     }
     return result;
 }

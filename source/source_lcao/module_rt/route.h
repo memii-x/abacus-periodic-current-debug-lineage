@@ -186,7 +186,7 @@ struct Cache {
             control+=ac::now()-start;++checked;
             if(eh>1.e-10)throw std::logic_error("grid potential mismatch");
         }
-        if(ac::shared().accepted){
+        if(ac::shared().accepted()){
             std::ostringstream r;r<<std::scientific<<std::setprecision(13)<<"RT_ROUTE q="<<ac::shared().q<<" nH="<<h_calls
                <<" nD="<<rho_calls<<" grid="<<raw<<" ncheck="<<checked<<" H="<<eh<<" D="<<ed<<" setup_s="<<init
                <<" potential_s="<<th<<" density_s="<<td<<" verify_s="<<control;

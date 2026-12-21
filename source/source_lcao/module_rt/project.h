@@ -171,7 +171,7 @@ template<class R>void reverse(const UnitCell& cell,hamilt::HContainer<R>* h,cons
         a.test+=ac::now()-begin;
         if(a.e_hr>1.e-10||a.e_occ>1.e-10)throw std::logic_error("factored Hubbard discrepancy");
     }
-    if(ac::shared().accepted){
+    if(ac::shared().accepted()){
         std::ostringstream r;
         r<<std::scientific<<std::setprecision(13)<<"RT_PROJECT q="<<ac::shared().q<<" site="<<center
          <<" calls="<<a.calls<<" terms="<<a.partners<<" rows="<<a.slots.size()<<" occ="<<a.e_occ<<" h="<<a.e_hr
