@@ -24,6 +24,24 @@ Motion motion(bool moving, bool automatic_mode, const char* prediction)
     return Motion::Disabled;
 }
 
+const char* interval_name(Reuse mode)
+{
+    const char* names[] = {"off", "fold", "rhs", "series", "planes", "planes_series", "invalid"};
+    return names[static_cast<int>(mode)];
+}
+
+Reuse interval_request(const char* setting, bool automatic)
+{
+    if (!setting) { return automatic ? Reuse::Both : Reuse::None; }
+    if (!*setting) { return Reuse::None; }
+    for (int i = 0; i < static_cast<int>(Reuse::Invalid); ++i)
+    {
+        const auto mode = static_cast<Reuse>(i);
+        if (std::strcmp(setting, interval_name(mode)) == 0) { return mode; }
+    }
+    return Reuse::Invalid;
+}
+
 Decision select(const int (&votes)[Count])
 {
     const int requests = (votes[Host] > 0) + (votes[Check] > 0)

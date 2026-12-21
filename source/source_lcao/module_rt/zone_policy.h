@@ -11,6 +11,9 @@ namespace zone_policy
 {
 enum class Path { Host, Check, Feedback };
 enum class Motion { Disabled, Exact, Predict };
+enum class Reuse { None, Fold, Right, Series, Plane, Both, Invalid };
+Reuse interval_request(const char* setting, bool automatic);
+const char* interval_name(Reuse mode);
 enum class Reason { None, Frame, TrialDensity, Conflict, Layout, Occupations };
 
 struct Decision
@@ -64,6 +67,49 @@ bool needs_matrix_output(const Input& in)
     return in.out_hsk[0] || in.out_hsr[0] || in.out_dmk[0] || in.out_dmr[0] || in.out_dm_npz;
 }
 
+// The wave writer consumes columns. Only observers of the operator or
+// the accepted full-grid endpoint can require a dense generation.
+template<class Input>
+bool scalar_endpoint(const Input& in, bool exact_exchange, bool response)
+{
+    return in.nspin == 1 && in.td_stype == 2 && in.dft_functional == "pbe" && !in.dft_plus_u
+        && !in.shg_imag_time && !in.deepks_scf && !in.berry_phase && !in.td_sewing_diagnostics
+        && !exact_exchange && !response;
+}
+
+template<class Input>
+bool fixed_current_endpoint(const Input& in, int current, bool per_k)
+{
+    return in.td_fixed_sewing_frame && in.fixed_atoms && in.device == "cpu" && current == 1 && !per_k;
+}
+
+enum class History { Dense, Scalar, Fixed };
+
+template<class Input>
+History history_layout(const Input& in, int current, bool per_k, int step)
+{
+    if (in.out_hsk[0] || in.out_hsr[0]) { return History::Dense; }
+    if (fixed_current_endpoint(in, current, per_k)) { return History::Fixed; }
+    if (!ordinary_grid(in)) { return History::Dense; }
+    const bool writing = in.out_freq_td > 0 && step % in.out_freq_td == 0;
+    return writing && needs_matrix_output(in) ? History::Dense : History::Scalar;
+}
+
+struct ScalarWork
+{
+    bool fixed_right;
+    bool track_changes;
+};
+
+// Uniform active columns make 2 S_mid C_left reusable. The direct scalar
+// backend has workspace for it. Keep the measured crossover for auto mode,
+// independently of how H is communicated or whether tracking allocates.
+inline ScalarWork scalar_work(bool uniform, bool direct, int elements, bool automatic_interval, bool explicit_bank)
+{
+    const bool worthwhile = automatic_interval && direct && elements >= 65536;
+    return {uniform && worthwhile, worthwhile && !explicit_bank};
+}
+
 // A scalar field must be large enough to pay for keeping three local
 // matrices, with two interior substeps and room for a full follow-up.
 inline bool local_field_budget(int points, double threshold, int steps, int iterations)
@@ -96,12 +142,16 @@ inline bool unused_edm(int spin, bool stress)
     return spin == 1 || ((spin == 2 || spin == 4) && !stress);
 }
 
+inline bool gaussian_smearing(const std::string& method)
+{
+    return method == "gauss" || method == "gaussian";
+}
+
 // The accepted weights, including fractional ones, are validated before
 // each propagation. A ground-state calculation and a file can both supply them.
 inline bool frozen_gaussian(const std::string& smearing, int spin, bool orthogonalize, bool captured)
 {
-    const bool gaussian = smearing == "gaussian" || smearing == "gauss";
-    return spin == 1 && orthogonalize && captured && gaussian;
+    return spin == 1 && orthogonalize && captured && gaussian_smearing(smearing);
 }
 
 inline bool host_trial_occupations(const std::string& smearing, bool split, bool frozen_drift)
@@ -133,7 +183,7 @@ template<class Input>
 bool density_checkpoint(const Input& in)
 {
     const bool fixed = in.smearing_method == "fixed";
-    const bool gaussian = in.smearing_method == "gauss" || in.smearing_method == "gaussian";
+    const bool gaussian = gaussian_smearing(in.smearing_method);
     const bool supported = in.nspin == 1 ? fixed || gaussian : fixed && !in.noncolin && !in.lspinorb;
     return supported && spatial_input(in) && in.cal_force && in.symmetry == "-1"
         && !in.mixing_dmr && !in.mixing_tau && !in.ocp;

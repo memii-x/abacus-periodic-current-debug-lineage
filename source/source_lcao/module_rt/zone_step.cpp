@@ -92,6 +92,7 @@ struct ZoneStep::State
     ZoneBlocks hr;
     // Presence means all owners selected incremental exchange at setup.
     std::unique_ptr<std::vector<double>> prior_local_h;
+    bool fixed_right = false;
     int refreshed = -1;
     ZoneTrial trial;
     std::vector<double> local_density;
@@ -260,15 +261,20 @@ struct ZoneStep::State
         const auto comm = layout.comm();
         if (iteration == 1)
         {
-            int enabled = zone_policy::automatic() && !std::getenv("ABACUS_RT_BANK")
-                && !std::getenv("ABACUS_RT_INTERVAL") && graph.size() >= 65536 && math->direct_scalar();
-            if (enabled)
+            const bool automatic = zone_policy::automatic() && !std::getenv("ABACUS_RT_INTERVAL");
+            const bool explicit_bank = std::getenv("ABACUS_RT_BANK") != nullptr;
+            const bool uniform = band_counts.empty();
+            const bool direct = math->direct_scalar();
+            const auto work = zone_policy::scalar_work(uniform, direct, graph.size(), automatic, explicit_bank);
+            int enabled[] = {work.fixed_right, work.track_changes};
+            if (work.track_changes)
             {
                 try { prior_local_h.reset(new std::vector<double>); }
-                catch (const std::bad_alloc&) { enabled = 0; }
+                catch (const std::bad_alloc&) { enabled[1] = 0; }
             }
-            Parallel_Reduce::reduce_comm_in_place(&enabled, 1, MPI_MIN, comm);
-            if (!enabled) { prior_local_h.reset(); }
+            Parallel_Reduce::reduce_comm_in_place(enabled, 2, MPI_MIN, comm);
+            fixed_right = enabled[0] != 0;
+            if (!enabled[1]) { prior_local_h.reset(); }
         }
         refreshed = -1;
         if (!prior_local_h)
@@ -326,7 +332,7 @@ struct ZoneStep::State
             {
                 if (iteration == 1)
                 {
-                    const bool fixed_right = band_counts.empty() && (reuse == Reuse::Right || prior_local_h != nullptr);
+                    if (reuse == Reuse::Right) { fixed_right = band_counts.empty(); }
                     math->bind_interval(sr, history_h, history_s, std::move(left), fixed_right);
                     ZoneBlocks{}.swap(history_h);
                     ZoneBlocks{}.swap(history_s);
@@ -903,12 +909,13 @@ void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& lo
             << " gather_s=" << t.gather_s << " solve_s=" << t.solve_s
             << " distribute_s=" << t.distribute_s << " four=" << int(t.trial.plane_points == 4);
         if (t.prior_local_h) { row << " scalar_interval=1"; }
+        row << " fixed_rhs=" << t.fixed_right;
+        if (t.prior_local_h && iteration > 1 && t.refreshed < 0) { row << " h_exchange=full"; }
         if (t.refreshed >= 0) { row << " changed_h=" << t.refreshed; }
     }
     if (reuse_ != Reuse::None)
     {
-        const char* rules[] = {"off", "fold", "rhs", "series", "planes", "planes_series"};
-        row << " interval=" << rules[static_cast<int>(reuse_)]
+        row << " interval=" << zone_policy::interval_name(reuse_)
             << " cold=" << (iteration == 1) << " local_k=" << t.wave->count()
             << " fixed_elements=" << t.math->interval_elements() << " compact=" << t.math->scalar_metrics();
     }

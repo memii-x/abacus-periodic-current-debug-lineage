@@ -218,7 +218,23 @@ def scalar_teams(cores, inp, nk, threshold):
         bands or "?", nz or "?", layers or "?")
 
 
-def choose(cores, inp, site):
+def effective_input(raw):
+    """Resolve INPUT facts only. Occupations and actual owner layout belong to the solver."""
+    inp = dict(raw)
+    inp.setdefault("estep_per_md", "1")
+    inp.setdefault("md_type", "nvt")
+    inp.setdefault("td_propagator", "0")
+    inp.setdefault("td_orthonormalize_every", "1")
+    method = inp.get("smearing_method", "gauss")
+    inp["smearing_method"] = "gaussian" if method == "gauss" else method
+    # read_inp_sys resets cal_force for MD even for an explicit zero.
+    if inp.get("calculation") == "md":
+        inp["cal_force"] = "1"
+    return inp
+
+
+def choose(cores, raw, site):
+    inp = effective_input(raw)
     def enabled(key):
         return inp.get(key, "0").lower() in ("1", "true", "t", ".true.")
     reduced = enabled("td_kpoint_symmetry")
@@ -233,6 +249,8 @@ def choose(cores, inp, site):
     lcao_td = inp.get("basis_type") == "lcao" and inp.get("esolver_type", "").lower() == "tddft"
     if lcao_td:
         threshold, source = propagation_threshold(inp)
+        print("TD10: layout estimate smearing=%s stride=%s" %
+              (inp["smearing_method"], inp["estep_per_md"]), file=sys.stderr)
         print("TD10: RT propagation threshold=%s from %s" % (threshold, source), file=sys.stderr)
     nk = full_count(inp)
     label = "full-grid upper bound" if reduced else "input k count"
@@ -245,7 +263,8 @@ def choose(cores, inp, site):
         reason = "few independent k tasks"
     elif (site == "125" and not reduced and not enabled("td_fixed_sewing_frame")
           and inp.get("nspin", "1") == "1" and nk and nk >= 8
-          and lcao_td and inp.get("td_stype") == "2"
+          and lcao_td and inp.get("td_stype") == "2" and inp["td_propagator"] == "3"
+          and inp["td_orthonormalize_every"] == "1"
           and inp.get("dft_functional", "").lower() == "pbe" and inp.get("calculation") == "md"
           and inp.get("device","cpu") == "cpu"
           and (inp.get("smearing_method") == "fixed"

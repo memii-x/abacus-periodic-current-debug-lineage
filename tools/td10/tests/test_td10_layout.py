@@ -15,6 +15,7 @@ basis_type lcao
 smearing_method fixed
 td_orthonormalize 1
 td_stype 2
+td_propagator 3
 dft_functional pbe
 symmetry -1
 md_type nve
@@ -25,7 +26,7 @@ nz 96
 
 class LayoutTest(unittest.TestCase):
     def run_case(self, extra, shape, reason, site="125", cores=32, predict="motion",
-                 mesh="4 4 4", orbital=None):
+                 mesh="4 4 4", orbital=None, base=BASE):
         env = {k: v for k, v in os.environ.items() if not k.startswith("ABACUS_RT_")}
         env["ABACUS_RT_MOVING_GAUGE_PROBE"] = "1"
         env["ABACUS_RT_PREDICT"] = predict
@@ -36,11 +37,11 @@ class LayoutTest(unittest.TestCase):
                 (root / "STRU").write_text("ATOMIC_SPECIES\nX 1 X.upf\nNUMERICAL_ORBITAL\nX.orb\n")
                 (root / "OrbDir").mkdir()
                 (root / "OrbDir/X.orb").write_text(orbital)
-            (root / "INPUT").write_text(BASE + extra + "\n")
+            (root / "INPUT").write_text(base + extra + "\n")
             result = subprocess.run([sys.executable, "-B", str(LAYOUT), str(cores), site],
                                     cwd=folder, env=env, universal_newlines=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            self.assertEqual((root / "INPUT").read_text(), BASE + extra + "\n")
+            self.assertEqual((root / "INPUT").read_text(), base + extra + "\n")
         self.assertEqual(result.returncode == 0, shape is not None, result.stderr)
         self.assertEqual(result.stdout.strip(), shape or "")
         self.assertIn(reason, result.stderr)
@@ -68,9 +69,17 @@ class LayoutTest(unittest.TestCase):
         self.run_case("td_scf_thr 1e-6", "8 8", "k-count", cores=64)
         self.run_case("td_scf_thr 1e-10\nnbands 3", "4 8", "band blocks")
         self.run_case("nspin 4", "4 8", "four-team")
+        self.run_case("td_scf_thr 1e-10", "4 8", "four-team", base=BASE.replace("td_propagator 3\n", ""))
+        self.run_case("td_orthonormalize_every 2", "4 8", "four-team")
         self.run_case("kpar 2", None, "explicit -n and -c")
         self.run_case("md_restart 1\ntd_kpoint_symmetry 1", None, "Native restart")
         self.run_case("td_scf_thr nan", None, "must be finite")
+
+    def test_gaussian_alias_and_default(self):
+        base = BASE.replace("smearing_method fixed\n", "")
+        for method in ("", "smearing_method gauss", "smearing_method gaussian"):
+            self.run_case(method + "\nnbands 24\nnz 375", "8 8", "Gaussian, dense",
+                          cores=64, mesh="18 18 1", base=base)
 
     def test_gaussian_large_band_count(self):
         gauss = "smearing_method gaussian\nnbands 24\nscf_thr 1e-6\nnz 375"
@@ -110,7 +119,9 @@ class LayoutTest(unittest.TestCase):
         self.run_case(one, "4 16", "standard k-count", cores=64, mesh="5 5 1")
         self.run_case(one, "4 8", "force every")
         self.run_case(one+"\nnbands 40", "8 4", "standard k-count")
-        self.run_case(one+"\ncal_force 0", "8 4", "standard k-count")
+        self.run_case(one+"\ncal_force 0", "4 8", "force every")
+        base = BASE.replace("estep_per_md 5\n", "")
+        self.run_case("nbands 100\nnz 480", "4 8", "force every", base=base)
         self.run_case(one, "8 4", "standard k-count", predict="off")
 
 

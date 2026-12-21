@@ -1557,7 +1557,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         }
     }
 #ifdef __MPI
-    const bool gaussian = input.smearing_method == "gaussian" || input.smearing_method == "gauss";
+    const bool gaussian = module_rt::zone_policy::gaussian_smearing(input.smearing_method);
     const bool save_spins = input.nspin == 2;
     const bool restart_state = this->totstep > 0 && use_td_moving_gauge
         && module_rt::zone_policy::density_checkpoint(input) && !this->exx_info_.info_global.cal_exx
@@ -2583,7 +2583,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         const char* prediction = std::getenv("ABACUS_RT_PREDICT");
         const auto motion = module_rt::zone_policy::motion(split, automatic, prediction);
         const bool local = motion != module_rt::zone_policy::Motion::Disabled;
-        const std::string reuse = option("ABACUS_RT_INTERVAL", "planes_series");
+        const char* setting = std::getenv("ABACUS_RT_INTERVAL");
+        const auto reuse = module_rt::zone_policy::interval_request(setting, automatic);
         const std::string grid = option("ABACUS_RT_GRID", "xsmm");
         sampling::Support facts;
         facts.zone = compatible && (automatic || (zone && std::string(zone) == "feedback"))
@@ -2608,8 +2609,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         {
             facts.current = sampling::Current::Zone;
         }
-        facts.interval = reuse == "planes_series" || reuse == "series" || reuse == "planes"
-                         || reuse == "rhs" || reuse == "fold";
+        facts.interval = reuse != module_rt::zone_policy::Reuse::None && reuse != module_rt::zone_policy::Reuse::Invalid;
         facts.paired_grid = facts.zone && (grid == "xsmm" || grid == "panel")
                             && ModuleGint::Gint::prepare_pauli_grid(automatic);
         // Direct scattering requires the two spin rows and columns of an
@@ -2658,16 +2658,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     // observe an intermediate endpoint before the next electronic step.
     const auto& input = *this->inp_;
     int defer = 0;
-    if (input.td_fixed_sewing_frame && input.td_stype == 2 && input.nspin == 1
-        && input.fixed_atoms && input.device == "cpu" && input.dft_functional == "pbe"
-        && !input.dft_plus_u && !input.shg_imag_time && !this->exx_info_.info_global.cal_exx
-        && TD_info::out_current == 1 && !TD_info::out_current_k && !input.berry_phase
-        && !input.td_sewing_diagnostics && !input.out_wfc_lcao && input.out_freq_td == 0)
+    namespace policy = module_rt::zone_policy;
+    const bool response_worker = this->response_phase_ != ResponseWorkerPhase::Unprepared;
+    if (policy::scalar_endpoint(input, this->exx_info_.info_global.cal_exx, response_worker)
+        && policy::fixed_current_endpoint(input, TD_info::out_current, TD_info::out_current_k)
+        && !policy::needs_matrix_output(input))
     {
         const char* request = std::getenv("ABACUS_RT_ENDPOINT");
-        const bool unused = !module_rt::zone_policy::needs_matrix_output(input)
-            && this->response_phase_ == ResponseWorkerPhase::Unprepared;
-        defer = module_rt::zone_policy::selected(request, "defer", unused && ModuleBase::SpatialKernelScope::fixed());
+        const bool automatic = ModuleBase::SpatialKernelScope::fixed();
+        defer = policy::selected(request, "defer", automatic);
         Parallel_Reduce::reduce_min(defer);
     }
     // The trial history is local. Only recycle modes publish a one-step preconditioner.
@@ -2832,9 +2831,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const bool admit_frame = frame != Frame::None
             && (!module_rt::zone_policy::automatic() || module_rt::zone_policy::automatic_frame(*this->inp_));
         const auto& in = *this->inp_;
-        const bool weighted = ordinary && this->use_td_moving_gauge && in.estep_per_md > 1
+        const char* interval = std::getenv("ABACUS_RT_INTERVAL");
+        const auto requested = module_rt::zone_policy::interval_request(interval, false);
+        const bool weighted_mode = requested == module_rt::zone_policy::Reuse::None
+            || requested == module_rt::zone_policy::Reuse::Fold;
+        const bool weighted = weighted_mode && ordinary && this->use_td_moving_gauge && in.estep_per_md > 1
             && module_rt::zone_policy::spatial_defaults(in) && in.symmetry == "-1" && !in.ocp
-            && in.td_orthonormalize_every == 1 && !std::getenv("ABACUS_RT_INTERVAL")
+            && in.td_orthonormalize_every == 1
             && module_rt::zone_policy::frozen_gaussian(in.smearing_method, in.nspin,
                                                        in.td_orthonormalize, this->fixed_occupied_set_.ready())
             && this->kv.isk.size() >= static_cast<std::size_t>(this->kv.get_nks())
@@ -3150,8 +3153,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         const bool spinor = input.nspin == 4 && use_td_moving_gauge
             && ((route.fast() && mobile) || ModuleRT::ordinary_soc_layout(input));
         // Keep the file-backed owner export separate from trial eligibility.
-        const bool frozen = input.init_wfc == "file" && input.smearing_method == "gaussian"
-            && input.nspin == 1 && input.td_orthonormalize && this->fixed_occupied_set_.ready();
+        const bool frozen = input.init_wfc == "file"
+            && module_rt::zone_policy::frozen_gaussian(input.smearing_method, input.nspin,
+                                                       input.td_orthonormalize, this->fixed_occupied_set_.ready());
         const bool ordinary = conv_esolver && this->zone_->provides_density() && (spatial || spinor)
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
@@ -3163,14 +3167,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         if (conv_esolver && this->zone_->provides_density())
         {
 
-            // This pilot retains every orbital export, real density and onsite update.
-            // An interior accepted column endpoint can feed all local observables.
-            const char* cur=std::getenv("ABACUS_RT_CURRENT");
-            route.deferred=route.fast() && route.accepted() && route.save_next && !replay && !save_endpoint
-                && !this->exx_info_.info_global.cal_exx && TD_info::out_current==2
-                && cur && std::string(cur)=="zone" && this->inp_->td_stype==2
-                && this->inp_->nspin==4 && !this->inp_->td_kpoint_symmetry
-                && !this->inp_->td_fixed_sewing_frame;
+            // Only a planned column reader can replace the interior host DMK.
+            // Replay, final endpoints and saves always materialize it.
+            route.deferred = route.fast() && route.pending_current() && route.save_next && !replay && !save_endpoint;
             if (!route.deferred && !owner_dmk)
             {
                 module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
@@ -3272,59 +3271,33 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     const double published_at = detail ? ac::now() : 0.0;
     bool real_history = false;
 #ifdef __MPI
-    // A response worker exports previous H(k), S(k) even in the common gauge.
-    // For a regular scalar fixed-frame sweep both propagation and force use
-    // versioned real-space history, with different phases for their folds.
+    namespace policy = module_rt::zone_policy;
     const auto& input = *this->inp_;
+    const bool response_worker = this->response_phase_ != ResponseWorkerPhase::Unprepared;
     if (conv_esolver && !replay && !save_endpoint && this->zone_ && this->zone_->feedback()
-        && this->response_phase_ == ResponseWorkerPhase::Unprepared
-        && input.td_stype == 2 && input.td_fixed_sewing_frame && input.fixed_atoms
-        && input.nspin == 1 && input.dft_functional == "pbe" && !input.shg_imag_time
-        && !input.dft_plus_u && !input.deepks_scf && !this->exx_info_.info_global.cal_exx
-        && TD_info::out_current == 1 && !TD_info::out_current_k && !input.berry_phase
-        && !input.td_sewing_diagnostics && !input.out_wfc_lcao && input.out_freq_td == 0
-        && input.out_hsk[0] == 0 && input.out_hsr[0] == 0)
+        && policy::scalar_endpoint(input, this->exx_info_.info_global.cal_exx, response_worker))
     {
+        const auto layout = policy::history_layout(input, TD_info::out_current, TD_info::out_current_k, istep);
+        const bool fixed = layout == policy::History::Fixed;
+        const char* mode = fixed ? "real" : "scalar";
+        const bool automatic = fixed ? ModuleBase::SpatialKernelScope::fixed() && !policy::needs_matrix_output(input)
+                                     : policy::automatic();
         const char* option = std::getenv("ABACUS_RT_HISTORY");
+        const bool planned = layout != policy::History::Dense && policy::selected(option, mode, automatic);
         const auto& previous = this->real_space_hs_history_;
-        const bool reuse = ModuleBase::SpatialKernelScope::fixed() && !module_rt::zone_policy::needs_matrix_output(input);
-        int use_real = module_rt::zone_policy::selected(option, "real", reuse) && previous.ready()
-            && previous.electronic_step() == istep - 1 && previous.spin_count() == 1
-            && previous.source_version() == this->accepted_source_version_
+        int usable = planned && previous.ready() && previous.electronic_step() == istep - 1
+            && previous.spin_count() == 1 && previous.source_version() == this->accepted_source_version_
             && previous.layout_owner() == &this->pv;
-        Parallel_Reduce::reduce_min(use_real);
-        real_history = use_real != 0;
-    }
-    // Ordinary scalar hybrid propagation consumes the real-space snapshot.
-    // Refresh the arrival operator and retain every wavefunction column.
-    // The scalar checkpoint writes the full wave and charge history. It
-    // never consumes the dense k-space history. Keep it for matrix exports.
-    if (conv_esolver && !replay && !save_endpoint && this->zone_ && this->zone_->feedback()
-        && this->response_phase_ == ResponseWorkerPhase::Unprepared
-        && input.td_stype == 2 && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
-        && input.nspin == 1 && input.dft_functional == "pbe" && !input.shg_imag_time
-        && !input.dft_plus_u && !input.deepks_scf && !this->exx_info_.info_global.cal_exx
-        && !input.berry_phase && !input.td_sewing_diagnostics
-        && input.out_hsk[0] == 0 && input.out_hsr[0] == 0
-        && (input.out_freq_td <= 0 || istep % input.out_freq_td != 0
-            || !module_rt::zone_policy::needs_matrix_output(input)))
-    {
-        const char* option = std::getenv("ABACUS_RT_HISTORY");
-        const auto& previous = this->real_space_hs_history_;
-        int use_real = module_rt::zone_policy::selected(option, "scalar", module_rt::zone_policy::automatic())
-            && previous.ready()
-            && previous.electronic_step() == istep - 1 && previous.spin_count() == 1
-            && previous.source_version() == this->accepted_source_version_
-            && previous.layout_owner() == &this->pv;
-        Parallel_Reduce::reduce_min(use_real);
-        real_history = use_real != 0;
-        if (real_history && this->kv.get_nks() > 1)
-        {
-            this->p_hamilt->updateHk(0);
-        }
+        Parallel_Reduce::reduce_min(usable);
+        real_history = usable != 0;
+        if (real_history && !fixed && this->kv.get_nks() > 1) { this->p_hamilt->updateHk(0); }
         if (real_history)
         {
-            log << "RT_HISTORY step=" << istep << " mode=scalar nk=" << this->kv.get_nks() << '\n';
+            log << "RT_HISTORY step=" << istep << " mode=" << mode << " nk=" << this->kv.get_nks() << '\n';
+        }
+        else if (planned)
+        {
+            log << "RT_HISTORY step=" << istep << " mode=dense reason=prior_generation_unavailable\n";
         }
     }
 #endif

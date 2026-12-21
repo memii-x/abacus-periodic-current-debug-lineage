@@ -16,6 +16,44 @@ namespace
 {
 using namespace module_rt::zone_policy;
 
+void check_operator_consumers()
+{
+    struct Input
+    {
+        bool td_fixed_sewing_frame = true;
+        bool td_kpoint_symmetry = true;
+        bool fixed_atoms = true;
+        std::string device = "cpu";
+        int out_hsk[1] = {};
+        int out_hsr[1] = {};
+        int out_dmk[1] = {};
+        int out_dmr[1] = {};
+        bool out_dm_npz = false;
+        int out_freq_td = 5;
+        int out_wfc_lcao = 2;
+    } input;
+    assert(history_layout(input, 1, false, 5) == History::Fixed);
+    input.out_wfc_lcao = 0;
+    assert(history_layout(input, 1, false, 5) == History::Fixed);
+    assert(history_layout(input, 2, false, 5) == History::Dense);
+    input.out_hsk[0] = 1;
+    assert(history_layout(input, 1, false, 5) == History::Dense);
+    input.out_hsk[0] = 0;
+    input.td_fixed_sewing_frame = false;
+    input.td_kpoint_symmetry = false;
+    input.out_dmk[0] = 1;
+    assert(history_layout(input, 2, false, 4) == History::Scalar);
+    assert(history_layout(input, 2, false, 5) == History::Dense);
+
+    const auto standard = scalar_work(true, true, 65536, true, false);
+    const auto full = scalar_work(true, true, 65536, true, true);
+    assert(standard.fixed_right && standard.track_changes);
+    assert(full.fixed_right && !full.track_changes);
+    assert(!scalar_work(false, true, 65536, true, false).fixed_right);
+    assert(!scalar_work(true, false, 65536, true, false).fixed_right);
+    assert(!scalar_work(true, true, 65536, false, false).fixed_right);
+}
+
 void check_density_checkpoint()
 {
     struct Input
@@ -375,6 +413,14 @@ void check_manual()
 int main()
 {
     check_density_checkpoint();
+    check_operator_consumers();
+    assert(interval_request(nullptr, true) == Reuse::Both);
+    assert(interval_request(nullptr, false) == Reuse::None);
+    assert(interval_request("bad", true) == Reuse::Invalid);
+    for (const auto mode : {Reuse::None, Reuse::Fold, Reuse::Right, Reuse::Series, Reuse::Plane, Reuse::Both})
+    {
+        assert(interval_request(interval_name(mode), true) == mode);
+    }
     struct Weights
     {
         int nr, nc;

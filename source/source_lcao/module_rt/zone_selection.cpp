@@ -105,7 +105,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     // column's actual weight. Only the redistribution uses a common width.
     const bool scalar_force = consumer == Readout::Force && input.nspin == 1;
     const bool weighted_readout = input.nspin == 1
-        && (input.smearing_method == "gaussian" || input.smearing_method == "gauss")
+        && zone_policy::gaussian_smearing(input.smearing_method)
         && input.td_orthonormalize && input.td_orthonormalize_every == 1;
     if (input.esolver_type != "tddft" || !zone_policy::automatic() || input.device != "cpu"
         || input.td_stype != 2 || input.propagator != 3 || input.td_fixed_sewing_frame
@@ -226,28 +226,22 @@ std::unique_ptr<ZoneStep> ZoneStep::request(int step, bool report, bool compatib
 ZoneStep::Reuse ZoneStep::interval_mode(bool automatic)
 {
     const char* setting = std::getenv("ABACUS_RT_INTERVAL");
-    if (automatic && !setting) { setting = "planes_series"; }
-    const std::string interval = setting ? setting : "";
-    const bool fold = interval == "fold";
-    const bool right = interval == "rhs";
-    const bool full = interval.empty() || interval == "off";
-    const bool series = interval == "series";
-    const bool planes = interval == "planes";
-    const bool both = interval == "planes_series";
-    int choices[] = {full, fold, right, series, planes, both, !(full || fold || right || series || planes || both)};
-    Parallel_Reduce::reduce_all(choices, 7);
-    const Reuse modes[] = {Reuse::None, Reuse::Fold, Reuse::Right, Reuse::Series, Reuse::Plane, Reuse::Both};
+    const auto requested = zone_policy::interval_request(setting, automatic);
+    constexpr int invalid = static_cast<int>(Reuse::Invalid);
+    int choices[invalid + 1] = {};
+    choices[static_cast<int>(requested)] = 1;
+    Parallel_Reduce::reduce_all(choices, invalid + 1);
     Reuse reuse = Reuse::None;
     int selected = 0;
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < invalid; ++i)
     {
         if (choices[i])
         {
             ++selected;
-            reuse = modes[i];
+            reuse = static_cast<Reuse>(i);
         }
     }
-    if (choices[6] || selected != 1)
+    if (choices[invalid] || selected != 1)
     {
         throw std::invalid_argument("Inconsistent or unknown zone interval rule");
     }
