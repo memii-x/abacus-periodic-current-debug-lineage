@@ -53,7 +53,8 @@ Complex difference(double a, Complex da, double b, Complex db)
 
 TravelingNonlocal::TravelingNonlocal(const UnitCell& cell, const Grid_Driver& grid,
     const Parallel_Orbitals& layout, const LCAO_Orbitals& orbitals,
-    const TwoCenterIntegrator& overlap, Position_op& position, int radial, int angular)
+    const TwoCenterIntegrator& overlap, Position_op& position, int radial, int angular,
+    const std::vector<Vector>& velocities, bool orbital_phase)
 {
     if (cell.get_npol() != 1) { throw std::invalid_argument("Traveling nonlocal diagnostic requires scalar orbitals"); }
     h_.reset(new Bank(&layout));
@@ -68,8 +69,8 @@ TravelingNonlocal::TravelingNonlocal(const UnitCell& cell, const Grid_Driver& gr
         const int type = cell.iat2it[center];
         const int index = cell.iat2ia[center];
         const auto origin = cell.get_tau(center);
-        const Vector velocity = cell.atoms[type].vel[index];
-        if (velocity.norm2() == 0) { continue; }
+        const Vector velocity = velocities.at(center);
+        if (velocity.norm2() == 0 && !orbital_phase) { continue; }
         AdjacentAtomInfo candidates;
         grid.Find_atom(cell, origin, type, index, &candidates);
         auto& neighbors = groups[center];
@@ -107,7 +108,11 @@ TravelingNonlocal::TravelingNonlocal(const UnitCell& cell, const Grid_Driver& gr
                 const int m = atom.iw2m[iw];
                 const int magnetic = m % 2 == 0 ? -m / 2 : (m + 1) / 2;
                 const Vector zero;
-                const Vector momentum = -velocity;
+                Vector bra_velocity;
+                if (orbital_phase) { bra_velocity = velocities.at(a); }
+                const Vector momentum = bra_velocity - velocity;
+                const double origin_phase = bra_velocity * relative;
+                const Complex origin_factor = std::polar(1.0, origin_phase);
                 const Vector separation = -relative;
                 std::vector<std::vector<double>> reference;
                 overlap.snap(t, l, n, magnetic, type, separation, false, reference);
@@ -129,10 +134,10 @@ TravelingNonlocal::TravelingNonlocal(const UnitCell& cell, const Grid_Driver& gr
                 }
                 for (int p = 0; p < projectors; ++p)
                 {
-                    item.delta[iw][p] = moving[0][p] - rest[0][p];
+                    item.delta[iw][p] = origin_factor * moving[0][p] - rest[0][p];
                     for (int d = 0; d < 3; ++d)
                     {
-                        item.delta_moment[d][iw][p] = moving[d + 1][p] - rest[d + 1][p];
+                        item.delta_moment[d][iw][p] = origin_factor * moving[d + 1][p] - rest[d + 1][p];
                     }
                 }
             }

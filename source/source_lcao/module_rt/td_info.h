@@ -8,7 +8,8 @@
 
 #include <map>
 #include <memory>
-namespace module_rt { class TravelingNonlocal; }
+namespace module_rt { class TravelingNonlocal; class TravelingOrbitals; class TravelingFrames; struct TravelingFrame; }
+namespace ModuleGint { class GintInfo; }
 // Class to store TDDFT infos, mainly for periodic system.
 class TD_info
 {
@@ -17,7 +18,13 @@ class TD_info
     ~TD_info();
     void update_traveling(const UnitCell& cell, const Grid_Driver& grid, const Parallel_Orbitals& layout,
                          const LCAO_Orbitals& orbitals, const TwoCenterIntegrator& overlap,
-                         int radial, int angular);
+                         int radial, int angular, bool orbital_phase);
+    void prepare_traveling_rates(const std::string& path, int step, const UnitCell& cell);
+    void update_traveling_orbitals(const UnitCell& cell, const Parallel_Orbitals& layout,
+        const hamilt::HContainer<double>& overlap, const hamilt::HContainer<double>& hamiltonian,
+        const std::vector<int>& midpoint_images, const ModuleGint::GintInfo& grid);
+    module_rt::TravelingOrbitals* traveling_orbitals() const;
+    const module_rt::TravelingOrbitals* previous_traveling_orbitals() const;
     const module_rt::TravelingNonlocal* traveling() const;
     const module_rt::TravelingNonlocal* previous_traveling() const;
 
@@ -94,6 +101,10 @@ class TD_info
     std::unique_ptr<module_rt::TravelingNonlocal> traveling_;
     std::unique_ptr<module_rt::TravelingNonlocal> previous_traveling_;
     std::unique_ptr<Position_op> traveling_position_;
+    std::unique_ptr<module_rt::TravelingFrames> traveling_frames_;
+    std::unique_ptr<module_rt::TravelingFrame> traveling_frame_;
+    std::unique_ptr<module_rt::TravelingOrbitals> traveling_orbitals_;
+    std::unique_ptr<module_rt::TravelingOrbitals> previous_traveling_orbitals_;
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge
     ModuleBase::Vector3<double> a1, a2, a3;
     double lat0;

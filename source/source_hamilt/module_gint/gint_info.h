@@ -64,7 +64,7 @@ class GintInfo
     }
 
     // getter functions
-    const std::vector<std::shared_ptr<BigGrid>>& get_biggrids() { return biggrids_; }
+    const std::vector<std::shared_ptr<BigGrid>>& get_biggrids() const { return biggrids_; }
     int get_bgrids_num() const { return static_cast<int>(biggrids_.size()); }
     const std::vector<int>& get_trace_lo() const{ return trace_lo_; }
     int get_lgd() const { return lgd_; }

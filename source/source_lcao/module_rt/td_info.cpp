@@ -1,5 +1,7 @@
 #include "td_info.h"
 #include "traveling_nonlocal.h"
+#include "traveling_frames.h"
+#include "traveling_orbitals.h"
 
 #include "source_base/libm/libm.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
@@ -19,7 +21,7 @@ ModuleBase::Vector3<double> TD_info::A_prop_ha;
 
 void TD_info::update_traveling(const UnitCell& cell, const Grid_Driver& grid,
     const Parallel_Orbitals& layout, const LCAO_Orbitals& orbitals,
-    const TwoCenterIntegrator& overlap, int radial, int angular)
+    const TwoCenterIntegrator& overlap, int radial, int angular, bool orbital_phase)
 {
     if (!traveling_position_)
     {
@@ -27,14 +29,46 @@ void TD_info::update_traveling(const UnitCell& cell, const Grid_Driver& grid,
         const int nlocal = layout.get_global_row_size();
         traveling_position_->init_nonlocal(cell, layout, orbitals, false, nlocal);
     }
+    std::vector<ModuleBase::Vector3<double>> velocities(cell.nat);
+    for (int i = 0; i < cell.nat; ++i)
+    {
+        velocities[i] = cell.atoms[cell.iat2it[i]].vel[cell.iat2ia[i]];
+        if (traveling_frame_) { velocities[i] = traveling_frame_->endpoint[i].velocity; }
+    }
     std::unique_ptr<module_rt::TravelingNonlocal> next(
-        new module_rt::TravelingNonlocal(cell, grid, layout, orbitals, overlap, *traveling_position_, radial, angular));
+        new module_rt::TravelingNonlocal(cell, grid, layout, orbitals, overlap, *traveling_position_, radial, angular,
+                                         velocities, orbital_phase));
     previous_traveling_ = std::move(traveling_);
     traveling_ = std::move(next);
 }
 
 const module_rt::TravelingNonlocal* TD_info::traveling() const { return traveling_.get(); }
 const module_rt::TravelingNonlocal* TD_info::previous_traveling() const { return previous_traveling_.get(); }
+
+void TD_info::prepare_traveling_rates(const std::string& path, int step, const UnitCell& cell)
+{
+    if (!traveling_frames_) { traveling_frames_.reset(new module_rt::TravelingFrames(path)); }
+    const auto frame = traveling_frames_->at(step, cell);
+    traveling_frame_.reset(new module_rt::TravelingFrame(frame));
+}
+
+void TD_info::update_traveling_orbitals(const UnitCell& cell, const Parallel_Orbitals& layout,
+    const hamilt::HContainer<double>& overlap, const hamilt::HContainer<double>& hamiltonian,
+    const std::vector<int>& midpoint_images, const ModuleGint::GintInfo& grid)
+{
+    if (!traveling_frame_) { throw std::invalid_argument("Traveling orbitals require explicit endpoint/midpoint rates"); }
+    std::unique_ptr<module_rt::TravelingOrbitals> next(new module_rt::TravelingOrbitals(
+        cell, layout, overlap, hamiltonian, midpoint_images, grid, *traveling_frame_));
+    previous_traveling_orbitals_ = std::move(traveling_orbitals_);
+    if (previous_traveling_orbitals_) { previous_traveling_orbitals_->release_grid(); }
+    traveling_orbitals_ = std::move(next);
+}
+
+module_rt::TravelingOrbitals* TD_info::traveling_orbitals() const { return traveling_orbitals_.get(); }
+const module_rt::TravelingOrbitals* TD_info::previous_traveling_orbitals() const
+{
+    return previous_traveling_orbitals_.get();
+}
 
 TD_info::TD_info(const UnitCell* ucell_in, const Parallel_Orbitals& pv, const LCAO_Orbitals& orb, const int restart_step)
 {

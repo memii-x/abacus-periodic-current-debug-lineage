@@ -21,6 +21,7 @@
 #include "source_lcao/module_rt/position_scope.h"
 #include "td_current_io.h"
 #include "source_lcao/module_rt/traveling_nonlocal.h"
+#include "source_lcao/module_rt/traveling_orbitals.h"
 #include "current_streams.h"
 #ifdef __MPI
 #include "source_lcao/module_rt/paired_fold.h"
@@ -630,9 +631,9 @@ void compare_currents(std::ostringstream& out, const char* label, const AxisCurr
 }
 }
 
-template <typename TR>
+template <typename TR, typename TX>
 static void evaluate_velocity(const UnitCell& ucell, const Parallel_Orbitals* pv,
-    const K_Vectors& kv, const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,
+    const K_Vectors& kv, const ModuleBase::Vector3<hamilt::HContainer<TX>*>& rR,
     const hamilt::HContainer<TR>& sR,
     const std::vector<const hamilt::HContainer<std::complex<double>>*>& spin_hr,
     const bool hybrid, const ModuleBase::Vector3<double>& a_ha,
@@ -697,7 +698,7 @@ static void evaluate_velocity(const UnitCell& ucell, const Parallel_Orbitals* pv
     CurrentFoldPhases phases(ucell, phase);
     std::vector<CurrentFoldPlan<CurrentComplex>> h_folds(spin_hr.size());
     CurrentFoldPlan<TR> s_fold;
-    std::array<CurrentFoldPlan<double>, 3> r_folds;
+    std::array<CurrentFoldPlan<TX>, 3> r_folds;
     std::array<std::vector<CurrentComplex>, 3> h_derivatives;
     std::array<std::vector<CurrentComplex>, 3> s_derivatives;
     std::array<std::vector<CurrentComplex>, 3> positions;
@@ -740,7 +741,7 @@ static void evaluate_velocity(const UnitCell& ucell, const Parallel_Orbitals* pv
                 ModuleBase::GlobalFunc::ZEROS(s_derivatives[axis].data(), pv->nloc);
                 ModuleBase::GlobalFunc::ZEROS(positions[axis].data(), pv->nloc);
                 const std::array<CurrentComplex*, 1> output{positions[axis].data()};
-                r_folds[axis].fold<1>(weights, nrow, output);
+                r_folds[axis].template fold<1>(weights, nrow, output);
             }
             h_folds[spin].fold<4>(weights, nrow, h_outputs);
             s_fold.template fold<4>(weights, nrow, s_outputs);
@@ -1204,7 +1205,25 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     }
     else if (!direct)
     {
-        cal_velocity_basis_k(ucell, td_p, orb, pv, kv, rR, sR, spin_hr, velocity_basis_k);
+        if (td_p->traveling_orbitals())
+        {
+            using Orbitals = module_rt::TravelingOrbitals;
+            const auto& correction = *td_p->traveling_orbitals();
+            auto overlap = Orbitals::complex_copy(sR);
+            Orbitals::add(correction.overlap(), *overlap);
+            std::array<std::unique_ptr<Orbitals::Bank>, 3> axes;
+            ModuleBase::Vector3<Orbitals::Bank*> positions;
+            for (int d = 0; d < 3; ++d)
+            {
+                axes[d] = Orbitals::complex_copy(*rR[d]);
+                Orbitals::add(correction.position(d), *axes[d]);
+                positions[d] = axes[d].get();
+            }
+            evaluate_velocity(ucell, pv, kv, positions, *overlap, spin_hr, true,
+                              TD_info::A_prop_ha, td_p->get_phase_hybrid(),
+                              &velocity_basis_k, nullptr, nullptr, nullptr);
+        }
+        else { cal_velocity_basis_k(ucell, td_p, orb, pv, kv, rR, sR, spin_hr, velocity_basis_k); }
         cal_velocity_matrix(psi, pv, kv, velocity_basis_k, velocity_k);
         contract_current_comm_weights(weights, velocity_k, current_k);
         if (probe && probe->mode == Probe::Mode::Check)
@@ -1456,6 +1475,11 @@ void ModuleIO::write_current(const UnitCell& ucell,
                 new hamilt::HContainer<std::complex<double>>(pv));
             sum_HR(ucell, *pv, kv, matrix, full_hR.get(), exx_nao, exx_info);
             if (td_p->traveling()) { td_p->traveling()->add_hamiltonian(*full_hR); }
+            if (td_p->traveling_orbitals())
+            {
+                const auto& correction = td_p->traveling_orbitals()->hamiltonian();
+                module_rt::TravelingOrbitals::add(correction, *full_hR);
+            }
             spin_hr.push_back(full_hR.get());
             owners.push_back(std::move(full_hR));
         }

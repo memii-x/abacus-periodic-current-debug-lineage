@@ -13,6 +13,8 @@ list(APPEND objects
     gint_vl_nspin4.cpp
     gint_vl_mgga_n4.cpp
     gint_rho.cpp
+    traveling_grid.cpp
+    traveling_phase.cpp
     gint_drho.cpp
     gint_tau.cpp
     gint_fvl.cpp

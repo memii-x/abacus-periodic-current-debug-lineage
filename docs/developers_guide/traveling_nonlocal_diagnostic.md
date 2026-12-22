@@ -1,8 +1,10 @@
 # Prescribed-motion nonlocal current diagnostic
 
 This research branch compares the traveling nonlocal pseudopotential with its
-stationary-projector form in the same scalar LCAO space. It does not implement
-velocity-boosted orbitals. The initial coefficients, occupations, ionic path and
+stationary-projector form in the same scalar LCAO space. The default diagnostic
+does not change the orbitals; the separately enabled full-basis path is described
+in [traveling_orbital_diagnostic.md](traveling_orbital_diagnostic.md).
+For the projector-only path, the initial coefficients, occupations, ionic path and
 electromagnetic gauge are unchanged. The physical initial state is therefore
 identical, including at a nonzero-velocity restart.
 

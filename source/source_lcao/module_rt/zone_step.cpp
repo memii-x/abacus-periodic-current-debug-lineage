@@ -9,6 +9,7 @@
 #include "weighted_columns.h"
 #include "td_moving_gauge.h"
 #include "traveling_nonlocal.h"
+#include "traveling_orbitals.h"
 
 #ifdef __MPI
 #include "real_space_hs_history.h"
@@ -61,11 +62,9 @@ double error(double value, double reference)
     return std::isfinite(e) ? e : std::numeric_limits<double>::infinity();
 }
 
-void add_traveling(const TravelingNonlocal* correction, const ZoneMap& graph,
-                  const Parallel_Orbitals& layout, ZoneBlocks& target)
+void add_bank(const hamilt::HContainer<ZoneScalar>& bank, const ZoneMap& graph,
+              const Parallel_Orbitals& layout, ZoneBlocks& target)
 {
-    if (!correction) { return; }
-    const auto& bank = correction->hamiltonian();
     const ZoneLayout<ZoneScalar> mapping(bank, layout, ZoneBasis::Scalar);
     ZoneBlocks values;
     mapping.gather(bank, values);
@@ -91,6 +90,12 @@ void add_traveling(const TravelingNonlocal* correction, const ZoneMap& graph,
             if (!found) { throw std::runtime_error("Traveling nonlocal correction exceeds propagation support"); }
         }
     }
+}
+
+void add_traveling(const TravelingNonlocal* correction, const ZoneMap& graph,
+                  const Parallel_Orbitals& layout, ZoneBlocks& target)
+{
+    if (correction) { add_bank(correction->hamiltonian(), graph, layout, target); }
 }
 } // namespace
 
@@ -129,6 +134,7 @@ struct ZoneStep::State
     bool fixed_right = false;
     int refreshed = -1;
     ZoneTrial trial;
+    const TravelingOrbitals* orbitals = nullptr;
     std::vector<double> local_density;
     std::vector<double> energies;
     double dc = 0;
@@ -221,6 +227,10 @@ struct ZoneStep::State
         std::cout << "RT_ZONE_MOTION spin=" << spin << " scale=" << scale << " realspace_max_ry=" << peak
                   << " shared_support=" << shared << std::endl;
         if (scale == 0.0) { return; }
+        if (setup.orbitals)
+        {
+            add_bank(setup.orbitals->connection(), mapping.graph(), layout, values);
+        }
         if (shared) { math->set_connection(std::move(values)); }
         else
         {
@@ -493,6 +503,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
             const auto copied = Clock::now();
             channels_.emplace_back(new State(setup.layout, owner_));
             State& t = *channels_.back();
+            t.orbitals = setup.orbitals;
             t.spin = spin;
             t.nk = total / spins;
             t.offset = spin * t.nk;
@@ -527,6 +538,10 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
             }
             else { t.real_old_h->gather(*old_h, t.history_h); }
             add_traveling(setup.previous_traveling, t.real_old_h->graph(), t.layout, t.history_h);
+            if (setup.previous_orbitals)
+            {
+                add_bank(setup.previous_orbitals->hamiltonian(), t.real_old_h->graph(), t.layout, t.history_h);
+            }
             // The two spins see the same overlap at a given endpoint. The
             // previous endpoint can have a different geometry and graph.
             if (spin == 0)
@@ -541,6 +556,11 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
                     t.history_s = std::move(prior_s.values);
                 }
                 else { t.real_old_s->gather(*old_s, t.history_s); }
+                if (setup.orbitals) { add_bank(setup.orbitals->overlap(), t.real_s->graph(), t.layout, t.sr); }
+                if (setup.previous_orbitals)
+                {
+                    add_bank(setup.previous_orbitals->overlap(), t.real_old_s->graph(), t.layout, t.history_s);
+                }
             }
             else
             {
@@ -590,6 +610,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
         if (channels_.size() == 1 && !check_ && !representatives_ && reuse_ == Reuse::Both && !setup.traveling) { t.gather_h(local_h); }
         else { t.real_h->gather(local_h, t.hr); }
         add_traveling(setup.traveling, t.real_h->graph(), t.layout, t.hr);
+        if (setup.orbitals) { add_bank(setup.orbitals->hamiltonian(), t.real_h->graph(), t.layout, t.hr); }
         if (setup.traveling && iteration == 1)
         {
             std::cout << "RT_TRAVELING_PROP q=" << step_ << " previous="
@@ -604,7 +625,7 @@ void ZoneStep::sweep(State& t, Wave& wave, ModuleBase::matrix& energies)
 {
     t.solve(reuse_, representatives_);
     // The host must sew each trial, even when this iteration will be rejected.
-    if (check_ || representatives_)
+    if (check_ || representatives_ || t.orbitals)
     {
         t.dc = t.wave->return_columns(t.trial.coefficients, wave, check_);
     }

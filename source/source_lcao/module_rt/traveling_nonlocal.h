@@ -5,6 +5,7 @@
 #include <complex>
 #include <memory>
 #include <vector>
+#include "source_base/vector3.h"
 
 class UnitCell;
 class Grid_Driver;
@@ -22,7 +23,8 @@ class TravelingNonlocal
     using Complex = std::complex<double>;
     TravelingNonlocal(const UnitCell& cell, const Grid_Driver& grid, const Parallel_Orbitals& layout,
                       const LCAO_Orbitals& orbitals, const TwoCenterIntegrator& overlap,
-                      Position_op& position, int radial, int angular);
+                      Position_op& position, int radial, int angular,
+                      const std::vector<ModuleBase::Vector3<double>>& velocities, bool orbital_phase);
     ~TravelingNonlocal();
     const hamilt::HContainer<Complex>& hamiltonian() const;
     const hamilt::HContainer<Complex>& velocity(int direction) const;

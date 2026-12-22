@@ -58,6 +58,8 @@ if(ENABLE_LCAO)
         upsi.cpp
         td_info.cpp
         traveling_nonlocal.cpp
+        traveling_frames.cpp
+        traveling_orbitals.cpp
         velocity_op.cpp
         hubbard_current.cpp
         radial_interpolation.cpp

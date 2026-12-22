@@ -4,6 +4,7 @@
 #include "source_hamilt/module_gint/gint.h"
 #include "source_lcao/module_rt/zone_sampling.h"
 #include "source_lcao/module_rt/traveling_nonlocal.h"
+#include "source_lcao/module_rt/traveling_orbitals.h"
 #include "source_lcao/module_rt/accepted.h"
 #include "source_lcao/module_rt/trial_plan.h"
 #include "source_lcao/module_rt/dual.h"
@@ -949,6 +950,21 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
     }
     td_p->initialize_phase_hybrid(ucell, dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt)->getHR());
     const char* traveling = std::getenv("ABACUS_RT_TRAVELING_NL");
+    const char* orbital_option = std::getenv("ABACUS_RT_TRAVELING_AO");
+    const bool orbital_phase = orbital_option && std::strcmp(orbital_option, "1") == 0;
+    const char* rate_file = std::getenv("ABACUS_RT_TRAVELING_RATES");
+    if (rate_file)
+    {
+        if (this->inp_->estep_per_md != 1)
+        {
+            throw std::invalid_argument("Explicit traveling rates require one electronic step per ionic frame");
+        }
+        td_p->prepare_traveling_rates(rate_file, first_electronic_step, ucell);
+    }
+    if (orbital_phase && (!rate_file || !traveling || std::strcmp(traveling, "1") != 0))
+    {
+        throw std::invalid_argument("Traveling orbitals require traveling projectors and explicit rates");
+    }
     if (traveling && std::strcmp(traveling, "1") == 0)
     {
         if (this->inp_->nspin != 1 || this->inp_->td_stype != 2 || !use_td_moving_gauge
@@ -961,8 +977,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
         const int radial = refined ? 280 : 140;
         const int angular = refined ? 302 : 110;
         td_p->update_traveling(ucell, this->gd, this->pv, this->orb_,
-                              *this->two_center_bundle_.overlap_orb_beta, radial, angular);
-        std::cout << "RT_TRAVELING_NL q=" << first_electronic_step << " orbital_phase=0 projector_phase=1"
+                              *this->two_center_bundle_.overlap_orb_beta, radial, angular, orbital_phase);
+        std::cout << "RT_TRAVELING_NL q=" << first_electronic_step << " orbital_phase=" << orbital_phase
+                  << " projector_phase=1"
                   << " radial=" << radial << " angular=" << angular << std::endl;
     }
     // Only the force observer reads the endpoint derivative. The midpoint
@@ -983,6 +1000,28 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
         next->init_DR(this->gd, cutoffs, &ucell, &this->pv, overlap, setup_log);
         delete this->td_mg_;
         this->td_mg_ = next.release();
+    }
+
+    if (orbital_phase)
+    {
+#ifdef __MPI
+        const char* current_mode = std::getenv("ABACUS_RT_CURRENT");
+        if (!current_mode || std::strcmp(current_mode, "off") != 0)
+        {
+            throw std::invalid_argument("Traveling AO diagnostic requires the reference current reader");
+        }
+        auto* scalar = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, double>*>(this->p_hamilt);
+        if (!scalar || !this->gint_info_ || this->gint_info_->paired_grid())
+        {
+            throw std::invalid_argument("Traveling AO diagnostic requires scalar native-slab operators");
+        }
+        auto images = scalar->getSR()->get_ijr_info();
+        if (this->td_mg_) { images = this->td_mg_->midpoint_images(); }
+        td_p->update_traveling_orbitals(ucell, this->pv, *scalar->getSR(), *scalar->getHR(),
+                                       images, *this->gint_info_);
+#else
+        throw std::invalid_argument("Traveling AO diagnostic requires MPI Zone propagation");
+#endif
     }
 
     if (this->inp_->td_kpoint_symmetry)
@@ -1042,6 +1081,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
             for (int d = 0; d < 3; ++d)
             {
                 td_p->traveling()->add_velocity(*velocity_mat->get_current_term_pointer(d), d);
+            }
+        }
+        if (td_p->traveling_orbitals())
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                const auto& increment = td_p->traveling_orbitals()->momentum(d);
+                auto& target = *velocity_mat->get_current_term_pointer(d);
+                module_rt::TravelingOrbitals::add(increment, target);
             }
         }
         if (this->inp_->dft_plus_u == 1)
@@ -2790,6 +2838,12 @@ void ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>::propose_zone(
         }
     }
     auto* ham = static_cast<hamilt::HamiltLCAO<std::complex<double>, double>*>(this->p_hamilt);
+    if (td_p->traveling_orbitals())
+    {
+        const auto* potential = this->pelec->pot->get_eff_v(0);
+        const auto& electric = td_field_manager_->efield_ha();
+        td_p->traveling_orbitals()->update_potential(potential, electric);
+    }
     const auto h = ham->getHR_vector();
     module_rt::ZonePhases fields{cell.a1, cell.a2, cell.a3, cell.lat0,
                                  td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha(), {}};
@@ -2799,7 +2853,8 @@ void ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>::propose_zone(
     }
     const auto* motion = this->use_td_moving_gauge ? this->td_mg_ : nullptr;
     const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt, &cell, motion,
-                                     td_p->traveling(), td_p->previous_traveling()};
+                                     td_p->traveling(), td_p->previous_traveling(),
+                                     td_p->traveling_orbitals(), td_p->previous_traveling_orbitals()};
     const module_rt::CollinearBanks banks{h, *ham->getSR(), this->real_space_hs_history_,
                                            this->accepted_source_version_};
     this->zone_->propose_collinear(setup, iteration, banks, *this->dmat.dm, *this->psi_laststep,
@@ -3374,6 +3429,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
             throw std::overflow_error("RT accepted H/S source version exhausted");
         }
         const unsigned long long next_source = this->accepted_source_version_ + 1;
+        if (td_p->traveling_orbitals())
+        {
+            const auto* potential = this->pelec->pot->get_eff_v(0);
+            td_p->traveling_orbitals()->update_potential(potential, e);
+        }
         this->real_space_hs_history_.capture(spin_hr, sr, istep, lattice_field_ry, next_source);
         // Commit provenance only after capture succeeds, not on force-save or
         // a failed partial history allocation.
@@ -4219,7 +4279,17 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
 
     // get the real-space charge density, mohan add 2025-10-24
     timing.phase("dm2rho");
-    LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
+    const bool traveling_density = td_p && td_p->traveling_orbitals();
+    LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr,
+                       this->inp_->nelec, ucell.omega, traveling_density);
+    if (traveling_density)
+    {
+        module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+        const auto& vector_potential = td_field_manager_->A_state_ha();
+        td_p->traveling_orbitals()->density_from_dmk(this->dmat.dm->get_dmk_vec(), this->kv.kvec_d,
+                                                    vector_potential, this->chr.rho[0]);
+        this->chr.renormalize_rho(this->inp_->nelec, ucell.omega);
+    }
     if (!initial_file_density_.empty())
     {
         std::copy_n(this->chr.rho[0], this->chr.nrxx, initial_file_density_.data());

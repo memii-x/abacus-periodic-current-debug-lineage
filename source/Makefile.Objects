@@ -348,6 +348,8 @@ OBJS_GINT=batch_biggrid.o\
       gint_interface.o\
       gint_prec_ctrl.o\
       gint_rho.o\
+      traveling_grid.o\
+      traveling_phase.o\
       gint_drho.o\
       gint_tau.o\
       gint_vl_mgga_n4.o\
@@ -793,6 +795,8 @@ OBJS_LCAO=evolve_elec.o\
       zone_wave.o\
       zone_step.o\
       traveling_nonlocal.o\
+      traveling_frames.o\
+      traveling_orbitals.o\
       zone_selection.o\
       scalar_restart.o\
       zone_policy.o\

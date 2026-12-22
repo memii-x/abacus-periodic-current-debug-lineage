@@ -7,6 +7,12 @@ abacus_disable_feature_definitions(__ROCM)
 if(ENABLE_LCAO)
 
 AddTest(
+  TARGET MODULE_LCAO_traveling_phase
+  LIBS parameter base device
+  SOURCES test_traveling_phase.cpp ../traveling_phase.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_pauli_panel_test
   LIBS parameter psi base device
   SOURCES test_pauli_panel.cpp ../pauli_panel.cpp
