@@ -90,7 +90,7 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     virtual void hamilt2rho_single(UnitCell& ucell, const int istep, const int iter, const double ethr) override;
 
-    void store_h_s_psi(bool save, bool real_history);
+    void store_h_s_psi(bool real_history);
 
     void finish_rt_trial(UnitCell& ucell, int istep, const module_rt::EndpointReaders& readers,
                          int& iter, bool& conv_esolver, const std::string& endpoint_directory,

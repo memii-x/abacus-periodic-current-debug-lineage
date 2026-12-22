@@ -2047,9 +2047,12 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // Also cover a loop that produced no accepted iteration.
         ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
     }
-    if (use_td_moving_gauge && !conv_esolver)
+    // Host after_scf also writes files and advances the charge history.
+    // Leave the iteration diagnostics intact, but never publish a failed TD step.
+    if (!conv_esolver)
     {
-        throw std::runtime_error("Unconverged moving-gauge electronic step " + std::to_string(totstep));
+        scf_log.flush();
+        return false;
     }
     route.mark(11);
     auto* frame = ModuleIO::wfc_tar::FrameOutput::current();
@@ -2718,7 +2721,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         }
         const bool joining = !restart_done && input.mdp.md_restart;
         const bool intermediate = defer && !joining && estep + 1 < estep_max;
-        this->advance_rt_trial_step(ucell, istep, estep, estep_max, history.get(), interval, intermediate, &response);
+        const bool accepted = this->advance_rt_trial_step(
+            ucell, istep, estep, estep_max, history.get(), interval, intermediate, &response);
+        if (!accepted)
+        {
+            throw std::runtime_error("Unconverged TD electronic step " + std::to_string(this->totstep));
+        }
         if (!restart_done && this->inp_->mdp.md_restart)
         {
             restart_done = true;
@@ -3205,12 +3213,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
                 return;
             }
         }
-        // Reject before force_save overwrites last-step Psi/H/S and before
-        // accepted history capture or the runner's observable/restart output.
         ModuleRT::require_unitary_scf_progress(conv_esolver, this->oscillate_esolver, iter, this->maxniter, this->pv);
     }
 
-    if (conv_esolver && this->inp_->td_orthonormalize && !this->fixed_occupied_set_.ready())
+    // This is the only path to the next TD left endpoint. The host has
+    // finished its iteration readers, including the EXX outer-loop update.
+    if (!conv_esolver) { return; }
+
+    if (this->inp_->td_orthonormalize && !this->fixed_occupied_set_.ready())
     {
         // Keep the accepted GS weights, DM and H/S history intact. Only the
         // future RT selection is prepared from the explicitly requested weights.
@@ -3224,8 +3234,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     }
 
 #ifdef __EXX
-    // Capture only true SCF acceptance, not max-iteration force_save.
-    if (conv_esolver && this->inp_->td_stype == 2 && this->exx_info_.info_global.cal_exx)
+    if (this->inp_->td_stype == 2 && this->exx_info_.info_global.cal_exx)
     {
         const auto frame = this->exx_density_frame();
         const auto& dmk = this->dmat.dm->get_dmk_vec();
@@ -3240,12 +3249,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     }
 #endif
 
-    // Store wave function, Hamiltonian and Overlap matrix, to be used in next time step
-    // An exhausted moving trial cannot replace the accepted left endpoint.
-    const bool force_save = conv_esolver || (!use_td_moving_gauge && iter == this->maxniter);
     const bool onsite_dftu = readers.onsite;
     route.mark(5);
-    if (conv_esolver && onsite_dftu)
+    if (onsite_dftu)
     {
         // The preceding H(R) used the previous SCF input DMR. Project the
         // converged endpoint DMR before the H/S history and observables are
@@ -3257,7 +3263,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         this->pelec->set_dftu_energy(this->dftu_->get_energy());
         this->pelec->f_en.edftu = this->dftu_->get_energy();
     }
-    if (conv_esolver && readers.native_history && replay)
+    if (readers.native_history && replay)
     {
         auto* hamiltonian = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         if (!onsite_dftu) { hamiltonian->updateHk(0); }
@@ -3287,7 +3293,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     namespace policy = module_rt::zone_policy;
     const auto& input = *this->inp_;
     const bool response_worker = this->response_phase_ != ResponseWorkerPhase::Unprepared;
-    if (conv_esolver && readers.transient() && this->zone_ && this->zone_->feedback()
+    if (readers.transient() && this->zone_ && this->zone_->feedback()
         && policy::scalar_endpoint(input, this->exx_info_.info_global.cal_exx, response_worker))
     {
         const auto layout = policy::history_layout(input, TD_info::out_current, TD_info::out_current_k, istep);
@@ -3315,14 +3321,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     }
 #endif
     const double refreshed_at = detail ? ac::now() : 0.0;
-    this->store_h_s_psi(force_save, real_history);
+    this->store_h_s_psi(real_history);
     const double stored_at = detail ? ac::now() : 0.0;
     route.mark(7);
 
-    if (conv_esolver && this->inp_->td_stype == 2)
+    if (this->inp_->td_stype == 2)
     {
         // The operator chain is on the last k with all spin banks assembled.
-        // Do not record max-iteration force-save as accepted chronological HR.
         auto* hamilt_lcao = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         const auto spin_hr = hamilt_lcao->getHR_vector();
         const auto& sr = *hamilt_lcao->getSR();
@@ -3394,7 +3399,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     // cal_converged() has already produced the natural vnew = V(new)-V(old)
     // used by force_scc().  Capture that exact buffer after the accepted
     // source identity is committed; do not call get_vnew() again here.
-    if (conv_esolver && readers.capture_scc)
+    if (readers.capture_scc)
     {
         int snapshot_failure = 0;
         try
@@ -3425,7 +3430,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     }
     // after_scf shifts the charge predictor. Store its input at the very
     // same point where a replay restores it; otherwise the joined step shifts it twice.
-    if (conv_esolver && readers.save_native)
+    if (readers.save_native)
     {
         const auto h = this->real_space_hs_history_.copy_hamiltonian(0, istep, this->accepted_source_version_);
         const auto s = this->real_space_hs_history_.copy_overlap(istep, this->accepted_source_version_);
@@ -3443,7 +3448,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     }
 
     // Calculate energy-density matrix for RT-TDDFT
-    if (conv_esolver && readers.final_substep && istep >= (this->inp_->init_wfc == "file" ? 0 : 1) && this->inp_->td_edm == 0
+    if (readers.final_substep && istep >= (this->inp_->init_wfc == "file" ? 0 : 1) && this->inp_->td_edm == 0
         && this->inp_->td_stype != 2)
     {
         if (use_tensor && use_lapack)
@@ -3461,90 +3466,87 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
 }
 
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(const bool save, const bool real_history)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(const bool real_history)
 {
     const int nbands = this->inp_->nbands;
     const int nlocal = PARAM.globalv.nlocal;
 
-    if (save)
+    const bool dense = !real_history && !handoff_->fast();
+    if (real_history && this->Hk_laststep.NumElements() != 0)
     {
-        const bool dense = !real_history && !handoff_->fast();
-        if (real_history && this->Hk_laststep.NumElements() != 0)
-        {
-            // Retire the old dense generation. The next step folds H(R), S(R)
-            // at its own stage phase rather than reusing this arrival phase.
-            this->Hk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
-            this->Sk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
-        }
-        if (this->psi_laststep == nullptr)
-        {
-            this->psi_laststep = new psi::Psi<std::complex<double>>(this->kv.get_nks(),
-#ifdef __MPI
-                                                                    this->pv.ncol_bands,
-                                                                    this->pv.nrow,
-#else
-                                                                    nbands,
-                                                                    nlocal,
-#endif
-                                                                    this->kv.ngk,
-                                                                    true);
-        }
-
-        // Length of Hk_laststep and Sk_laststep, nlocal * nlocal for global, nloc for local
-        const int len_HS_ik = use_tensor && use_lapack ? nlocal * nlocal : this->pv.nloc;
-        const int len_HS_all = this->kv.get_nks() * len_HS_ik;
-
-        // Allocate memory for Hk_laststep, if (use_tensor && use_lapack), should be global
-        if (dense && this->Hk_laststep.NumElements() != len_HS_all)
-        {
-            this->Hk_laststep
-                = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
-            this->Hk_laststep.zero();
-        }
-
-        // Allocate memory for Sk_laststep, if (use_tensor && use_lapack), should be global
-        if (dense && this->Sk_laststep.NumElements() != len_HS_all)
-        {
-            this->Sk_laststep
-                = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
-            this->Sk_laststep.zero();
-        }
-
-        // Keep every band and advance both wavefunction cursors in host order.
-        for (int ik = 0; ik < this->kv.get_nks(); ++ik)
-        {
-            this->psi->fix_k(ik);
-            this->psi_laststep->fix_k(ik);
-
-            // Copy data from psi to psi_laststep at k-point ik
-            const int len_psi_ik = this->psi->get_nbands() * this->psi->get_nbasis();
-            for (int index = 0; index < len_psi_ik; ++index)
-            {
-                psi_laststep[0].get_pointer()[index] = this->psi[0].get_pointer()[index];
-            }
-
-            // Preserve the final Hamiltonian cursor and refresh the live
-            // matrix pointers even when no dense copy will be consumed.
-            if (real_history && ik + 1 < this->kv.get_nks()) { continue; }
-            if (handoff_->fast())
-            {
-                if (ik + 1 == this->kv.get_nks()) { this->p_hamilt->updateHk(ik); }
-                continue;
-            }
-            // Get H and S matrices at k-point ik
-            this->p_hamilt->updateHk(ik);
-            hamilt::MatrixBlock<std::complex<double>> h_mat;
-            hamilt::MatrixBlock<std::complex<double>> s_mat;
-            static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt)->matrix(h_mat, s_mat);
-
-            if (real_history) { continue; }
-            const bool gather_global = use_tensor && use_lapack;
-            auto* stored_h = this->Hk_laststep.template data<std::complex<double>>() + ik * len_HS_ik;
-            auto* stored_s = this->Sk_laststep.template data<std::complex<double>>() + ik * len_HS_ik;
-            module_rt::store_hs_matrix(h_mat, gather_global, len_HS_ik, stored_h);
-            module_rt::store_hs_matrix(s_mat, gather_global, len_HS_ik, stored_s);
-        } // end ik
+        // Retire the old dense generation. The next step folds H(R), S(R)
+        // at its own stage phase rather than reusing this arrival phase.
+        this->Hk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
+        this->Sk_laststep = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE);
     }
+    if (this->psi_laststep == nullptr)
+    {
+        this->psi_laststep = new psi::Psi<std::complex<double>>(this->kv.get_nks(),
+#ifdef __MPI
+                                                                this->pv.ncol_bands,
+                                                                this->pv.nrow,
+#else
+                                                                nbands,
+                                                                nlocal,
+#endif
+                                                                this->kv.ngk,
+                                                                true);
+    }
+
+    // Length of Hk_laststep and Sk_laststep, nlocal * nlocal for global, nloc for local
+    const int len_HS_ik = use_tensor && use_lapack ? nlocal * nlocal : this->pv.nloc;
+    const int len_HS_all = this->kv.get_nks() * len_HS_ik;
+
+    // Allocate memory for Hk_laststep, if (use_tensor && use_lapack), should be global
+    if (dense && this->Hk_laststep.NumElements() != len_HS_all)
+    {
+        this->Hk_laststep
+            = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
+        this->Hk_laststep.zero();
+    }
+
+    // Allocate memory for Sk_laststep, if (use_tensor && use_lapack), should be global
+    if (dense && this->Sk_laststep.NumElements() != len_HS_all)
+    {
+        this->Sk_laststep
+            = ct::Tensor(ct::DataType::DT_COMPLEX_DOUBLE, ct_device_type_hs, ct::TensorShape({this->kv.get_nks(), len_HS_ik}));
+        this->Sk_laststep.zero();
+    }
+
+    // Keep every band and advance both wavefunction cursors in host order.
+    for (int ik = 0; ik < this->kv.get_nks(); ++ik)
+    {
+        this->psi->fix_k(ik);
+        this->psi_laststep->fix_k(ik);
+
+        // Copy data from psi to psi_laststep at k-point ik
+        const int len_psi_ik = this->psi->get_nbands() * this->psi->get_nbasis();
+        for (int index = 0; index < len_psi_ik; ++index)
+        {
+            psi_laststep[0].get_pointer()[index] = this->psi[0].get_pointer()[index];
+        }
+
+        // Preserve the final Hamiltonian cursor and refresh the live
+        // matrix pointers even when no dense copy will be consumed.
+        if (real_history && ik + 1 < this->kv.get_nks()) { continue; }
+        if (handoff_->fast())
+        {
+            if (ik + 1 == this->kv.get_nks()) { this->p_hamilt->updateHk(ik); }
+            continue;
+        }
+        // Get H and S matrices at k-point ik
+        this->p_hamilt->updateHk(ik);
+        hamilt::MatrixBlock<std::complex<double>> h_mat;
+        hamilt::MatrixBlock<std::complex<double>> s_mat;
+        static_cast<hamilt::Hamilt<std::complex<double>>*>(this->p_hamilt)->matrix(h_mat, s_mat);
+
+        if (real_history) { continue; }
+        const bool gather_global = use_tensor && use_lapack;
+        auto* stored_h = this->Hk_laststep.template data<std::complex<double>>() + ik * len_HS_ik;
+        auto* stored_s = this->Sk_laststep.template data<std::complex<double>>() + ik * len_HS_ik;
+        module_rt::store_hs_matrix(h_mat, gather_global, len_HS_ik, stored_h);
+        module_rt::store_hs_matrix(s_mat, gather_global, len_HS_ik, stored_s);
+    } // end ik
 }
 
 template <typename TR, typename Device>

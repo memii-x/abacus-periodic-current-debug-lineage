@@ -49,9 +49,11 @@ history. Preserve the trial input potential for SCC when a force reader
 needs native replay or a save. Keep the accepted onsite projection before
 history capture and leave the folded operator, real-space history and
 dense fallback distinct. Fixed-frame deferral requires an interior step
-without native replay or save. A failed moving SCF retains ordinary last
-iteration diagnostics but cannot overwrite the left history or reach host
-after_scf. Recomputing an ionic arrival uses adjacent images of the saved
+without native replay or save. Every TD backend waits for convergence after the outer exchange
+update. A failed TD solve retains ordinary iteration diagnostics but
+cannot replace the left history, call host after_scf, advance the restart
+clock or start another electronic step. This applies to TD initialization
+and file replay too. Ordinary ground-state SCF outside TD is unchanged. Recomputing an ionic arrival uses adjacent images of the saved
 drift. Re-entering a whole electronic step after field output is unsafe.
 
 Exact exchange does not consume the PBE companion. Hybrid-gauge EXX still
