@@ -13,14 +13,14 @@
 
 namespace module_rt
 {
-TrialOption::TrialOption(const char* key)
+RunOption::RunOption(const char* key)
 {
     const char* value = std::getenv(key);
     supplied_ = value != nullptr;
     if (supplied_) { value_ = value; }
 }
 
-TrialOptions::TrialOptions(const Input_para& input)
+ExecutionOptions::ExecutionOptions(const Input_para& input)
 {
     ordinary = zone_policy::ordinary_grid(input);
     spatial = zone_policy::spatial_input(input);
@@ -35,13 +35,23 @@ TrialOptions::TrialOptions(const Input_para& input)
         && input.kpar == 1 && input.bndpar == 1 && input.scf_thr_type == 2
         && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_tau;
 
-    automatic = zone_policy::automatic();
+    automatic = zone.is("auto");
+    explicit_bank = std::getenv("ABACUS_RT_BANK") != nullptr;
+    position_timing = std::getenv("ABACUS_RT_POS_PAIRS") != nullptr;
+    post_trace = std::getenv("ABACUS_RT_ADJ") != nullptr;
+    const RunOption trace("ABACUS_RT_FINAL_TRACE");
+    final_trace = trace.is("1");
+    const char* first = std::getenv("ABACUS_RT_PLATEAU_WFC_FIRST");
+    const char* stride = std::getenv("ABACUS_RT_PLATEAU_WFC_STRIDE");
+    plateau_first = first ? std::stoi(first) : -1;
+    plateau_stride = stride ? std::stoi(stride) : 1;
+    if (plateau_stride < 1) { throw std::invalid_argument("Plateau wavefunction stride must be positive"); }
     // A fresh ordinary DMR is completely overwritten by the first map.
     // The producer and the following geometry must agree on this fact.
     replace_dmr = automatic && spatial && input.nspin == 1 && !zone_policy::needs_matrix_output(input)
         && !input.mixing_dmr && !input.mixing_tau && input.symmetry == "-1"
         && !input.berry_phase && !input.ocp && !input.rdmft && !input.sc_mag_switch && !input.fixed_atoms;
-    grid = std::getenv("ABACUS_RT_GRID") != nullptr;
+    grid = grid_mode.get() != nullptr;
     slab = std::getenv("ABACUS_RT_SLAB") != nullptr;
     rho = std::getenv("ABACUS_RT_RHO") != nullptr;
     rhog = std::getenv("ABACUS_RT_RHOG") != nullptr;

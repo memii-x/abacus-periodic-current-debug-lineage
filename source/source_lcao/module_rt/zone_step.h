@@ -5,6 +5,7 @@
 #include "zone_wave.h"
 #include "zone_math.h"
 #include <iosfwd>
+#include <string>
 #include <memory>
 
 class UnitCell;
@@ -15,6 +16,7 @@ namespace module_dm { template<class TK, class TR> class DensityMatrix; }
 
 namespace module_rt
 {
+struct ExecutionOptions;
 namespace zone_policy { enum class Reuse; }
 template<typename TR> class RealSpaceHSHistory;
 
@@ -58,9 +60,29 @@ class ZoneStep
     enum class Readout { Electronic, Force };
     static bool automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                   const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer);
-    static std::unique_ptr<ZoneStep> request(ac::Result& owner, int step, bool report, bool compatible, bool allow_native,
-                                             bool needs_trial_dmk, Frame frame, int spins,
-                                             const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
+    struct Request
+    {
+        const Input_para& input;
+        const ExecutionOptions& options;
+        const ModuleBase::matrix& weights;
+        const Parallel_Orbitals& layout;
+        const std::vector<int>& spin;
+        int local_k;
+        int total_k;
+        bool scalar;
+        bool cpu;
+        bool orthonormalize;
+        bool moving;
+        bool exchange;
+        bool dense_solver;
+        bool field_ready;
+        bool frozen;
+        bool identity;
+        bool complete_stars;
+        bool column_major;
+    };
+    static std::unique_ptr<ZoneStep> request(ac::Result& owner, int step, const Request& request,
+                                             std::string& last_route);
     ~ZoneStep();
     bool feedback() const { return !check_; }
     // A representative carries a star weight, not the density of its rotated members.
@@ -82,18 +104,19 @@ class ZoneStep
 
   private:
     using Reuse = zone_policy::Reuse;
-    ZoneStep(ac::Result& owner, int step, bool check, Reuse reuse, bool representatives);
+    ZoneStep(ac::Result& owner, const ExecutionOptions& options, int step, bool check, Reuse reuse, bool representatives);
     struct State;
     bool dmk_channel(State& channel, int step, int iteration, const ModuleBase::matrix& weights,
                      Density& target, bool compare, std::ostream& log) const;
     static bool permits_handoff(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
     static int prefix(const ModuleBase::matrix& weights, int first, int nk);
-    static Reuse interval_mode(bool automatic);
+    static Reuse interval_mode(const ExecutionOptions& options);
     void report(const State& channel, int iteration, double dd, std::ostream& log) const;
     void finish_channel(State& channel, int iteration, bool accepted, Wave& wave, std::ostream& log);
     void sweep(State& channel, Wave& wave, ModuleBase::matrix& energies);
     void emit(State& channel, Density& target, int iteration, std::ostream& log);
     ac::Result& owner_;
+    const ExecutionOptions& options_;
     std::unique_ptr<State> state_;
     std::vector<std::unique_ptr<State>> channels_;
     int step_;

@@ -10,10 +10,10 @@ namespace module_rt
 {
 // Snapshot before the first electronic step. Even an empty explicit
 // option suppresses an implicit choice. Own the bytes returned by getenv.
-class TrialOption
+class RunOption
 {
   public:
-    explicit TrialOption(const char* key);
+    explicit RunOption(const char* key);
     const char* get() const { return supplied_ ? value_.c_str() : nullptr; }
     bool is(const char* value) const { return supplied_ && value_ == value; }
 
@@ -22,19 +22,39 @@ class TrialOption
     std::string value_;
 };
 
-struct TrialOptions
+struct ExecutionOptions
 {
-    TrialOption dmk{"ABACUS_RT_DMK"};
-    TrialOption columns{"ABACUS_RT_COLUMNS"};
-    TrialOption scf{"ABACUS_RT_SCF"};
-    TrialOption predict{"ABACUS_RT_PREDICT"};
-    TrialOption fit{"ABACUS_RT_FIT"};
-    TrialOption response{"ABACUS_RT_RESPONSE"};
-    TrialOption history{"ABACUS_RT_DRIFT_HISTORY"};
-    TrialOption check{"ABACUS_RT_CHECK"};
-    TrialOption sample{"ABACUS_RT_FIT_SAMPLE"};
-    TrialOption position{"ABACUS_RT_POSITION"};
-    TrialOption seed{"ABACUS_RT_SEED_DENSITY"};
+    RunOption k_owner{"ABACUS_RT_K_OWNER"};
+    RunOption fold{"ABACUS_RT_FOLD"};
+    RunOption zone{"ABACUS_RT_ZONE"};
+    RunOption interval{"ABACUS_RT_INTERVAL"};
+    RunOption handoff{"TD_HANDOFF"};
+    RunOption current{"ABACUS_RT_CURRENT"};
+    RunOption grid_mode{"ABACUS_RT_GRID"};
+    RunOption grid_density{"ABACUS_RT_GRID_D"};
+    RunOption basis_motion{"ABACUS_RT_MOVING_GAUGE_PROBE"};
+    RunOption raw_force{"ABACUS_RT_KEEP_RAW_FORCE"};
+    RunOption history_mode{"ABACUS_RT_HISTORY"};
+    RunOption endpoint{"ABACUS_RT_ENDPOINT"};
+    RunOption retain{"ABACUS_RT_RETAIN"};
+    RunOption skip_edm{"ABACUS_RT_SKIP_EDM"};
+    RunOption dmk{"ABACUS_RT_DMK"};
+    RunOption columns{"ABACUS_RT_COLUMNS"};
+    RunOption scf{"ABACUS_RT_SCF"};
+    RunOption predict{"ABACUS_RT_PREDICT"};
+    RunOption fit{"ABACUS_RT_FIT"};
+    RunOption response{"ABACUS_RT_RESPONSE"};
+    RunOption history{"ABACUS_RT_DRIFT_HISTORY"};
+    RunOption check{"ABACUS_RT_CHECK"};
+    RunOption sample{"ABACUS_RT_FIT_SAMPLE"};
+    RunOption position{"ABACUS_RT_POSITION"};
+    RunOption seed{"ABACUS_RT_SEED_DENSITY"};
+    bool explicit_bank;
+    bool position_timing;
+    bool final_trace;
+    bool post_trace;
+    int plateau_first;
+    int plateau_stride;
     bool automatic;
     bool grid;
     bool slab;
@@ -49,7 +69,7 @@ struct TrialOptions
     bool native_soc;
     bool mixing_supported;
     bool local_field_supported;
-    explicit TrialOptions(const Input_para& input);
+    explicit ExecutionOptions(const Input_para& input);
     bool fit_override() const { return scf.get() || fit.get() || response.get() || history.get(); }
     bool custom_grid() const { return grid || slab || sample.get(); }
 };

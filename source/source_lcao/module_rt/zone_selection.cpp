@@ -1,4 +1,5 @@
 #include "zone_step.h"
+#include "trial_plan.h"
 #include "weighted_columns.h"
 #ifdef __MPI
 #include "band_energy.h"
@@ -19,15 +20,9 @@ namespace module_rt
 {
 namespace
 {
-bool inactive(const char* key)
+bool active(const RunOption& option)
 {
-    const char* value = std::getenv(key);
-    return !value || !value[0] || std::string(value) == "off";
-}
-
-bool conflicting_request()
-{
-    return prints_band_energy_matrix() || !inactive("ABACUS_RT_K_OWNER") || !inactive("ABACUS_RT_FOLD");
+    return option.get() && !option.is("") && !option.is("off");
 }
 
 bool supported_extent(const Parallel_Orbitals& layout)
@@ -144,23 +139,83 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     return true;
 }
 
-std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, bool report, bool compatible, bool allow_native,
-                                            bool needs_trial_dmk, Frame frame, int spins,
-                                            const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
+namespace
+{
+using Request = ZoneStep::Request;
+using Frame = ZoneStep::Frame;
+
+Frame representation(const Request& facts)
+{
+    if (zone_policy::fixed_scalar(facts.input))
+    {
+        if (facts.input.td_kpoint_symmetry && !facts.identity && facts.complete_stars)
+        {
+            return Frame::Representatives;
+        }
+        if (facts.identity && !facts.input.td_kpoint_symmetry) { return Frame::Full; }
+    }
+    return Frame::None;
+}
+
+bool weighted_solver(const Request& facts)
+{
+    const auto& in = facts.input;
+    const auto requested = zone_policy::interval_request(facts.options.interval.get(), false);
+    const bool fold = requested == zone_policy::Reuse::None || requested == zone_policy::Reuse::Fold;
+    return fold && facts.moving && in.estep_per_md > 1 && facts.options.automatic && facts.options.spatial
+        && in.symmetry == "-1" && !in.ocp && in.td_orthonormalize_every == 1
+        && zone_policy::frozen_gaussian(in.smearing_method, in.nspin, in.td_orthonormalize, facts.frozen)
+        && facts.spin.size() >= static_cast<std::size_t>(facts.local_k)
+        && std::all_of(facts.spin.begin(), facts.spin.begin() + facts.local_k, [](int spin) { return spin == 0; });
+}
+
+bool available(const Request& facts, Frame frame)
+{
+    const auto& in = facts.input;
+    if (facts.exchange || facts.dense_solver || in.td_orthonormalize_diagnostics || in.deepks_out_labels
+        || facts.local_k != facts.total_k || !facts.column_major || !facts.field_ready)
+    {
+        return false;
+    }
+    const bool local = facts.local_k == facts.weights.nr;
+    if (!facts.scalar)
+    {
+        return facts.options.native_soc
+            || (facts.options.ordinary_soc && facts.cpu && facts.orthonormalize && local);
+    }
+    const bool fixed = frame != Frame::None && (!facts.options.automatic || zone_policy::automatic_frame(in));
+    return facts.cpu && local && in.propagator == 3 && facts.orthonormalize
+        && (facts.options.ordinary || fixed)
+        && (weighted_solver(facts) || ZoneStep::collinear_layout(in.nspin, facts.spin, facts.weights));
+}
+} // namespace
+
+std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const Request& facts,
+                                            std::string& last_route)
 {
     namespace policy = zone_policy;
-    const char* option = std::getenv("ABACUS_RT_ZONE");
+    const auto& input = facts.input;
+    const auto& weights = facts.weights;
+    const auto& layout = facts.layout;
+    const int spins = input.nspin;
+    const Frame frame = representation(facts);
+    const bool compatible = available(facts, frame);
+    const bool allow_native = facts.scalar;
+    // Legacy U and DeePKS read DMK before the accepted columns return.
+    const bool needs_trial_dmk = (input.dft_plus_u == 2 && input.occ_mat_ctrl != 2) || input.deepks_scf;
+    const auto& options = facts.options;
+    const char* option = options.zone.get();
     const std::string mode = option ? option : "off";
     const bool off = mode.empty() || mode == "off";
     const bool check = mode == "check";
     const bool feedback = mode == "feedback";
-    const bool automatic = mode == "auto";
+    const bool automatic = options.automatic;
 
     // In check mode the host already constructs DMK on every trial.
     const bool native = feedback && allow_native && (!compatible || needs_trial_dmk);
     const bool representatives = frame == Frame::Representatives;
     const bool selected = !off && !native;
-    const bool conflict = selected && conflicting_request();
+    const bool conflict = selected && (prints_band_energy_matrix() || active(options.k_owner) || active(options.fold));
     int votes[policy::Count] = {};
     votes[policy::Host] = off || native;
     votes[policy::Check] = check;
@@ -197,36 +252,39 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, bool re
     const bool weighted = votes[policy::Weighted] > 0;
     if (weighted && votes[policy::Weighted] != votes[policy::Automatic]) { votes[policy::Layout] = 1; }
     const auto decision = policy::select(votes);
-    if (automatic && report)
+    // Report the effective path and fallback again when it changes.
+    const char* path = decision.path == policy::Path::Feedback ? "feedback"
+        : decision.path == policy::Path::Check ? "check" : "host";
+    const char* basis = representatives ? "representatives" : (frame == Frame::Full ? "full" : "ordinary");
+    const char* reason = policy::description(decision.reason);
+    if (native) { reason = needs_trial_dmk ? "trial_dmk" : "incompatible_layout"; }
+    if (off) { reason = "disabled"; }
+    const std::string route = std::string(path) + "/" + reason + "/" + basis + (weighted ? "/weighted" : "");
+    if (last_route != route)
     {
-        const char* path = decision.path == policy::Path::Feedback ? "feedback" : "host";
-        const char* representation = representatives ? "representatives" : (frame == Frame::Full ? "full" : "ordinary");
-        std::cout << "RT_ZONE_AUTO path=" << path << " reason=" << policy::description(decision.reason)
-                  << " frame=" << representation << " step=" << step << " k_rows=" << weights.nr
+        const char* event = automatic ? "RT_ZONE_AUTO" : "RT_ZONE_REQUEST";
+        std::cout << event << " path=" << path << " reason=" << reason
+                  << " frame=" << basis << " step=" << step << " k_rows=" << weights.nr
                   << (weighted && decision.path == policy::Path::Feedback ? " band_weights=per_k" : "") << '\n';
+        last_route = route;
     }
     if (decision.path == policy::Path::Host)
     {
-        if (native && step == 1)
-        {
-            const char* reason = needs_trial_dmk ? "trial DMK required" : "scalar layout or occupation";
-            std::cout << "RT_ZONE using host propagation: " << reason << std::endl;
-        }
         return nullptr;
     }
     // The interval cache holds physical operators, not fixed-frame operators.
-    Reuse reuse = frame == Frame::None ? interval_mode(automatic) : Reuse::None;
+    Reuse reuse = frame == Frame::None ? interval_mode(options) : Reuse::None;
     // A variable positive prefix can share folded overlap and left H.
     // Neither an equal-weight Lowdin series nor a padded right side applies.
     if (weighted && reuse != Reuse::None) { reuse = Reuse::Fold; }
     const bool compare = decision.path == policy::Path::Check;
-    return std::unique_ptr<ZoneStep>(new ZoneStep(owner, step, compare, reuse, representatives));
+    return std::unique_ptr<ZoneStep>(new ZoneStep(owner, options, step, compare, reuse, representatives));
 }
 
-ZoneStep::Reuse ZoneStep::interval_mode(bool automatic)
+ZoneStep::Reuse ZoneStep::interval_mode(const ExecutionOptions& options)
 {
-    const char* setting = std::getenv("ABACUS_RT_INTERVAL");
-    const auto requested = zone_policy::interval_request(setting, automatic);
+    const char* setting = options.interval.get();
+    const auto requested = zone_policy::interval_request(setting, options.automatic);
     constexpr int invalid = static_cast<int>(Reuse::Invalid);
     int choices[invalid + 1] = {};
     choices[static_cast<int>(requested)] = 1;

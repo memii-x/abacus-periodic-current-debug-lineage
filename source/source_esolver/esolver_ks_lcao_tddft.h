@@ -17,7 +17,7 @@
 class berryphase;
 namespace ModuleGint { class LocalFieldWindow; }
 namespace ac { struct Result; }
-namespace module_rt { struct TrialOptions; struct EndpointReaders; }
+namespace module_rt { struct ExecutionOptions; struct EndpointReaders; }
 namespace module_rt { struct FixedSewingStep; class ResidentK; class ZoneStep; class DensityPredictor; class DensitySecants; namespace zone_sampling { struct Policy; } }
 namespace ModuleIO { class AcceptedCurrentDensity; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
@@ -211,13 +211,13 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     std::unique_ptr<ModuleRT::UnitaryDmrWorkspace<double>> rt_accepted_density_;
     std::unique_ptr<ModuleIO::AcceptedCurrentDensity> rt_accepted_current_density_;
     std::unique_ptr<ModuleRT::UnitaryEndpointHamilt> rt_endpoint_hamilt_;
-    std::unique_ptr<const module_rt::TrialOptions> trial_options_;
+    std::unique_ptr<const module_rt::ExecutionOptions> execution_;
     std::unique_ptr<ac::Result> handoff_;
     std::unique_ptr<module_rt::ResidentK> resident_k_;
 #ifdef __MPI
     std::unique_ptr<module_rt::ZoneStep> zone_;
     std::unique_ptr<ModuleGint::LocalFieldWindow> local_field_;
-    bool zone_reported_ = false;
+    std::string last_zone_route_;
     void propose_zone(const UnitCell& cell, int step, int iteration,
                       const module_rt::FixedSewingStep* frame);
 #endif

@@ -210,7 +210,9 @@ ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, cons
 
 ZoneMath::ZoneMath(const ZoneDimensions& shape, const ZoneGeometry& graphs, const ZonePhases& fields,
                    bool series, bool planes, ZoneBlocks* workspace)
-    : shape_(shape), graphs_(graphs), fields_(fields), use_series_(series)
+    : shape_(shape), graphs_(graphs), fields_(fields), use_series_(series),
+      arena_(graphs.density.kind() == ZoneBasis::Scalar
+             && zone_policy::selected(std::getenv("ABACUS_RT_WORK"), "arena", zone_policy::automatic()))
 {
     const int n = shape_.n;
     if (n <= 0 || n > std::numeric_limits<int>::max() / 7 / n
@@ -854,9 +856,7 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
     out.coefficients.resize(previous.size());
     out.energies.resize(std::size_t(nk) * shape_.occupied);
     const std::size_t size = form_density ? graphs_.density.size() : 0;
-    const char* mode = std::getenv("ABACUS_RT_WORK");
-    const bool arena = form_density && graphs_.density.kind() == ZoneBasis::Scalar
-        && zone_policy::selected(mode, "arena", zone_policy::automatic());
+    const bool arena = form_density && arena_;
 
     out.plane_points = plane_ && !full ? plane_->size() : 0;
     // Plane transforms still need a complex workspace. Empty owners

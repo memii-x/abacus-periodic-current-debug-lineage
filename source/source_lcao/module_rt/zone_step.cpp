@@ -6,6 +6,7 @@
 #include "zone_policy.h"
 #include "fstream"
 #include "zone_step.h"
+#include "trial_plan.h"
 #include "weighted_columns.h"
 #include "td_moving_gauge.h"
 
@@ -66,6 +67,7 @@ struct ZoneStep::State
 {
     const Parallel_Orbitals& layout;
     ac::Result& owner_;
+    const ExecutionOptions& options_;
     int spin = 0;
     int offset = 0;
     int nk = 0;
@@ -106,7 +108,8 @@ struct ZoneStep::State
     double solve_s = 0.0;
     double distribute_s = 0.0;
 
-    State(const Parallel_Orbitals& ao, ac::Result& owner) : layout(ao), owner_(owner)
+    State(const Parallel_Orbitals& ao, ac::Result& owner, const ExecutionOptions& options)
+        : layout(ao), owner_(owner), options_(options)
     {
         trial.keep_density = owner.active();
     }
@@ -220,8 +223,7 @@ struct ZoneStep::State
         }
         const auto& mapping = shared ? map : *separate;
         mapping.gather(*local, values);
-        const char* option = std::getenv("ABACUS_RT_MOVING_GAUGE_PROBE");
-        const double scale = option && option[0] == '1' ? 1.0 : 0.0;
+        const double scale = options_.basis_motion.is("1") ? 1.0 : 0.0;
         double peak = 0;
         for (auto& value : values)
         {
@@ -310,8 +312,8 @@ struct ZoneStep::State
         if (iteration == 1)
         {
             // The caller has already resolved the combined interval mode.
-            const bool automatic = zone_policy::automatic();
-            const bool explicit_bank = std::getenv("ABACUS_RT_BANK") != nullptr;
+            const bool automatic = options_.automatic;
+            const bool explicit_bank = options_.explicit_bank;
             const bool uniform = band_counts.empty();
             const bool direct = math->direct_scalar();
             const auto work = zone_policy::scalar_work(uniform, direct, wave->count(), graph.size(), automatic, explicit_bank);
@@ -420,14 +422,14 @@ struct ZoneStep::State
     }
 };
 
-ZoneStep::ZoneStep(ac::Result& owner, int step, bool check, Reuse reuse, bool representatives)
-    : owner_(owner), step_(step), check_(check), reuse_(reuse), representatives_(representatives) {}
+ZoneStep::ZoneStep(ac::Result& owner, const ExecutionOptions& options, int step, bool check, Reuse reuse, bool representatives)
+    : owner_(owner), options_(options), step_(step), check_(check), reuse_(reuse), representatives_(representatives) {}
 ZoneStep::~ZoneStep() = default;
 
 void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
                      const hamilt::HContainer<ZoneScalar>& old_h, const hamilt::HContainer<ZoneScalar>& old_s)
 {
-    state_.reset(new State(setup.layout, owner_));
+    state_.reset(new State(setup.layout, owner_, options_));
     State& t = *state_;
     const auto start=ac::now();auto& a=owner_;
     t.initialize(setup, banks, previous);
@@ -532,7 +534,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
         {
             const auto* old_h = &banks.history.hamiltonian(spin, step_ - 1, banks.source);
             const auto copied = Clock::now();
-            channels_.emplace_back(new State(setup.layout, owner_));
+            channels_.emplace_back(new State(setup.layout, owner_, options_));
             State& t = *channels_.back();
             t.spin = spin;
             t.nk = total / spins;
@@ -602,7 +604,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
             }
             collective(ready, "Failed to prepare a collinear owner");
             t.connect(setup, *t.real_s, s);
-            if (spins == 1 && std::getenv("ABACUS_RT_POS_PAIRS"))
+            if (spins == 1 && options_.position_timing)
             {
                 const auto done = Clock::now();
                 std::ostringstream line;
@@ -650,9 +652,9 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
                                   const Wave& wave, Density& target, std::ostream& log) const
 {
     if (!feedback()) { return false; }
-    const char* mode = std::getenv("ABACUS_RT_DMK");
+    const char* mode = options_.dmk.get();
     const bool spatial_owner = !state_ && (channels_.size() == 1 || channels_.size() == 2);
-    if (!mode && (spatial_owner || state_) && zone_policy::automatic())
+    if (!mode && (spatial_owner || state_) && options_.automatic)
     {
         mode = "zone";
     }
@@ -751,7 +753,7 @@ bool ZoneStep::representative_dmk(int step, int iteration, const ModuleBase::mat
         {
             // Allocation failed collectively before communication. Trial columns
             // are already present on the host for the representative route.
-            if (representatives_ && !zone_policy::automatic())
+            if (representatives_ && !options_.automatic)
             {
                 throw std::runtime_error("Representative density allocation failed");
             }
@@ -784,8 +786,8 @@ bool ZoneStep::dmk_channel(State& t, int step, int iteration, const ModuleBase::
     ZoneBlocks columns;
     // Full-zone owners have contiguous disjoint k ranges. Collect them
     // once for both the density product and the subsequent host export.
-    const char* request = std::getenv("ABACUS_RT_COLUMNS");
-    int share = !representatives_ && zone_policy::selected(request, "shared", zone_policy::automatic());
+    const char* request = options_.columns.get();
+    int share = !representatives_ && zone_policy::selected(request, "shared", options_.automatic);
     Parallel_Reduce::reduce_comm_in_place(&share, 1, MPI_MIN, layout.comm());
     std::vector<ZoneBlocks> scratch;
     std::vector<double> errors;
@@ -901,8 +903,8 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
         if (view && channels_.size() == 1)
         {
             const State& state = *channels_.front();
-            const char* option = std::getenv("ABACUS_RT_GRID_D");
-            int flags[] = {!zone_policy::selected(option, "direct", zone_policy::automatic()),
+            const char* option = options_.grid_density.get();
+            int flags[] = {!zone_policy::selected(option, "direct", options_.automatic),
                            !(option && std::strcmp(option, "check") == 0)};
             Parallel_Reduce::reduce_comm_in_place(flags, 2, MPI_MAX, state.layout.comm());
             if (!flags[0] || !flags[1])

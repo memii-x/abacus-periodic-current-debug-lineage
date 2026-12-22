@@ -140,10 +140,12 @@ void md_line(MDCell& mdcell,
     }
 
     const auto& input = param_in.inp;
-    const bool spatial_td = mdcell.has_backing_unitcell() && input.esolver_type == "tddft"
-        && input.basis_type == "lcao" && input.td_stype == 2 && (input.nspin == 1 || input.nspin == 2)
-        && (input.out_wfc_lcao == 2 || mdp.md_restart);
-    const bool scalar_td = spatial_td && input.nspin == 1;
+    const bool spatial = mdcell.has_backing_unitcell() && input.esolver_type == "tddft"
+        && input.basis_type == "lcao" && input.td_stype == 2 && (input.nspin == 1 || input.nspin == 2);
+    const bool spatial_td = spatial && (input.out_wfc_lcao == 2 || mdp.md_restart);
+    // Only persistence needs a binary wavefunction stream. FFT and bank
+    // lifetimes follow the active spatial solver, including output-free MD.
+    const bool scalar_td = spatial && input.nspin == 1;
     const char* connection = std::getenv("ABACUS_RT_MOVING_GAUGE_PROBE");
     bool generation = false;
 #ifdef __MPI
@@ -159,7 +161,7 @@ void md_line(MDCell& mdcell,
     }
     if (scalar_td) { Parallel_Reduce::reduce_min(shared); }
     const char* eig = std::getenv("ABACUS_RT_EIG");
-    const bool ordinary = spatial_td && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
+    const bool ordinary = spatial && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
         && module_rt::zone_policy::ordinary_grid(input)
         && !input.shg_imag_time;
     const bool automatic = ordinary && !input.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic();

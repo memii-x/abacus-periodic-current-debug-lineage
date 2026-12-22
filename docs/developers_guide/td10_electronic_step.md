@@ -99,3 +99,20 @@ exchange operator where applicable. A new process at a nonzero step in
 another gauge can lack dm_last_step. Keep the existing explicit failure
 in that path until a matching restart format and density source have been
 verified. Never substitute the uninitialized density or a PBE snapshot.
+
+## Runtime contract
+
+ExecutionOptions captures solver policy once. An explicit option, including
+an empty value, retains its distinct meaning. The launcher estimates work
+before k-point and MPI ownership are known. ZoneStep::request selects the
+actual representation from the frame and mapping, tests the algorithm and
+reader constraints, then votes on local layout and occupied widths before
+choosing reuse. A different outcome emits a new route with the step and
+reason. Explicit check mode continues to produce the host reference.
+Changing the process environment mid-run is unsupported.
+
+Fixed-frame operators never use the physical interval cache. A variable
+occupied prefix may use folded operators, never an equal-weight series.
+Ordinary scalar FFT ownership and exact endpoint banks are independent
+of binary WFC output. Direct replay and generation publication retain the
+original file and layout restrictions.

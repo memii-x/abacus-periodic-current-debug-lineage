@@ -135,6 +135,7 @@ class ZoneMath
     ZoneGeometry graphs_;
     ZonePhases fields_;
     const bool use_series_;
+    const bool arena_;
     std::unique_ptr<ZonePlane> plane_;
     int start_ = 0;
     int count_ = 0;
