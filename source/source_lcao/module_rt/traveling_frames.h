@@ -4,6 +4,7 @@
 #include "source_hamilt/module_gint/traveling_phase.h"
 #include <map>
 #include <string>
+#include <vector>
 
 class UnitCell;
 namespace module_rt
