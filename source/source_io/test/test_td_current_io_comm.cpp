@@ -293,7 +293,7 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
     cell.a2 = {0., 1., 0.};
     cell.a3 = {0., 0., 1.};
     const module_rt::ZoneWave group(pv, 2, bands, bands);
-    module_rt::ScalarColumns accepted;
+    module_rt::EndpointColumns accepted;
     accepted.layout = &pv;
     accepted.first = group.first();
     accepted.bands = bands;

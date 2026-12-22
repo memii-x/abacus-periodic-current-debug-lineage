@@ -11,6 +11,7 @@
 
 #ifdef __MPI
 #include "real_space_hs_history.h"
+#include "source_cell/unitcell.h"
 #include "source_base/constants.h"
 #include "source_base/matrix.h"
 #include "source_base/module_external/blas_connector.h"
@@ -110,6 +111,48 @@ struct ZoneStep::State
         trial.keep_density = owner.active();
     }
 
+    bool resident = false;
+
+    void retain(int step)
+    {
+        auto& slice = owner_.columns[spin];
+        slice.step = step;
+        slice.layout = &layout;
+        slice.nk = nk;
+        slice.offset = offset;
+        slice.rows = layout.get_global_row_size();
+        slice.first = wave->first();
+        slice.bands = occupied;
+        slice.widths = std::move(band_counts);
+        slice.arrival = math->arrival();
+        slice.points = math->local_points();
+        // Active spinor owners still owe the current and band energy.
+        // Result::commit returns their coefficients to this slice.
+        if (real_h || !owner_.active()) { slice.values = std::move(trial.coefficients); }
+    }
+
+    void import_left(const ZoneSetup& setup, const Wave& previous, ZoneBlocks* workspace)
+    {
+        auto& slice = owner_.columns[spin];
+        const int first = wave->first();
+        const int count = wave->count();
+        const int rows = layout.get_global_row_size();
+        const int start = offset + first;
+        int reuse = setup.left_field && !setup.fields.frame && setup.cell && !setup.cell->cell_parameter_updated
+            && slice.step == owner_.q - 1 && slice.source && slice.source == setup.previous_source
+            && slice.layout == &layout && slice.nk == nk && slice.offset == offset && slice.rows == rows
+            && slice.first == first && slice.bands == occupied && slice.widths == band_counts
+            && slice.arrival == *setup.left_field && slice.points.size() == std::size_t(count)
+            && slice.values.size() == std::size_t(count) * rows * occupied
+            && std::equal(slice.points.begin(), slice.points.end(), setup.points.begin() + start);
+        // A rank with no local k may still supply host rows on a miss.
+        Parallel_Reduce::reduce_comm_in_place(&reuse, 1, MPI_MIN, layout.comm());
+        resident = reuse != 0;
+        if (resident) { left = std::move(slice.values); }
+        slice = EndpointColumns{};
+        if (!resident) { left = wave->gather(previous, workspace); }
+    }
+
     void initialize(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous)
     {
         nk = static_cast<int>(setup.points.size());
@@ -137,12 +180,13 @@ struct ZoneStep::State
             h->validate(banks.h);
             d->validate(banks.density);
             ac::check(s->values(banks.s)==a.local_s,layout.comm(),"changed same geometry S");
+            resident = true;
             left=std::move(a.left_c);
             sr=std::move(a.left_s);
             return;
         }
         auto* workspace = a.fast() ? &a.column_workspace : nullptr;
-        left = wave->gather(previous, workspace);
+        import_left(setup, previous, workspace);
         h.reset(new ZoneLayout<ZoneScalar>(banks.h, layout));
         s.reset(new ZoneLayout<ZoneScalar>(banks.s, layout));
         d.reset(new ZoneLayout<double>(banks.density, layout));
@@ -479,7 +523,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
             }
             t.wave.reset(new ZoneWave(t.layout, t.nk, t.bands, t.occupied, t.offset, total));
             if (!t.band_counts.empty()) { t.wave->limit_returns(t.band_counts, setup.weights); }
-            t.left = t.wave->gather(previous);
+            t.import_left(setup, previous, nullptr);
             const auto wave_ready = Clock::now();
             using Map = ZoneLayout<double>;
             t.real_h.reset(new Map(*h[spin], t.layout, ZoneBasis::Scalar));
@@ -904,6 +948,7 @@ void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& lo
         << "RT_ZONE step=" << step_ << " iter=" << iteration << " mode=" << (check_ ? "check" : "feedback")
         << " nk=" << t.nk << " occupied=" << t.occupied << " DMR=" << t.d->graph().size()
         << " seconds_local=" << elapsed;
+    if (iteration == 1) { row << " left_columns=" << (t.resident ? "resident" : "gather"); }
     if (representatives_)
     {
         row << " density=sewn";
@@ -985,7 +1030,7 @@ void ZoneStep::probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& targe
     target.import_zone_dmr(local,*target.get_dmr_ptr(1),t.layout);
 }
 
-void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& log, ScalarColumns* readout)
+void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& log, bool keep_columns)
 {
     if (state_)
     {
@@ -997,21 +1042,11 @@ void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& lo
     }
     if (accepted)
     {
-        if (readout && provides_density() && !representatives_ && channels_.size() == 1)
+        owner_.clear_columns();
+        if (keep_columns && provides_density() && !owner_.save_next)
         {
-            State& channel = *channels_.front();
-            const int bands = channel.occupied;
-            const auto& widths = channel.band_counts;
-            if (std::all_of(widths.begin(), widths.end(), [bands](int width) { return width == bands; }))
-            {
-                readout->step = step_;
-                readout->layout = &channel.layout;
-                readout->first = channel.wave->first();
-                readout->bands = bands;
-                readout->arrival = channel.math->arrival();
-                readout->points = channel.math->local_points();
-                readout->values = std::move(channel.trial.coefficients);
-            }
+            if (state_) { state_->retain(step_); }
+            for (auto& channel : channels_) { channel->retain(step_); }
         }
         state_.reset();
         channels_.clear();

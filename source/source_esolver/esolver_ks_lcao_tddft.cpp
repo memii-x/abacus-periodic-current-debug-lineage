@@ -767,6 +767,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::transport_image_state(const UnitCell& uc
     {
         return;
     }
+    // The host is about to sew its coefficients into a different cell.
+    // The local owner must re-import that newly phased left endpoint.
+    handoff_->clear_columns();
     module_rt::RealSpaceHSHistory<TR> prepared_history;
     std::vector<std::vector<std::complex<double>>> prepared_c;
     std::vector<std::vector<std::complex<double>>> prepared_last_c;
@@ -1878,7 +1881,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         {
             // Neither failed proposal reaches the mixer, history, or output.
 #ifdef __MPI
-            if (this->zone_) { this->zone_->finish(iter, false, this->psi[0], scf_log, nullptr); }
+            if (this->zone_) { this->zone_->finish(iter, false, this->psi[0], scf_log, false); }
 #endif
             std::copy_n(this->chr.rho_save[0], this->chr.nrxx, this->chr.rho[0]);
             this->p_hamilt->refresh(true);
@@ -2072,6 +2075,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     }
 #endif
     this->after_scf(ucell, totstep, conv_esolver);
+    if (readers.final_substep) { route.clear_columns(); }
     if (frame) { frame->allow(false); }
 #ifdef __MPI
     if (frame && !frame->pending() && frame->awaiting_density())
@@ -2786,7 +2790,9 @@ void ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>::propose_zone(
         fields.frame = std::make_shared<const module_rt::FixedSewingStep>(*frame);
     }
     const auto* motion = this->use_td_moving_gauge ? this->td_mg_ : nullptr;
-    const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt, &cell, motion};
+    const auto* left_field = this->inp_->init_vecpot_file ? nullptr : &td_field_manager_->A_left_ha();
+    const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields,
+        this->inp_->td_dt, &cell, motion, left_field, this->accepted_source_version_};
     const module_rt::CollinearBanks banks{h, *ham->getSR(), this->real_space_hs_history_,
                                            this->accepted_source_version_};
     this->zone_->propose_collinear(setup, iteration, banks, *this->dmat.dm, *this->psi_laststep,
@@ -3166,7 +3172,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         ModuleRT::require_unitary_scf_progress(conv_esolver, this->oscillate_esolver, completed_iteration,
                                                this->maxniter, this->pv);
         // At acceptance the k owners still have their physical columns. finish()
-        // exports those columns to the host and releases the owner storage.
+        // exports to the host before lending storage to the endpoint readers.
         const auto& input = *this->inp_;
         const bool spatial = (input.nspin == 1 || input.nspin == 2) && !input.dft_plus_u;
         const bool spinor = input.nspin == 4 && use_td_moving_gauge
@@ -3180,9 +3186,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
         const bool owner_dmk = ordinary && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
-        const bool scalar_current = ordinary && input.nspin == 1 && TD_info::out_current == 2 && !replay;
-        auto* readout = scalar_current ? &route.scalar : nullptr;
-        this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log, readout);
+        const bool next = !readers.final_substep && !input.init_vecpot_file;
+        const bool current = input.nspin == 1 && TD_info::out_current == 2;
+        const bool keep_columns = ordinary && !replay && (next || current);
+        this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log, keep_columns);
         if (conv_esolver && readers.final_substep) { ac::VC{}.swap(route.column_workspace); }
         route.mark(4);
         if (conv_esolver && this->zone_->provides_density())
@@ -3346,7 +3353,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         // a failed partial history allocation.
         this->accepted_source_version_ = next_source;
 
-        route.source=next_source;
+        route.publish_source(next_source);
         route.mark(8);
         auto& energy = this->pelec->f_en;
         if (this->inp_->td_kpoint_symmetry || this->inp_->td_fixed_sewing_frame)
@@ -3923,7 +3930,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                  this->exx_nao,
                                  this->exx_info_,
                                  &audit);
-        handoff_->scalar = module_rt::ScalarColumns{};
         handoff_->mark(13);
     }
 
@@ -4099,7 +4105,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::propose_zone(
         const module_rt::ZonePhases fields{cell.a1, cell.a2, cell.a3, cell.lat0,
                                           td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha()};
         const auto* motion = this->use_td_moving_gauge ? this->td_mg_ : nullptr;
-        const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt, &cell, motion};
+        const auto* left_field = this->inp_->init_vecpot_file ? nullptr : &td_field_manager_->A_left_ha();
+        const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields,
+            this->inp_->td_dt, &cell, motion, left_field, this->accepted_source_version_};
         this->zone_->begin(setup, banks, *this->psi_laststep, *old_h, *old_s);
     }
     this->zone_->propose(iteration, banks, this->psi[0], this->pelec->ekb);

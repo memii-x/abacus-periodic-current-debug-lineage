@@ -143,6 +143,38 @@ TEST(ZoneCurrent, EndpointOwnerCommitsWithOrWithoutAReader)
     }
 }
 
+TEST(ZoneCurrent, PhysicalSliceOutlivesTheObserverButNotASkippedStep)
+{
+    for (bool current : {false, true})
+    {
+        module_rt::zone_sampling::Policy plan;
+        plan.handoff = module_rt::zone_sampling::Handoff::Fast;
+        plan.read_current = current;
+        ac::Result hand;
+        hand.begin(11);
+        hand.start(11, plan, false);
+        hand.columns[0].step = 11;
+        hand.c = {3.0};
+        const auto* data = hand.c.data();
+        hand.accept();
+        hand.publish_source(7);
+        if (current)
+        {
+            module_rt::CurrentFrame frame;
+            frame.coefficients = std::move(hand.c);
+            hand.return_current(frame);
+        }
+        hand.commit(MPI_COMM_WORLD);
+        hand.change_geometry();
+        hand.start(12, plan, false);
+        EXPECT_EQ(data, hand.columns[0].values.data());
+        EXPECT_EQ(7u, hand.columns[0].source);
+        EXPECT_FALSE(hand.saved);
+        hand.start(13, plan, false);
+        EXPECT_TRUE(hand.columns[0].values.empty());
+    }
+}
+
 TEST(ZoneCurrent, AcceptedSlicesReproduceFullSpinorCurrentAcrossOwnerBoundary)
 {
     int size = 0;

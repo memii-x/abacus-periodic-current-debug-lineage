@@ -1264,8 +1264,9 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
         // Use the same H, S, r and weights as the native band contraction.
         // In check mode only the original result reaches the output writer.
         const bool same_endpoint = hand && td_p && hand->source == probe->source
-            && hand->scalar.step == td_p->get_istep() && hand->q == hand->scalar.step;
-        const auto* accepted = same_endpoint ? &hand->scalar : nullptr;
+            && hand->columns[0].source == probe->source
+            && hand->columns[0].step == td_p->get_istep() && hand->q == hand->columns[0].step;
+        const auto* accepted = same_endpoint ? &hand->columns[0] : nullptr;
         const module_rt::CollinearReadout<TR> endpoint{*pv, *psi, kv.kvec_d, weights, kv.isk,
                                                        spin_hr, sR, rR, ucell, TD_info::A_prop_ha, accepted};
         AxisCurrents candidate;

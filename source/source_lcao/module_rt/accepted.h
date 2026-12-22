@@ -63,7 +63,18 @@ struct Result {
     // Write-only staging for the next allgather within an ionic interval.
     // No coefficient, view, ownership map or version survives as an input.
     VC column_workspace;
-    ScalarColumns scalar;
+    // Only the coefficients survive a change of geometry. The next
+    // solver independently validates the source, image frame and layout.
+    std::array<EndpointColumns, 2> columns;
+    void clear_columns() { columns = {}; }
+    void publish_source(unsigned long long version)
+    {
+        source = version;
+        for (auto& slice : columns)
+        {
+            if (slice.step == q) { slice.source = version; }
+        }
+    }
     std::unique_ptr<ZoneLayout<C>> sm;
     std::unique_ptr<ZoneLayout<double>> dm;
     Pairs dmap;
@@ -101,16 +112,21 @@ struct Result {
     {
         const int epoch = interval;
         const int first = origin;
+        auto previous = std::move(columns);
         VC storage;
         storage.swap(column_workspace);
         *this = Result{};
         storage.swap(column_workspace);
+        columns = std::move(previous);
         interval = epoch;
         origin = first;
     }
     void start(int step, const zone_sampling::Policy& plan, bool same_geometry_next)
     {
-        scalar = ScalarColumns{};
+        for (auto& slice : columns)
+        {
+            if (slice.step != step - 1) { slice = EndpointColumns{}; }
+        }
         mode_ = plan.handoff;
         read_current_ = plan.read_current;
         phase_ = Phase::Trial;
@@ -131,9 +147,12 @@ struct Result {
             for (int i = 0; i < 3; ++i) { axes[i] = std::move(frame.banks[i + 2]); }
             axes_set = true;
         }
-        if (save_next)
+        if (fast() && (save_next || columns[0].step == q))
         {
             c = std::move(frame.coefficients);
+        }
+        if (save_next)
+        {
             h = std::move(frame.banks[0]);
             s = std::move(frame.banks[1]);
         }
@@ -153,7 +172,11 @@ struct Result {
             prev_step = q;
             prev_source = source;
         }
-        else { map.reset(); }
+        else
+        {
+            if (columns[0].step == q) { columns[0].values = std::move(c); }
+            map.reset();
+        }
         VC{}.swap(d);
         VC{}.swap(c);
         h = CurrentBank();

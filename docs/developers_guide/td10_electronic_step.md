@@ -10,8 +10,25 @@ and electronic step to the accepted history and checks the layout, local
 k order, width and arrival field before collective agreement. Any miss
 keeps the original gather on every owner, including empty owners.
 Only a gathered scratch panel may clear zero-weight tails. The local
-contraction receives a const vector. The solver releases it after the
-synchronous reader and before the next trial.
+contraction receives a const vector. An interior step can transfer the same allocation to the next propagation.
+The last substep releases it after synchronous readout.
+
+## Inter-step columns
+
+For an ordinary full grid, each scalar spin channel or spinor owner
+retains just its local rectangular panel. The exact positive prefix of
+every k must match. Padded weighted columns are never published to the
+host. No saved local slice is needed for archive or force. A fast spinor
+reader returns the actual buffer, even across changes of geometry. The
+operators, DMR grid and image graphs have independent validity.
+
+At the next step admission requires the preceding accepted source,
+consecutive time, the same layout, orbital and k order, spin offset,
+prefixes and left field. A change of image invalidates local columns
+before the host applies sewing. Missing, mismatched and skipped generations
+use the host gather collectively. No slice travels across an ionic
+boundary or representative expansion. RT_ZONE reports left_columns
+on the first sweep. The explicit host and comparison routes remain.
 
 In the collinear RT_CURRENT record, wave_gather=0 counts an avoided
 wave redistribution. The import timer also includes matrix transfers.

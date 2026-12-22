@@ -15,7 +15,6 @@ namespace module_dm { template<class TK, class TR> class DensityMatrix; }
 
 namespace module_rt
 {
-struct ScalarColumns;
 namespace zone_policy { enum class Reuse; }
 template<typename TR> class RealSpaceHSHistory;
 
@@ -44,6 +43,8 @@ struct ZoneSetup
     double dt_fs;
     const UnitCell* cell;
     const TD_MovingGauge* motion;
+    const ZoneVector* left_field;
+    unsigned long long previous_source;
 };
 
 // The host retains the field clock, convergence decision and end-of-step
@@ -77,7 +78,7 @@ class ZoneStep
     bool representative_dmk(int step, int iteration, const ModuleBase::matrix& weights,
                             const Wave& wave, Density& target, std::ostream& log) const;
     void density(Density& target, int iteration, std::ostream& log);
-    void finish(int iteration, bool accepted, Wave& wave, std::ostream& log, ScalarColumns* readout);
+    void finish(int iteration, bool accepted, Wave& wave, std::ostream& log, bool keep_columns);
 
   private:
     using Reuse = zone_policy::Reuse;

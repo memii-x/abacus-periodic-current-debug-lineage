@@ -16,9 +16,14 @@ struct CurrentBank
 };
 
 // Physical columns after host export. The solver owns them through readout.
-struct ScalarColumns
+struct EndpointColumns
 {
+    unsigned long long source = 0;
     int step = -1;
+    int nk = 0;
+    int offset = 0;
+    int rows = 0;
+    std::vector<int> widths;
     int first = 0;
     int bands = 0;
     const Parallel_Orbitals* layout = nullptr;
