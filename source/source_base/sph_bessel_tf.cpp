@@ -213,9 +213,16 @@ void SphericalBesselTransformer::Impl::radrfft(
 
     for (int ll = 2; ll <= l; ++ll)
     {
-        for (int m = 0; m < ll; ++m)
+        // Separate the two boundary coefficients from the recurrence. The
+        // conditional complex subtraction miscompiles with GCC 11 at -O3
+        // (the l=4 sine coefficient becomes -42 instead of -45).
+        for (int m = 0; m < 2; ++m)
         {
-            c[idx(ll,m)] = (2*ll-1.0) * c[idx(ll-1, m)] - (m >= 2 ? c[idx(ll-2, m-2)] : 0);
+            c[idx(ll,m)] = (2*ll-1.0) * c[idx(ll-1, m)];
+        }
+        for (int m = 2; m < ll; ++m)
+        {
+            c[idx(ll,m)] = (2*ll-1.0) * c[idx(ll-1, m)] - c[idx(ll-2, m-2)];
         }
         c[idx(ll,ll)] = - c[idx(ll-2, ll-2)];
     }

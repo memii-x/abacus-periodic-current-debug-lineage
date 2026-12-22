@@ -143,6 +143,26 @@ TEST_F(SphericalBesselTransformTest, RadrfftBasic)
     EXPECT_LT(max_diff(sz, g_ref, g), tol);
 }
 
+TEST_F(SphericalBesselTransformTest, FourthOrderGaussian)
+{
+    // sqrt(2/pi) integral r^6 exp(-r^2) j4(kr) dr
+    // equals k^4 exp(-k^2/4) / 2^(11/2).
+    const int sz = 901;
+    const double rcut = 18.0;
+    const double dr = rcut / (sz - 1);
+    const double dk = PI / rcut;
+    for (int i = 0; i < sz; ++i)
+    {
+        const double r = i * dr;
+        const double k = i * dk;
+        f[i] = std::pow(r, 4) * std::exp(-r * r);
+        g_ref[i] = std::pow(k, 4) * std::exp(-k * k / 4.0) / std::pow(2.0, 5.5);
+    }
+    SphericalBesselTransformer sbt;
+    sbt.radrfft(4, sz, rcut, f, g);
+    EXPECT_LT(max_diff(sz, g_ref, g), tol);
+}
+
 TEST_F(SphericalBesselTransformTest, RadrfftImplicitExponent)
 {
     /*
