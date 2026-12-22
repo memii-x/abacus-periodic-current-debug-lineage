@@ -81,6 +81,7 @@ class GintInfo
     const DivideInfo* paired_grid() const;
     const DivideInfo* trial_layout(bool native) const;
     bool matches_native_slab(int nx, int ny, int nz, int first, int planes, int points) const;
+    bool native_slab_shape(int nx, int ny, int nz, int first, int planes, int points) const;
 #endif
     const PauliGrid* pauli_grid();
     const PauliGrid* pauli_grid(bool automatic);

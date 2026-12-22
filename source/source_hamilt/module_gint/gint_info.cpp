@@ -87,7 +87,12 @@ const DivideInfo* GintInfo::paired_grid() const
 // an actual redistribution needs import/export or a second density buffer.
 bool GintInfo::matches_native_slab(int nx, int ny, int nz, int first, int planes, int points) const
 {
-    if (!automatic_scalar_ || !divide_info_ || paired_grid() || planes <= 0 || points <= 0)
+    return automatic_scalar_ && native_slab_shape(nx, ny, nz, first, planes, points);
+}
+
+bool GintInfo::native_slab_shape(int nx, int ny, int nz, int first, int planes, int points) const
+{
+    if (!divide_info_ || paired_grid() || planes <= 0 || points <= 0)
     {
         return false;
     }

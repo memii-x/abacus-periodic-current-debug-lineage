@@ -38,6 +38,9 @@ integrated over the native grid and the independent DMR/overlap-increment
 contraction. Each MPI rank prints the same reduced result. The slab layout is
 checked before sampling. Exactly zero velocity and acceleration bypass sampling
 with zero correction banks; this does not approximate a small nonzero phase.
+The geometric slab check is independent of automatic scalar planning, which is
+disabled in this diagnostic. A planner eligibility predicate is not a layout
+predicate.
 
 Force and total-energy reporting are not corrected-model observables; nuclei
 must remain prescribed. Do not resume a production calculation from this
