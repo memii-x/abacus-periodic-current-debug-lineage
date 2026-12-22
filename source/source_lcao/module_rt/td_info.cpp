@@ -57,10 +57,12 @@ void TD_info::update_traveling_orbitals(const UnitCell& cell, const Parallel_Orb
     const std::vector<int>& midpoint_images, const ModuleGint::GintInfo& grid)
 {
     if (!traveling_frame_) { throw std::invalid_argument("Traveling orbitals require explicit endpoint/midpoint rates"); }
+    // Old endpoints are read only through their matrices. Release their grid
+    // samples before constructing the new geometry, avoiding two full caches.
+    if (traveling_orbitals_) { traveling_orbitals_->release_grid(); }
     std::unique_ptr<module_rt::TravelingOrbitals> next(new module_rt::TravelingOrbitals(
         cell, layout, overlap, hamiltonian, midpoint_images, grid, *traveling_frame_));
     previous_traveling_orbitals_ = std::move(traveling_orbitals_);
-    if (previous_traveling_orbitals_) { previous_traveling_orbitals_->release_grid(); }
     traveling_orbitals_ = std::move(next);
 }
 
