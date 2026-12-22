@@ -105,11 +105,12 @@ TravelingNonlocal::TravelingNonlocal(const UnitCell& cell, const Grid_Driver& gr
                 const int l = atom.iw2l[iw];
                 const int n = atom.iw2n[iw];
                 const int m = atom.iw2m[iw];
+                const int magnetic = m % 2 == 0 ? -m / 2 : (m + 1) / 2;
                 const Vector zero;
                 const Vector momentum = -velocity;
                 const Vector separation = -relative;
                 std::vector<std::vector<double>> reference;
-                overlap.snap(t, l, n, m, type, separation, false, reference);
+                overlap.snap(t, l, n, magnetic, type, separation, false, reference);
                 item.base[iw] = reference[0];
                 std::vector<std::vector<double>> moments;
                 position.get_psi_r_beta(cell, moments, relative, t, l, m, n, zero, type);
