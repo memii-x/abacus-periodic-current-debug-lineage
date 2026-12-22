@@ -44,8 +44,10 @@ class ZoneMathRecoveryTest
         math.bind_interval(overlap, h, overlap, previous, false);
         math.start_ = 0;
         math.count_ = 2;
-        math.fold(map, math.stage_h_, h, 0, nullptr);
-        math.fold(map, math.arrival_h_, h, 2, nullptr);
+        const ZoneMath::Fold current[] = {{map, math.stage_h_, h, 0}, {map, math.arrival_h_, h, 2}};
+        math.fold_batch(current, nullptr, false);
+        // Distinct phases must reach their own slot even for a single atom pair.
+        EXPECT_NE(math.points_[1].input[0], math.points_[1].input[8]);
 
         // Spoil both the trial columns and the arriving energy in one disposable slot.
         math.points_[1].input[2] += 0.4;

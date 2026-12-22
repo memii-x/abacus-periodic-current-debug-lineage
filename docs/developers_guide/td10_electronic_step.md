@@ -162,3 +162,10 @@ The grid search exits on the first supported point without allocating a
 coordinate vector. It retains the original order, norm and inclusive
 cutoff. Moving connection validation partitions disjoint entries before
 reducing the finite flag and maximum. Every k owner sees the same scale.
+
+A k owner schedules (operator slot, AO pair) jobs together. This leaves
+more independent work when a real-space cell has few atom pairs but many
+periodic images. Each job still folds all images into its own output and
+uses its own stage or arrival phase. The metric and old-H batch completes
+before addition of the midpoint connection. The physical input, FFT grid
+and exported columns do not depend on the order of independent jobs.

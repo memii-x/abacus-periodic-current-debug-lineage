@@ -380,63 +380,93 @@ void ZoneMath::set_midpoint_connection(const ZoneMap& support, ZoneBlocks values
     connection_ = std::move(values);
 }
 
-void ZoneMath::fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot,const int* ids)
+void ZoneMath::fold_metrics(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s)
 {
-    fold_blocks(graph, phase, values, slot, ids, false);
-    // CN uses (H_left + H_right)/2. Add 2P in the private left scratch
-    // at the common stage phase on the actual derivative support. Never modify
-    // the physical Hamiltonian used by energy, forces or the next step.
-    if (slot == 4 && !connection_.empty())
+    const Fold metrics[] = {{graphs_.s, stage_s_, s, 1},
+                            {graphs_.s, arrival_s_, s, 3},
+                            {graphs_.old_h, left_h_, old_h, 4},
+                            {graphs_.old_s, left_s_, old_s, 5}};
+    fold_batch(metrics, nullptr, false);
+
+    // CN adds 2P to the completed private left slot. The midpoint can
+    // have a different support, so this is a separate dependent pass.
+    if (!connection_.empty())
     {
         const auto& support = midpoint_graph_ ? *midpoint_graph_ : graphs_.s;
         const auto& phases = midpoint_graph_ ? midpoint_phase_ : stage_s_;
-        fold_blocks(support, phases, connection_, slot, ids, true);
+        const Fold motion[] = {{support, phases, connection_, 4}};
+        fold_batch(motion, nullptr, true);
     }
 }
 
-void ZoneMath::fold_blocks(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values,
-                           int slot, const int* ids, bool add)
+// The same k owners can have fewer atom pairs than worker threads.
+// Pool independent operators and time levels before assigning pairs.
+// Each (slot, pair) has a disjoint destination, including the last k tile.
+template<std::size_t N>
+void ZoneMath::fold_batch(const Fold (&jobs)[N], const int* ids, bool add)
 {
-    if (values.size() != static_cast<std::size_t>(graph.size()))
+    std::size_t cuts[N+1] = {};
+    for (std::size_t i = 0; i < N; ++i)
     {
-        throw std::invalid_argument("Zone real-space operator size");
-    }
-    for (int k = 0; k < count_; ++k)
-    {
-        Scalar* a = points_[k].input.data() + square_ * slot;
-        if (!add) { std::fill_n(a, square_, Scalar(0)); }
-    }
-    const int size = static_cast<int>(graph.pairs().size());
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic, 1) num_threads(threads_)
-#endif
-    for (int t = 0; t < size; ++t)
-    {
-        const ZonePair& p = graph.pairs()[t];
-        const int area = p.rows * p.cols;
-        const int nr = static_cast<int>(p.images.size());
-        const Scalar* x = values.data() + p.offset;
-        const Scalar* z = phase.pairs[t].data() + std::size_t(start_) * nr;
-        ZoneBlocks sub;
-        if(ids) {
-            sub.resize(nr*count_);
-            for(int v=0;v<count_;++v)
-                std::copy_n(phase.pairs[t].data()+std::size_t(ids[v])*nr,nr,sub.data()+v*nr);
-            z=sub.data();
-        }
-        Scalar* y = scratch_[worker_index()].output.data();
-        multiply(area, count_, nr, x, z, y, false);
-        for (int k = 0; k < count_; ++k)
+        const auto& job = jobs[i];
+        if (job.values.size() != static_cast<std::size_t>(job.graph.size()))
         {
-            Scalar* dst = points_[k].input.data() + slot * square_ + p.col * shape_.n + p.row;
-            const Scalar* src = y + std::size_t(k) * area;
-            for (int j = 0; j < p.cols; ++j)
+            throw std::invalid_argument("Zone real-space operator size");
+        }
+        cuts[i+1] = cuts[i] + job.graph.pairs().size();
+    }
+    const int clear = add ? 0 : count_ * static_cast<int>(N);
+#ifdef _OPENMP
+#pragma omp parallel num_threads(threads_)
+#endif
+    {
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (int idx = 0; idx < clear; ++idx)
+        {
+            const int slot = jobs[idx / count_].slot;
+            std::fill_n(points_[idx % count_].input.data() + square_ * slot, square_, Scalar{});
+        }
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+        for (std::size_t idx = 0; idx < cuts[N]; ++idx)
+        {
+            std::size_t op = 0;
+            while (idx >= cuts[op+1]) { ++op; }
+            const auto& job = jobs[op];
+            const auto t = idx - cuts[op];
+            const ZonePair& p = job.graph.pairs()[t];
+            const int area = p.rows * p.cols;
+            const int nr = static_cast<int>(p.images.size());
+            const Scalar* x = job.values.data() + p.offset;
+            const auto& phases = job.phases.pairs[t];
+            const Scalar* z = phases.data() + std::size_t(start_) * nr;
+            ZoneBlocks sub;
+            if (ids)
             {
-                for (int i = 0; i < p.rows; ++i)
+                sub.resize(std::size_t(nr)*count_);
+                for (int v = 0; v < count_; ++v)
                 {
-                    Scalar& value = dst[j * shape_.n + i];
-                    if (add) { value += 2.0 * src[i * p.cols + j]; }
-                    else { value = src[i * p.cols + j]; }
+                    std::copy_n(phases.data()+std::size_t(ids[v])*nr, nr, sub.data()+std::size_t(v)*nr);
+                }
+                z = sub.data();
+            }
+            Scalar* y = scratch_[worker_index()].output.data();
+            multiply(area, count_, nr, x, z, y, false);
+            for (int k = 0; k < count_; ++k)
+            {
+                Scalar* dst = points_[k].input.data() + job.slot * square_ + p.col * shape_.n + p.row;
+                const Scalar* src = y + std::size_t(k) * area;
+                for (int j = 0; j < p.cols; ++j)
+                {
+                    for (int i = 0; i < p.rows; ++i)
+                    {
+                        Scalar& value = dst[j * shape_.n + i];
+                        if (add) { value += 2.0 * src[i * p.cols + j]; }
+                        else { value = src[i * p.cols + j]; }
+                    }
                 }
             }
         }
@@ -711,7 +741,8 @@ void ZoneMath::probe(const ZoneBlocks& h, const ZoneBlocks& anchor, const zone_s
     {
         count_ = std::min(tile_width, selected - start_);
         const int* ids=pick.data()+start_;
-        fold(graphs_.h,stage_h_,h,0,ids);
+        const Fold probe[] = {{graphs_.h, stage_h_, h, 0}};
+        fold_batch(probe, ids, false);
 
         std::vector<std::exception_ptr> errors(tile_width);
 #pragma omp parallel for schedule(static) num_threads(threads_)
@@ -768,10 +799,7 @@ void ZoneMath::bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const
     for (start_ = 0; start_ < nk; start_ += count_)
     {
         count_ = std::min(tile_width, nk - start_);
-        fold(graphs_.s, stage_s_, s, 1, nullptr);
-        fold(graphs_.s, arrival_s_, s, 3, nullptr);
-        fold(graphs_.old_h, left_h_, old_h, 4, nullptr);
-        fold(graphs_.old_s, left_s_, old_s, 5, nullptr);
+        fold_metrics(s, old_h, old_s);
         std::vector<std::exception_ptr> errors(tile_width);
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads_)
@@ -911,15 +939,12 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
         }
         else
         {
-            fold(graphs_.h, stage_h_, h, 0, nullptr);
-            fold(graphs_.h, arrival_h_, h, 2, nullptr);
+            const Fold current[] = {{graphs_.h, stage_h_, h, 0}, {graphs_.h, arrival_h_, h, 2}};
+            fold_batch(current, nullptr, false);
         }
         if (full)
         {
-            fold(graphs_.s, stage_s_, full->s, 1, nullptr);
-            fold(graphs_.s, arrival_s_, full->s, 3, nullptr);
-            fold(graphs_.old_h, left_h_, full->old_h, 4, nullptr);
-            fold(graphs_.old_s, left_s_, full->old_s, 5, nullptr);
+            fold_metrics(full->s, full->old_h, full->old_s);
         }
         solve(previous, out, current_h, form_density);
         if (!form_density)

@@ -123,8 +123,16 @@ class ZoneMath
         ZoneBlocks output;
         std::vector<double> phase;
     };
-    void fold_blocks(const ZoneMap&, const Table&, const ZoneBlocks&, int, const int*, bool);
-    void fold(const ZoneMap& graph, const Table& phase, const ZoneBlocks& values, int slot, const int* ids);
+    struct Fold
+    {
+        const ZoneMap& graph;
+        const Table& phases;
+        const ZoneBlocks& values;
+        int slot;
+    };
+    template<std::size_t N>
+    void fold_batch(const Fold (&jobs)[N], const int* ids, bool add);
+    void fold_metrics(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s);
     void sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous,
                ZoneTrial& out, bool form_density);
     double retry_point(int local, const ZoneBlocks& current_h, DenseKWorkspace& point, double* energy) const;
