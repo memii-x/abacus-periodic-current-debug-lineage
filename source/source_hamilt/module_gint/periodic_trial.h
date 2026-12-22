@@ -139,6 +139,19 @@ class PeriodicTrial
         }
     }
 
+    // The sampled output and the SCF input use the same FFT slab.
+    // Interpolate only the residual. Unselected samples are never read
+    // by the periodic interpolation and are overwritten on both passes.
+    void add_prediction(const double* input, double* rho)
+    {
+        const int n = static_cast<int>(work_.size());
+#pragma omp parallel for schedule(static)
+        for (int i = 0; i < n; ++i) { work_[i] -= input[i]; }
+        transform(work_.data(), false);
+#pragma omp parallel for schedule(static)
+        for (int i = 0; i < n; ++i) { rho[i] += input[i] + work_[i]; }
+    }
+
     // Interpolate along y on retained x first, then along x on every y.
     // Potential increments must see the transpose in reverse order.
     void transform(double* values, bool transpose) const

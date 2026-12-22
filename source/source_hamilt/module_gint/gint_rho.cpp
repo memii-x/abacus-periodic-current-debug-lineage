@@ -10,11 +10,11 @@ namespace ModuleGint
 
 namespace
 {
-bool planned_rho(GintInfo&, const HContainer<float>&, double*) { return false; }
-bool planned_rho(GintInfo& info, const HContainer<double>& bank, double* rho)
+bool planned_rho(GintInfo&, const HContainer<float>&, double*, const unsigned char*) { return false; }
+bool planned_rho(GintInfo& info, const HContainer<double>& bank, double* rho, const unsigned char* selected)
 {
     const auto* plan = info.scalar_grid(bank);
-    if (plan && plan->scalar_density(bank, rho)) { return true; }
+    if (plan && plan->scalar_density(bank, rho, selected)) { return true; }
     // The zero-initialized contribution is an increment. The complete
     // reference density is added on the FFT owner after redistribution.
     const auto* trial = PanelResponse::active();
@@ -64,7 +64,7 @@ void Gint_rho::cal_gint_impl_()
     {
         // Channels share geometry only. A scratch allocation failure in the
         // second channel must not add the first channel's density twice.
-        while (first < nspin_ && planned_rho(*gint_info_, dm_gint_vec[first], rho_data[first])) ++first;
+        while (first < nspin_ && planned_rho(*gint_info_, dm_gint_vec[first], rho_data[first], selected_)) ++first;
     }
     if (first < nspin_) cal_rho_(dm_gint_vec, rho_data, first);
 }

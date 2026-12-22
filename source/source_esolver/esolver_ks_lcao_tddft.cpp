@@ -1823,6 +1823,16 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::solve_rt_trials(
         const bool request_field = evaluation == Evaluation::Field;
         ModuleGint::LocalFieldTrial field(window, request_field, tone);
         auto* field_grid = window ? this->gint_info_.get() : nullptr;
+        if (request_field && field_grid && plan.time_seed())
+        {
+            const auto& grid = *this->pw_rhod;
+            const auto* layout = field_grid->trial_layout(true);
+            if (layout && layout->matches_fft(grid.nx, grid.ny, grid.nz, grid.startz_current,
+                                               grid.nplane, this->chr.nrxx))
+            {
+                field.bind_input(this->chr.rho_save[0]);
+            }
+        }
         if (restored)
         {
             ModuleGint::GintInfo::FieldScope recording(field_grid, &field);
@@ -1868,7 +1878,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::solve_rt_trials(
             int usable = field.valid_residual(this->drho);
             Parallel_Reduce::reduce_min(usable);
             scf_log << "RT_LOCAL_FIELD q=" << totstep << " history=" << window->size()
-                    << " drho=" << this->drho << " usable=" << usable << " end_drift=" << end_drift << '\n';
+                    << " drho=" << this->drho << " usable=" << usable << " end_drift=" << end_drift
+                    << " sampled_density=" << field.sampled() << '\n';
             field_usable = usable != 0;
         }
 #endif

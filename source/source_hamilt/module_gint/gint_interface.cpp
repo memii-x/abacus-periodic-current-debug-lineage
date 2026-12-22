@@ -1,4 +1,7 @@
 #include "gint_interface.h"
+#include "divide_info.h"
+#include "periodic_trial.h"
+#include <new>
 #include "panel_response.h"
 #include "local_field_window.h"
 #include "source_base/parallel_reduce.h"
@@ -28,6 +31,59 @@
 namespace ModuleGint
 {
 
+#ifdef __MPI
+namespace
+{
+bool select_rows(const DivideInfo& layout, PeriodicTrial& mesh, std::vector<unsigned char>& selected)
+{
+    const auto local = layout.get_localcell_info();
+    const auto cell = local->get_unitcell_info();
+    if (!mesh.init(cell->get_nmx(), cell->get_nmy(), layout.fft_planes())) { return false; }
+    selected.resize(local->get_mgrids_num());
+    const int nz = cell->get_nmz();
+    const int ny = cell->get_nmy();
+#pragma omp parallel for schedule(static)
+    for (int i = 0; i < local->get_mgrids_num(); ++i)
+    {
+        const int index = local->get_mgrid_global_idx_1D(i);
+        const int xy = index / nz;
+        selected[i] = mesh.selected(xy / ny, xy % ny, index % nz);
+    }
+    return true;
+}
+
+// Field use has already been agreed by the whole pool. A separate
+// vote keeps the ordinary full-point prediction when any slab lacks
+// a matching input, even axes or sufficient workspace.
+bool predict_density(const std::vector<HContainer<double>*>& dm, double* rho,
+                     LocalFieldTrial& field, bool eligible)
+{
+    const auto& info = Gint::get_gint_info();
+    const auto* layout = info.trial_layout(true);
+    PeriodicTrial mesh;
+    std::vector<unsigned char> selected;
+    int ready = 0;
+    if (eligible && layout && field.input())
+    {
+        try { ready = select_rows(*layout, mesh, selected); }
+        catch (const std::bad_alloc&) { ready = 0; }
+    }
+    Parallel_Reduce::reduce_min(ready);
+    if (!ready) { return false; }
+
+    const auto* split = info.paired_grid();
+    double* samples = mesh.increment();
+    double* local = split ? split->begin_density() : samples;
+    Gint_rho mapped(dm, &local, selected.data());
+    mapped.cal_gint();
+    if (split) { split->export_density(samples); }
+    mesh.add_prediction(field.input(), rho);
+    field.mark_sampled();
+    return true;
+}
+} // namespace
+#endif
+
 void cal_gint_vl(
     const double* vr_eff,
     HContainer<double>* hR)
@@ -48,19 +104,7 @@ void cal_gint_vl(
         {
             if (!trial->mapped)
             {
-                const auto local = layout->get_localcell_info();
-                const auto cell = local->get_unitcell_info();
-                trial->mapped = trial->mesh.init(cell->get_nmx(), cell->get_nmy(), layout->fft_planes());
-                trial->selected.resize(local->get_mgrids_num());
-                const int nz = cell->get_nmz();
-                const int ny = cell->get_nmy();
-#pragma omp parallel for schedule(static)
-                for (int i = 0; i < local->get_mgrids_num(); ++i)
-                {
-                    const int index = local->get_mgrid_global_idx_1D(i);
-                    const int xy = index / nz;
-                    trial->selected[i] = trial->mesh.selected(xy / ny, xy % ny, index % nz);
-                }
+                trial->mapped = select_rows(*layout, trial->mesh, trial->selected);
             }
             if (trial->mapped) { vr_eff = trial->mesh.field(vr_eff, trial->predict); }
         }
@@ -160,6 +204,11 @@ void cal_gint_rho(
 #ifdef __MPI
         const auto* split = Gint::get_gint_info().paired_grid();
         auto* trial = PanelResponse::active();
+        auto* field = Gint::get_gint_info().field_trial();
+        if (field && field->used() && predict_density(dm_vec, rho[0], *field, !trial && nspin == 1 && is_dm_symm))
+        {
+            return;
+        }
         const bool sampled = trial && trial->sampled && trial->mapped;
         if (split || sampled)
         {

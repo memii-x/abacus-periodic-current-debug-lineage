@@ -87,6 +87,13 @@ class LocalFieldTrial
     LocalFieldTrial(LocalFieldWindow* history, bool request, double tone)
         : history_(history), request_(request), tone_(tone) {}
 
+    // Borrow the SCF input only for the lifetime of this trial. An
+    // unmatched phase or layout can still run the full density proposal.
+    void bind_input(const double* rho) { input_ = rho; }
+    const double* input() const { return used_ ? input_ : nullptr; }
+    void mark_sampled() { sampled_ = true; }
+    bool sampled() const { return sampled_; }
+
     bool used() const { return used_; }
     bool captured() const { return calls_ == 1 && captured_ && !used_; }
 
@@ -156,6 +163,8 @@ class LocalFieldTrial
     }
 
   private:
+    const double* input_ = nullptr;
+    bool sampled_ = false;
     LocalFieldWindow* history_;
     bool request_;
     double tone_;

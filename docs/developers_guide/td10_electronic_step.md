@@ -187,3 +187,21 @@ the number of atom batches and the support volume divided by the cell
 volume. The effective rate for the layout-dependent part is about
 100 million point-image visits per second on the development node.
 The estimate ignores common work such as walking nonlocal blocks.
+
+### Density on a predicted field
+
+Only a provisional local-field map with a matching FFT input may
+interpolate charge. On the FFT owner the initial guess is x. Contract
+the new D(R) in double on even x and y mesh indices and every z plane.
+After any working-box exchange, continue only the difference F(x) - x
+periodically in the plane and add it to x. Do not low-pass x itself.
+Native or balanced layouts must agree collectively before this map.
+Odd in-plane sizes, missing input and unavailable mesh workspace keep
+the full density proposal, with the same predicted local field.
+Workers receive an explicit selection owned by that invocation.
+
+The approximation can change the mixer proposal. It never qualifies a
+map for acceptance, supplies an endpoint force or becomes the restored
+input on its own. The next full evaluation still includes the actual
+local potential, density and physical convergence check. RT_LOCAL_FIELD
+reports sampled_density independently of whether field prediction ran.

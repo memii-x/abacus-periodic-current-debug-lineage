@@ -1239,6 +1239,29 @@ TEST(PeriodicTrialTest, InterpolationTransposeAndReference)
     for (int k = 0; k < 160; ++k) { EXPECT_NEAR(rho[k], 5.0 + exact[k], 1.e-12); }
 }
 
+TEST(PeriodicTrialTest, FieldPredictionInterpolatesOnlyTheChange)
+{
+    ModuleGint::PeriodicTrial mesh;
+    ASSERT_TRUE(mesh.init(8, 10, 2));
+    std::vector<double> input(160), rho(160, 0.25), change(160);
+    double* samples = mesh.increment();
+    for (int i = 0; i < 160; ++i)
+    {
+        const int x = i / 20;
+        const int y = i / 2 % 10;
+        input[i] = 2 + (i * 13 % 19);
+        change[i] = std::sin(x * std::acos(-1.) / 4) + std::cos(y * std::acos(-1.) / 5) + i % 2;
+        samples[i] = mesh.selected(x, y, i % 2) ? input[i] + change[i] : -999.;
+    }
+    mesh.add_prediction(input.data(), rho.data());
+    for (int i = 0; i < 160; ++i)
+    {
+        EXPECT_NEAR(rho[i], 0.25 + input[i] + change[i], 1.e-12);
+    }
+    EXPECT_FALSE(mesh.init(8, 9, 2));
+    EXPECT_FALSE(mesh.init(8, 10, 0));
+}
+
 TEST(PeriodicTrialTest, PairIntervalsAndBothPanelOrders)
 {
     for (bool points : {false, true})

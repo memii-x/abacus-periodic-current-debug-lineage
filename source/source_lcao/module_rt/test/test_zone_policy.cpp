@@ -151,12 +151,18 @@ void check_local_field_window()
     assert(history.ready());
     history.arrive(12, false);
     Trial first(&history, true, 2.);
+    first.bind_input(bank.values);
     assert(first.prepare(bank));
+    assert(!first.input() && !first.sampled());
     first.apply(bank.values);
+    assert(first.input() == bank.values);
+    first.mark_sampled();
+    assert(first.sampled());
     assert(first.used() && !first.captured());
     assert(bank.values[0] == 4. && bank.values[1] == 88.);
     // Recompute the same time on the full grid and publish only its result.
     Trial accepted(&history, false, 2.);
+    assert(!accepted.input() && !accepted.sampled());
     assert(!accepted.prepare(bank));
     accepted.before(bank.values);
     bank.values[0] += 9.;

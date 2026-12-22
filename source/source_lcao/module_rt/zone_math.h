@@ -132,6 +132,7 @@ class ZoneMath
     };
     template<std::size_t N>
     void fold_batch(const Fold (&jobs)[N], const int* ids, bool add);
+    void fold_current(const ZoneBlocks& h);
     void fold_metrics(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s);
     void sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneBlocks& previous,
                ZoneTrial& out, bool form_density);

@@ -380,6 +380,12 @@ void ZoneMath::set_midpoint_connection(const ZoneMap& support, ZoneBlocks values
     connection_ = std::move(values);
 }
 
+void ZoneMath::fold_current(const ZoneBlocks& h)
+{
+    const Fold current[] = {{graphs_.h, stage_h_, h, 0}, {graphs_.h, arrival_h_, h, 2}};
+    fold_batch(current, nullptr, false);
+}
+
 void ZoneMath::fold_metrics(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s)
 {
     const Fold metrics[] = {{graphs_.s, stage_s_, s, 1},
@@ -939,8 +945,7 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
         }
         else
         {
-            const Fold current[] = {{graphs_.h, stage_h_, h, 0}, {graphs_.h, arrival_h_, h, 2}};
-            fold_batch(current, nullptr, false);
+            fold_current(h);
         }
         if (full)
         {

@@ -1561,7 +1561,7 @@ std::shared_ptr<const PauliGrid> PauliGrid::create_scalar(GintInfo& info, const 
     return plan;
 }
 
-bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
+bool PauliGrid::scalar_density(const Bank& dm, double* rho, const unsigned char* selected) const
 {
     if (dm.get_nnr() != size_) return false;
     const auto* shape = jit_ ? panel13::select(tiles_.front().rows) : nullptr;
@@ -1648,6 +1648,34 @@ bool PauliGrid::scalar_density(const Bank& dm, double* rho) const
                 }
             }
         }
+    }
+    if (selected && variable_ && !points_ && !response)
+    {
+        // The mask is shared read-only. Never look up the calling
+        // thread's field or trial scope from a worker.
+#pragma omp parallel num_threads(workers) firstprivate(selected)
+        {
+            double* work = PanelLayout::start(scratch.get()) + stride * worker_id();
+            std::size_t hits = 0;
+#pragma omp for schedule(dynamic)
+            for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)
+            {
+                PanelTile compact;
+                const PanelTile* tile = &tiles_[i];
+                try
+                {
+                    compact_panel(*tile, compact, false, [selected](int k) { return selected[k] != 0; });
+                    tile = &compact;
+                }
+                catch (const std::bad_alloc&)
+                {
+                    // Full rows include every requested sample.
+                }
+                mixed::density(*tile, aligned_dm, work, rho, nullptr, nullptr, extended_, products_.get(), hits);
+            }
+        }
+        ModuleBase::timer::end("PauliGrid","scalar_density");
+        return true;
     }
     const char* option = std::getenv("ABACUS_RT_RHO");
     const bool requested = !delta && !extended_ && !points_ && (jit_ || variable_) && option && std::strcmp(option, "cluster") == 0;
