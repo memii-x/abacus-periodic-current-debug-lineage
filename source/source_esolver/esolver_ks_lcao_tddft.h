@@ -17,7 +17,7 @@
 class berryphase;
 namespace ModuleGint { class LocalFieldWindow; }
 namespace ac { struct Result; }
-namespace module_rt { struct TrialOptions; }
+namespace module_rt { struct TrialOptions; struct EndpointReaders; }
 namespace module_rt { struct FixedSewingStep; class ResidentK; class ZoneStep; class DensityPredictor; class DensitySecants; namespace zone_sampling { struct Policy; } }
 namespace ModuleIO { class AcceptedCurrentDensity; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
@@ -92,10 +92,8 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     void store_h_s_psi(bool save, bool real_history);
 
-    void iter_finish(UnitCell& ucell, const int istep, const int estep, const int estep_max, int& iter,
-                     bool& conv_esolver, const std::string& endpoint_directory, bool defer_endpoint);
-    void finish_rt_trial(UnitCell& ucell, int istep, int estep, int estep_max, int& iter, bool& conv_esolver,
-                         const std::string& endpoint_directory, bool defer_endpoint,
+    void finish_rt_trial(UnitCell& ucell, int istep, const module_rt::EndpointReaders& readers,
+                         int& iter, bool& conv_esolver, const std::string& endpoint_directory,
                          module_charge::DirectDensity* direct);
 
     virtual void after_scf(UnitCell& ucell, const int istep, const bool conv_esolver) override;

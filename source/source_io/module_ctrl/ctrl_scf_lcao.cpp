@@ -1,4 +1,5 @@
 #include "ctrl_scf_lcao.h" // use ctrl_scf_lcao()
+#include "source_io/module_restart/td_generation.h"
 #include "source_hamilt/module_xc/exx_info.h"
 
 #include "source_base/formatter.h"
@@ -129,7 +130,7 @@ void ModuleIO::ctrl_scf_lcao(UnitCell& ucell,
     }
     else if (PARAM.inp.esolver_type == "tddft" && inp.out_freq_td > 0) // default value of out_freq_td is 0
     {
-        if (istep % inp.out_freq_td == 0)
+        if (td_output_due(istep, inp.out_freq_td))
         {
             istep_in = istep;
             out_flag = true;

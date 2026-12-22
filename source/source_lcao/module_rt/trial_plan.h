@@ -51,6 +51,42 @@ struct TrialOptions
     bool custom_grid() const { return grid || slab || sample.get(); }
 };
 
+// The TD solver computes these once for the electronic endpoint. Scalar
+// companions and native spinor H/S have different readers and lifetimes.
+struct EndpointReaders
+{
+    enum class Density { None, Replay, Save };
+    Density density = Density::None;
+    bool periodic = false;
+    bool final_substep = false;
+    bool mobile_spinor = false;
+    bool replay = false;
+    bool save_native = false;
+    bool onsite = false;
+    bool capture_scc = false;
+    bool native_scc = false;
+    bool native_history = false;
+    bool two_spins = false;
+    bool defer_fixed = false;
+
+    bool paired() const { return save_density() && final_substep && !two_spins; }
+    bool transient() const { return !replay && !save_native; }
+    bool save_density() const { return density == Density::Save; }
+    bool load_density() const { return density == Density::Replay; }
+
+    struct Step
+    {
+        int q;
+        int shift;
+        bool last;
+        bool moving;
+        bool exchange;
+        bool response;
+        bool defer;
+    };
+    static EndpointReaders plan(const Input_para& input, const Step& step);
+};
+
 // Each index denotes a complete candidate, not a partial requirement
 // that can be satisfied by a different rank.
 struct TrialVotes

@@ -9,6 +9,13 @@
 
 namespace ModuleIO
 {
+// WFC, native companions and the field clock follow absolute electronic
+// steps. A periodic electronic output need not be a committed MD generation.
+inline bool td_output_due(long long step, int period)
+{
+    return period > 0 && step % period == 0;
+}
+
 // Restart_md.txt keeps the legacy MD step and temperature first. A generation
 // also names an immutable charge backup and carries its own TD field clock.
 struct TDGeneration

@@ -26,6 +26,18 @@ inline double substep_coordinate(double end, double drift, int shift, int j, int
     return wrapped;
 }
 
+// A repeated arrival must transport the same Bloch phase, even when the
+// last visit was to a different image or the same substep.
+inline double substep_arrival(double end, double drift, int shift, int j, int count, int& crossing)
+{
+    int image = 0;
+    int previous = 0;
+    const double coordinate = substep_coordinate(end, drift, shift, j, count, image);
+    if (j > 1) { substep_coordinate(end, drift, shift, j - 1, count, previous); }
+    crossing = image - previous;
+    return coordinate;
+}
+
 class IonicSubsteps
 {
     using Vec = ModuleBase::Vector3<double>;
@@ -36,7 +48,6 @@ class IonicSubsteps
         Vec cart;
         Vec drift;
         Image shift;
-        Image previous;
     };
   public:
     IonicSubsteps(UnitCell& cell, int count) : cell_(cell), count_(count)
@@ -47,7 +58,7 @@ class IonicSubsteps
         {
             const auto& atom = cell.atoms[cell.iat2it[a]];
             const int ia = cell.iat2ia[a];
-            endpoints_[a] = {atom.taud[ia], atom.tau[ia], atom.dis[ia], atom.boundary_shift[ia], Image(0,0,0)};
+            endpoints_[a] = {atom.taud[ia], atom.tau[ia], atom.dis[ia], atom.boundary_shift[ia]};
         }
     }
     IonicSubsteps(const IonicSubsteps&) = delete;
@@ -58,13 +69,11 @@ class IonicSubsteps
         {
             auto& atom = cell_.atoms[cell_.iat2it[a]];
             const int ia = cell_.iat2ia[a];
-            Endpoint& saved = endpoints_[a];
+            const Endpoint& saved = endpoints_[a];
             for (int k = 0; k < 3; ++k)
             {
-                int image = 0;
-                atom.taud[ia][k] = substep_coordinate(saved.frac[k], saved.drift[k], saved.shift[k], j, count_, image);
-                atom.boundary_shift[ia][k] = image - saved.previous[k];
-                saved.previous[k] = image;
+                atom.taud[ia][k] = substep_arrival(saved.frac[k], saved.drift[k], saved.shift[k],
+                                                   j, count_, atom.boundary_shift[ia][k]);
             }
             atom.dis[ia] = saved.drift * (1.0/count_);
             atom.tau[ia] = j == count_ ? saved.cart : atom.taud[ia] * cell_.latvec;

@@ -1,4 +1,5 @@
 #include "run_md.h"
+#include "source_io/module_restart/td_generation.h"
 #include "source_io/module_energy/rt_eig_stream.h"
 #include "source_lcao/module_rt/endpoint_banks.h"
 #include "source_lcao/module_rt/zone_policy.h"
@@ -321,7 +322,7 @@ void md_line(MDCell& mdcell,
                             unitcell::write_collinear_td_restart(file.str(), mdcell.backing_unitcell());
                         }
                         const long long q = 1LL * (mdrun->step_ + mdrun->step_rst_) * input.estep_per_md;
-                        if (generation && q > 0 && q % input.out_freq_td == 0)
+                        if (generation && q > 0 && ModuleIO::td_output_due(q, input.out_freq_td))
                         {
                             const std::string charge = input.out_chg[0] == -1 ? "" : input.suffix;
                             const int scale = connection[0] == '1' ? 1 : 0;

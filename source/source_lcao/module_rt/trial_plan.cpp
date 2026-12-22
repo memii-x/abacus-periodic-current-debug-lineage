@@ -1,4 +1,5 @@
 #include "trial_plan.h"
+#include "source_io/module_restart/td_generation.h"
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_io/module_ctrl/scf_output.h"
 #include "zone_policy.h"
@@ -48,6 +49,44 @@ TrialOptions::TrialOptions(const Input_para& input)
         && zone_policy::gaussian_smearing(input.smearing_method) && motion == zone_policy::Motion::Predict
         && !input.berry_phase && !input.scf_os_stop && !zone_policy::needs_matrix_output(input)
         && !custom_grid() && !rho;
+}
+
+EndpointReaders EndpointReaders::plan(const Input_para& input, const Step& step)
+{
+    EndpointReaders readers;
+    readers.periodic = ModuleIO::td_output_due(step.q, input.out_freq_td);
+    readers.final_substep = step.last;
+    readers.two_spins = input.nspin == 2;
+    readers.mobile_spinor = ModuleRT::mobile_imaginary_rt(input);
+    readers.native_history = readers.mobile_spinor
+        || (input.td_fixed_sewing_frame && (input.nspin == 4 || step.exchange));
+    readers.replay = step.q == step.shift && (ModuleRT::native_fixed_frame_restart(input)
+        || (readers.mobile_spinor && input.mdp.md_restart));
+    readers.save_native = readers.native_history && readers.periodic;
+    readers.onsite = ModuleRT::uses_onsite_u_endpoint(input);
+    readers.capture_scc = input.td_sewing_diagnostics && input.cal_force;
+    readers.native_scc = readers.native_history && input.cal_force && !readers.transient();
+    readers.defer_fixed = step.defer && !step.last && step.q > 0 && readers.transient();
+
+    // Ordinary PBE checkpoints restore the SCF input, not the native
+    // spinor H/S. A replay must never schedule a replacement companion.
+    if (step.q > 0 && step.moving && !step.exchange && !step.response
+        && zone_policy::density_checkpoint(input))
+    {
+        const int stride = input.estep_per_md;
+        const int interval = input.mdp.md_restartfreq;
+        if (input.mdp.md_restart && step.q == step.shift)
+        {
+            readers.density = Density::Replay;
+        }
+        else if (readers.periodic && input.out_wfc_lcao == 2 && !input.out_app_flag
+                 && stride > 0 && interval > 0 && step.q % stride == 0
+                 && (step.q / stride) % interval == 0)
+        {
+            readers.density = Density::Save;
+        }
+    }
+    return readers;
 }
 
 TrialVotes::TrialVotes()

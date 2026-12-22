@@ -161,6 +161,81 @@ TEST(TrialPlanTest, PreserveDistinctSecantModes)
     EXPECT_TRUE(plan.channels() && plan.start() && plan.contracting() && plan.recycle());
 }
 
+TEST(EndpointReadersTest, PairedCompanionRequiresBothClocksAndNeverReplacesReplay)
+{
+    using Readers = module_rt::EndpointReaders;
+    Input_para input;
+    input.esolver_type = "tddft";
+    input.basis_type = "lcao";
+    input.calculation = "md";
+    input.mdp.md_type = "nve";
+    input.mdp.md_restart = true;
+    input.mdp.md_restartfreq = 2;
+    input.td_stype = 2;
+    input.dft_functional = "pbe";
+    input.smearing_method = "fixed";
+    input.symmetry = "-1";
+    input.cal_force = true;
+    input.out_wfc_lcao = 2;
+    input.out_app_flag = false;
+    input.device = "cpu";
+    input.precision = "double";
+    input.gint_precision = "double";
+    input.kpar = 1;
+    input.bndpar = 1;
+    for (int stride : {1, 2, 5})
+    {
+        input.estep_per_md = stride;
+        input.out_freq_td = stride;
+        Readers::Step step{2 * stride, 2 * stride, true, true, false, false, false};
+        input.nspin = 1;
+        EXPECT_TRUE(Readers::plan(input, step).load_density());
+        EXPECT_FALSE(Readers::plan(input, step).paired());
+        step.q += stride;
+        EXPECT_TRUE(Readers::plan(input, step).periodic);
+        EXPECT_FALSE(Readers::plan(input, step).save_density());
+        step.q += stride;
+        EXPECT_TRUE(Readers::plan(input, step).paired());
+        input.nspin = 2;
+        EXPECT_TRUE(Readers::plan(input, step).save_density());
+        EXPECT_FALSE(Readers::plan(input, step).paired());
+        step.exchange = true;
+        EXPECT_FALSE(Readers::plan(input, step).save_density());
+    }
+}
+
+TEST(EndpointReadersTest, NativeOperatorsAndFixedFrameHaveDistinctLifetimes)
+{
+    using Readers = module_rt::EndpointReaders;
+    Input_para input;
+    input.esolver_type = "tddft";
+    input.td_stype = 2;
+    input.shg_imag_time = true;
+    input.nspin = 4;
+    input.lspinorb = true;
+    input.dft_plus_u = 1;
+    input.cal_force = true;
+    input.mdp.md_restart = true;
+    input.out_freq_td = 5;
+    Readers::Step step{5, 5, true, true, false, false, false};
+    const auto join = Readers::plan(input, step);
+    EXPECT_TRUE(join.replay && join.native_scc && join.onsite);
+    EXPECT_FALSE(join.load_density());
+    step.q = 6;
+    step.last = false;
+    EXPECT_TRUE(Readers::plan(input, step).transient());
+    EXPECT_FALSE(Readers::plan(input, step).native_scc);
+    input.td_fixed_sewing_frame = true;
+    input.shg_imag_time = false;
+    input.cal_force = false;
+    step.moving = false;
+    step.defer = true;
+    EXPECT_TRUE(Readers::plan(input, step).defer_fixed);
+    step.q = 10;
+    EXPECT_TRUE(Readers::plan(input, step).save_native);
+    EXPECT_FALSE(Readers::plan(input, step).defer_fixed);
+}
+
 TEST(IonicSubstepTest, LocalWrapAndExactEndpoints)
 {
     for (const double drift : {0.0, 0.05, -0.05, 1.24, -1.24})
@@ -176,6 +251,12 @@ TEST(IonicSubstepTest, LocalWrapAndExactEndpoints)
             {
                 int image = 0;
                 const double f = module_rt::substep_coordinate(end, drift, total, j, m, image);
+                int crossing = 0;
+                for (int visit = 0; visit < 2; ++visit)
+                {
+                    EXPECT_EQ(module_rt::substep_arrival(end, drift, total, j, m, crossing), f);
+                    EXPECT_EQ(crossing, image - old);
+                }
                 EXPECT_GE(f, 0.);
                 EXPECT_LT(f, 1.);
                 EXPECT_NEAR(f - previous - (image-old), drift/m, 1e-15);

@@ -1707,6 +1707,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     };
     const TD_info* position_owner = work.share_positions ? this->td_p : nullptr;
     module_rt::PositionScope position_scope(position_owner, this->totstep);
+    const bool response_worker = this->response_phase_ != ResponseWorkerPhase::Unprepared;
+    const module_rt::EndpointReaders::Step timing{totstep, TD_info::estep_shift, estep + 1 == estep_max,
+        use_td_moving_gauge, this->exx_info_.info_global.cal_exx, response_worker, defer_endpoint};
+    const auto readers = module_rt::EndpointReaders::plan(input, timing);
     configure_trials(ucell, work, scf_log);
     const auto& plan = work.plan;
     auto& schedule = work.schedule;
@@ -1735,25 +1739,18 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         }
     }
 #ifdef __MPI
+    // A disagreement must fail on every rank before any companion I/O.
+    const int density_action = static_cast<int>(readers.density);
+    int bounds[] = {density_action, -density_action};
+    Parallel_Reduce::reduce_comm_in_place(bounds, 2, MPI_MAX, this->pw_rhod->pool_world);
+    if (bounds[0] != -bounds[1]) { throw std::logic_error("Inconsistent density companion plan"); }
     const bool gaussian = module_rt::zone_policy::gaussian_smearing(input.smearing_method);
-    const bool save_spins = input.nspin == 2;
-    const bool restart_state = this->totstep > 0 && use_td_moving_gauge
-        && module_rt::zone_policy::density_checkpoint(input) && !this->exx_info_.info_global.cal_exx
-        && this->response_phase_ == ResponseWorkerPhase::Unprepared;
-    const bool at_join = input.mdp.md_restart && this->totstep == TD_info::estep_shift;
-    const bool join = restart_state && at_join;
-    const bool save_input = restart_state && !at_join && input.out_freq_td > 0 && this->totstep % input.out_freq_td == 0
-        && input.out_wfc_lcao == 2 && !input.out_app_flag && input.mdp.md_restartfreq > 0
-        && this->totstep % input.estep_per_md == 0
-        && (this->totstep / input.estep_per_md) % input.mdp.md_restartfreq == 0;
-    int state_actions[] = {join, save_input};
-    Parallel_Reduce::reduce_comm_in_place(state_actions, 2, MPI_MIN, this->pw_rhod->pool_world);
     const auto& state_field = this->td_field_manager_->A_state_ha();
     const module_rt::GaussianSeed seed{this->pelec->wg, input.smearing_sigma,
                                        this->pelec->f_en.demet, this->pelec->eferm.ef};
     const module_rt::ScalarEndpoint endpoint{this->totstep, input.estep_per_md, input.td_dt, ucell,
                                               state_field, gaussian ? &seed : nullptr};
-    const bool restored = state_actions[0] && module_rt::load_scalar_input(
+    const bool restored = readers.load_density() && module_rt::load_scalar_input(
         directories.global_readin_dir, endpoint, *this->pw_rhod, this->chr.rho, this->CE);
     if (restored)
     {
@@ -1762,7 +1759,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         this->pelec->pot->update_from_charge(&this->chr, &ucell);
         scf_log << "RT_INPUT_RESTORED step=" << this->totstep << '\n';
     }
-    else if (state_actions[0])
+    else if (readers.load_density())
     {
         std::ifstream marker(directories.global_readin_dir + "Restart_md.txt");
         ModuleIO::TDGeneration generation;
@@ -1773,7 +1770,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         scf_log << "RT_INPUT_LEGACY step=" << this->totstep
                 << " missing density history; replay may differ from a continuous trajectory\n";
     }
-    const bool end_drift = estep + 1 == estep_max;
+    const bool end_drift = readers.final_substep;
     auto* window = prepare_local_field(ucell, work, restored, end_drift);
     const bool predict_field = window && !restored && window->ready();
     const double tone = predict_field
@@ -1810,7 +1807,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             // A replay keeps the wave fixed and skips the ordinary solver
             // sweep. Materialize BOTH spin banks on the input density. An
             // uncached bank built after update_pot would see the output instead.
-            if (save_spins && this->kv.get_nks() > 1)
+            if (readers.two_spins && this->kv.get_nks() > 1)
             {
                 this->p_hamilt->updateHk(this->kv.get_nks() - 1);
             }
@@ -1944,16 +1941,15 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             const bool overlap_candidate = action == Action::Full && this->drho < this->scf_thr
                 && schedule.may_overlap_backup(this->maxniter);
             const bool interior = (plan.contracting() || plan.host_trials()) && input.out_freq_td > 0
-                && totstep % input.out_freq_td != 0;
+                && !readers.periodic;
             bool paired = false;
 #ifdef __MPI
-            paired = !save_spins && state_actions[1] && estep + 1 == estep_max && this->scf_ene_thr <= 0.0
+            paired = readers.paired() && this->scf_ene_thr <= 0.0
                 && input.dft_functional == "pbe" && !options.rhog;
 #endif
             module_charge::ChargeWriteScope::Permit permit(overlap_candidate && (interior || paired), paired);
             auto* trial_update = schedule.update_for(action, plan, direct_step, field_guess);
-            this->finish_rt_trial(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory,
-                                  defer_endpoint, trial_update);
+            this->finish_rt_trial(ucell, totstep, readers, iter, conv_esolver, endpoint_directory, trial_update);
         }
         route.mark(10);
 #ifdef __MPI
@@ -1964,9 +1960,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             Parallel_Reduce::reduce_all(veto.data(), count);
             field.accept(totstep, veto);
         }
-        if (state_actions[1] && conv_esolver)
+        if (readers.save_density() && conv_esolver)
         {
-            const bool prepare = !save_spins && estep + 1 == estep_max && options.archive;
+            const bool prepare = readers.paired() && options.archive;
             auto* publication = prepare ? ModuleIO::wfc_tar::FrameOutput::current() : nullptr;
             module_rt::save_scalar_input(endpoint_directory, endpoint, *this->pw_rhod, this->Pgrid,
                                          this->chr.rho_save, this->CE, publication);
@@ -2001,7 +1997,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         if (micro_enabled && need_response && this->zone_ && this->zone_->feedback()
             && iter <= 2 && iter < this->maxniter)
         {
-            const bool interior = moving && estep + 1 < estep_max;
+            const bool interior = moving && !readers.final_substep;
             sample_response(ucell, work, iter, interval, interior);
         }
         route.trial += ac::now() - microclock;
@@ -2051,6 +2047,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // Also cover a loop that produced no accepted iteration.
         ModuleRT::require_unitary_scf_progress(conv_esolver, false, this->maxniter, this->maxniter, this->pv);
     }
+    if (use_td_moving_gauge && !conv_esolver)
+    {
+        throw std::runtime_error("Unconverged moving-gauge electronic step " + std::to_string(totstep));
+    }
     route.mark(11);
     auto* frame = ModuleIO::wfc_tar::FrameOutput::current();
 #ifdef __MPI
@@ -2058,7 +2058,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     // Keep setup, restart replay and interior electronic steps synchronous.
     if (frame)
     {
-        frame->allow(input.nspin == 1 && state_actions[1] && conv_esolver && estep + 1 == estep_max);
+        frame->allow(readers.paired() && conv_esolver);
         if (restored)
         {
             const auto marker_path = endpoint_directory + "Restart_md.txt";
@@ -2079,7 +2079,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         Parallel_Reduce::reduce_max(failed);
         if (failed) { throw std::runtime_error("Cannot save the RT input density history"); }
     }
-    if (state_actions[1] && (!frame || !frame->pending()) && !module_charge::ChargeWriteScope::before_backup())
+    if (readers.save_density() && (!frame || !frame->pending()) && !module_charge::ChargeWriteScope::before_backup())
     {
         throw std::runtime_error("Cannot save the RT density backup");
     }
@@ -2088,13 +2088,13 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     {
         const auto accepted_u = occupation();
         predictor->report(totstep, work.predicted, accepted_u);
-        if (estep + 1 < estep_max)
+        if (!readers.final_substep)
         {
             const auto state = density_view();
             predictor->accept(totstep, state);
         }
     }
-    if (this->inp_->out_freq_td > 0 && totstep % this->inp_->out_freq_td == 0)
+    if (readers.periodic)
     {
 #ifdef __EXX
         if (this->exx_info_.info_global.cal_exx && this->inp_->td_fixed_sewing_frame)
@@ -3093,23 +3093,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
 }
 
 template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::iter_finish(UnitCell& ucell,
-                                                    const int istep,
-                                                    const int estep,
-                                                    const int estep_max,
-                                                    int& iter,
-                                                    bool& conv_esolver,
-                                                    const std::string& endpoint_directory,
-                                                    const bool defer_endpoint)
-{
-    this->finish_rt_trial(ucell, istep, estep, estep_max, iter, conv_esolver, endpoint_directory,
-                          defer_endpoint, nullptr);
-}
-
-template <typename TR, typename Device>
-void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int istep, int estep, int estep_max,
-    int& iter, bool& conv_esolver, const std::string& endpoint_directory, bool defer_endpoint,
-    module_charge::DirectDensity* direct)
+void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
+    UnitCell& ucell, int istep, const module_rt::EndpointReaders& readers, int& iter,
+    bool& conv_esolver, const std::string& endpoint_directory, module_charge::DirectDensity* direct)
 {
     std::ofstream& log = GlobalV::ofs_running;
     // Print occupation of each band
@@ -3132,16 +3118,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
 
     // Natural SCC increments exist only for a requested force calculation.
     // State/H/S diagnostics remain available for no-force hybrid propagation.
-    const bool capture_scc = this->inp_->td_sewing_diagnostics && this->inp_->cal_force;
-    const bool mobile = ModuleRT::mobile_imaginary_rt(*this->inp_);
-    const bool endpoint_history = mobile || (this->inp_->td_fixed_sewing_frame
-        && (this->inp_->nspin == 4 || this->exx_info_.info_global.cal_exx));
-    const bool save_endpoint = endpoint_history && this->inp_->out_freq_td > 0 && istep % this->inp_->out_freq_td == 0;
-    const bool replay = (ModuleRT::native_fixed_frame_restart(*this->inp_)
-                         || (mobile && this->inp_->mdp.md_restart)) && istep == TD_info::estep_shift;
+    const bool mobile = readers.mobile_spinor;
+    const bool replay = readers.replay;
     ModuleBase::matrix potential_before;
     ModuleBase::matrix charge_before;
-    if (capture_scc || (this->inp_->cal_force && (save_endpoint || (endpoint_history && replay))))
+    if (readers.capture_scc || readers.native_scc)
     {
         potential_before = this->pelec->pot->get_eff_v();
         charge_before.create(this->inp_->nspin, this->chr.nrxx);
@@ -3152,7 +3133,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         }
     }
     module_rt::NativeEndpointSccView scc_view{this->pelec->vnew, potential_before, charge_before};
-    auto* scc = endpoint_history && this->inp_->cal_force ? &scc_view : nullptr;
+    auto* scc = readers.native_scc ? &scc_view : nullptr;
     const bool timing_writer = sewing_timing_diagnostics_.is_open();
     ModuleRT::SewingTiming timing(this->inp_->td_sewing_timing, sewing_timing_diagnostics_, this->pv,
                                  timing_writer, "scf_finish", istep, iter);
@@ -3194,14 +3175,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         const bool scalar_current = ordinary && input.nspin == 1 && TD_info::out_current == 2 && !replay;
         auto* readout = scalar_current ? &route.scalar : nullptr;
         this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log, readout);
-        if (conv_esolver && estep + 1 == estep_max) { ac::VC{}.swap(route.column_workspace); }
+        if (conv_esolver && readers.final_substep) { ac::VC{}.swap(route.column_workspace); }
         route.mark(4);
         if (conv_esolver && this->zone_->provides_density())
         {
 
             // Only a planned column reader can replace the interior host DMK.
             // Replay, final endpoints and saves always materialize it.
-            route.deferred = route.fast() && route.pending_current() && route.save_next && !replay && !save_endpoint;
+            route.deferred = route.fast() && route.pending_current() && route.save_next && readers.transient();
             if (!route.deferred && !owner_dmk)
             {
                 module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
@@ -3260,9 +3241,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
 #endif
 
     // Store wave function, Hamiltonian and Overlap matrix, to be used in next time step
-    // Store when converged or reach max iteration
-    bool force_save = conv_esolver || (iter == this->maxniter);
-    const bool onsite_dftu = ModuleRT::uses_onsite_u_endpoint(*this->inp_);
+    // An exhausted moving trial cannot replace the accepted left endpoint.
+    const bool force_save = conv_esolver || (!use_td_moving_gauge && iter == this->maxniter);
+    const bool onsite_dftu = readers.onsite;
     route.mark(5);
     if (conv_esolver && onsite_dftu)
     {
@@ -3276,7 +3257,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
         this->pelec->set_dftu_energy(this->dftu_->get_energy());
         this->pelec->f_en.edftu = this->dftu_->get_energy();
     }
-    if (conv_esolver && endpoint_history && replay)
+    if (conv_esolver && readers.native_history && replay)
     {
         auto* hamiltonian = dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         if (!onsite_dftu) { hamiltonian->updateHk(0); }
@@ -3306,7 +3287,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     namespace policy = module_rt::zone_policy;
     const auto& input = *this->inp_;
     const bool response_worker = this->response_phase_ != ResponseWorkerPhase::Unprepared;
-    if (conv_esolver && !replay && !save_endpoint && this->zone_ && this->zone_->feedback()
+    if (conv_esolver && readers.transient() && this->zone_ && this->zone_->feedback()
         && policy::scalar_endpoint(input, this->exx_info_.info_global.cal_exx, response_worker))
     {
         const auto layout = policy::history_layout(input, TD_info::out_current, TD_info::out_current_k, istep);
@@ -3368,8 +3349,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
             // Converged iter_finish updates rho and the potential but leaves
             // the propagated coefficients, frozen weights and DMK intact.
             const bool accept_trial_dmr = istep > 0 && this->fixed_occupied_set_.ready();
-            const bool current_only = defer_endpoint && istep > 0 && !replay && !save_endpoint;
-            this->capture_accepted_state(ucell, istep, iter, accept_trial_dmr, current_only);
+            this->capture_accepted_state(ucell, istep, iter, accept_trial_dmr, readers.defer_fixed);
             const bool imaginary_seed = ModuleRT::native_fixed_frame_imaginary_seed(*this->inp_);
             if ((onsite_dftu || imaginary_seed) && !replay)
             {
@@ -3414,7 +3394,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     // cal_converged() has already produced the natural vnew = V(new)-V(old)
     // used by force_scc().  Capture that exact buffer after the accepted
     // source identity is committed; do not call get_vnew() again here.
-    if (conv_esolver && capture_scc)
+    if (conv_esolver && readers.capture_scc)
     {
         int snapshot_failure = 0;
         try
@@ -3445,7 +3425,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     }
     // after_scf shifts the charge predictor. Store its input at the very
     // same point where a replay restores it; otherwise the joined step shifts it twice.
-    if (conv_esolver && save_endpoint)
+    if (conv_esolver && readers.save_native)
     {
         const auto h = this->real_space_hs_history_.copy_hamiltonian(0, istep, this->accepted_source_version_);
         const auto s = this->real_space_hs_history_.copy_overlap(istep, this->accepted_source_version_);
@@ -3463,7 +3443,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
     }
 
     // Calculate energy-density matrix for RT-TDDFT
-    if (conv_esolver && estep == estep_max - 1 && istep >= (this->inp_->init_wfc == "file" ? 0 : 1) && this->inp_->td_edm == 0
+    if (conv_esolver && readers.final_substep && istep >= (this->inp_->init_wfc == "file" ? 0 : 1) && this->inp_->td_edm == 0
         && this->inp_->td_stype != 2)
     {
         if (use_tensor && use_lapack)
@@ -3738,10 +3718,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
 {
     const std::string& output_dir = PARAM.globalv.global_out_dir;
     std::ostream& running_log = GlobalV::ofs_running;
-    if (use_td_moving_gauge && !conv_esolver)
-    {
-        throw std::runtime_error("Unconverged moving-gauge electronic step " + std::to_string(istep));
-    }
     if (conv_esolver && ModuleRT::uses_onsite_u_endpoint(*this->inp_))
     {
         running_log << "RT_HUBBARD_ACCEPTED electronic_step=" << istep << '\n';

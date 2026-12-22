@@ -32,3 +32,31 @@ Even without band or charge files, periodic energy details are due.
 An early convergence can only come from a full map. An async backup
 permit governs scheduling of the write, never its due date. The electronic
 clock for WFC and the committed MD generation remain separate.
+
+## Accepted endpoints
+
+EndpointReaders is resolved once per step. The same decision reaches the
+SCF finish, the observer and the checkpoint writers. Replay of a moving
+PBE companion precedes the first trial. A fresh companion needs both the
+absolute electronic output clock and the ionic restart clock. The two-spin
+path restores both H banks and keeps its synchronous companion. Only a
+scalar paired endpoint can overlap the private density write with force.
+Host WFC and field output use the same electronic period as MD publication,
+but only MD can publish the generation after the second kick.
+
+Mobile SOC+U and native fixed-frame endpoints require a separate operator
+history. Preserve the trial input potential for SCC when a force reader
+needs native replay or a save. Keep the accepted onsite projection before
+history capture and leave the folded operator, real-space history and
+dense fallback distinct. Fixed-frame deferral requires an interior step
+without native replay or save. A failed moving SCF retains ordinary last
+iteration diagnostics but cannot overwrite the left history or reach host
+after_scf. Recomputing an ionic arrival uses adjacent images of the saved
+drift. Re-entering a whole electronic step after field output is unsafe.
+
+Exact exchange does not consume the PBE companion. Hybrid-gauge EXX still
+reconstructs the accepted density before iter_init and restores the native
+exchange operator where applicable. A new process at a nonzero step in
+another gauge can lack dm_last_step. Keep the existing explicit failure
+in that path until a matching restart format and density source have been
+verified. Never substitute the uninitialized density or a PBE snapshot.
