@@ -93,6 +93,7 @@ class TD_info
   private:
     std::unique_ptr<module_rt::TravelingNonlocal> traveling_;
     std::unique_ptr<module_rt::TravelingNonlocal> previous_traveling_;
+    std::unique_ptr<Position_op> traveling_position_;
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge
     ModuleBase::Vector3<double> a1, a2, a3;
     double lat0;

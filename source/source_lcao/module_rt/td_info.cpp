@@ -21,8 +21,14 @@ void TD_info::update_traveling(const UnitCell& cell, const Grid_Driver& grid,
     const Parallel_Orbitals& layout, const LCAO_Orbitals& orbitals,
     const TwoCenterIntegrator& overlap, int radial, int angular)
 {
+    if (!traveling_position_)
+    {
+        traveling_position_.reset(new Position_op());
+        const int nlocal = layout.get_global_row_size();
+        traveling_position_->init_nonlocal(cell, layout, orbitals, false, nlocal);
+    }
     std::unique_ptr<module_rt::TravelingNonlocal> next(
-        new module_rt::TravelingNonlocal(cell, grid, layout, orbitals, overlap, r_calculator, radial, angular));
+        new module_rt::TravelingNonlocal(cell, grid, layout, orbitals, overlap, *traveling_position_, radial, angular));
     previous_traveling_ = std::move(traveling_);
     traveling_ = std::move(next);
 }
