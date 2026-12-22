@@ -105,6 +105,11 @@ TEST(ZoneMap, RankOrderAndEmptySource)
     const ZoneMap map(2, records, 0);
     ZoneBlocks full;
     map.unpack({3,4,1,2}, full);
+    EXPECT_TRUE(map.matches_local(full, {3,4}));
+    EXPECT_FALSE(map.matches_local(full, {1,2}));
+    EXPECT_FALSE(map.matches_local(full, {3, ZoneScalar(4, 1.e-25)}));
+    EXPECT_FALSE(map.matches_local(full, {3}));
+    EXPECT_TRUE(ZoneMap(2, records, 1).matches_local(full, {}));
     const ZoneBlocks expected{1,2,3,4};
     EXPECT_EQ(full, expected);
     std::vector<double> local;

@@ -53,6 +53,7 @@ class ZoneMap
     bool collect_changes(const std::vector<double>& previous, const std::vector<double>& current,
                          ZoneChanges& changes) const;
     void apply_changes(ZoneChanges changes, std::vector<ZoneScalar>& out) const;
+    bool matches_local(const std::vector<ZoneScalar>& global, const std::vector<ZoneScalar>& local) const;
     void extract_real(const std::vector<ZoneScalar>& global, std::vector<double>& local) const;
 
   private:

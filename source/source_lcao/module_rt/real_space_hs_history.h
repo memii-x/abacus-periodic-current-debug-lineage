@@ -95,9 +95,10 @@ class RealSpaceHSHistory
         return lattice_field_ry_;
     }
 
-    // Observable consumers receive owning copies of accepted values, never
-    // mutable aliases of propagation history. Phase folding remains separate.
-    std::unique_ptr<hamilt::HContainer<TR>> copy_hamiltonian(
+    // Synchronous propagation reads the tagged snapshot in place. Views
+    // expire on capture, image transport or reset. Mutable or asynchronous
+    // observers must still use the owning copies below.
+    const hamilt::HContainer<TR>& hamiltonian(
         const std::size_t spin, const int electronic_step,
         const unsigned long long source_version) const
     {
@@ -106,14 +107,28 @@ class RealSpaceHSHistory
         {
             throw std::invalid_argument("Accepted H(R) spin is out of range");
         }
-        return copy_values(*hr_[spin]);
+        return *hr_[spin];
+    }
+
+    const hamilt::HContainer<TR>& overlap(const int electronic_step, const unsigned long long source_version) const
+    {
+        require_source(electronic_step, source_version);
+        return *sr_;
+    }
+
+    std::unique_ptr<hamilt::HContainer<TR>> copy_hamiltonian(
+        const std::size_t spin, const int electronic_step,
+        const unsigned long long source_version) const
+    {
+        const auto& bank = hamiltonian(spin, electronic_step, source_version);
+        return copy_values(bank);
     }
 
     std::unique_ptr<hamilt::HContainer<TR>> copy_overlap(
         const int electronic_step, const unsigned long long source_version) const
     {
-        require_source(electronic_step, source_version);
-        return copy_values(*sr_);
+        const auto& bank = overlap(electronic_step, source_version);
+        return copy_values(bank);
     }
 
     // b_i is the change of atom representative tau_new=tau_old+b_i.

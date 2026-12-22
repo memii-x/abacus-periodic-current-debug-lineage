@@ -980,11 +980,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
     {
         // For an ordinary scalar PBE substep with no density-matrix
         // consumers, the first solve overwrites the entire fresh DMR.
-        const auto& input = *this->inp_;
-        int overwrite = !force_frame && this->maxniter > 0 && module_rt::zone_policy::spatial_defaults(input)
-            && !module_rt::zone_policy::needs_matrix_output(input) && !input.mixing_dmr && !input.mixing_tau
-            && input.symmetry == "-1" && !input.berry_phase && !input.ocp && !input.rdmft
-            && !input.sc_mag_switch && !this->exx_info_.info_global.cal_exx && !input.fixed_atoms;
+        int overwrite = !force_frame && this->maxniter > 0 && trial_options_->replace_dmr
+            && !this->exx_info_.info_global.cal_exx;
 #ifdef __MPI
         if (!force_frame) { Parallel_Reduce::reduce_min(overwrite); }
 #else
@@ -1028,15 +1025,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
                 this->inp_->onsite_radius, this->inp_->nspin);
         }
     }
-}
-
-template <typename TR, typename Device>
-bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
-    UnitCell& ucell, const int istep, const int estep, const int estep_max,
-    module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval,
-    const bool defer_endpoint)
-{
-    return this->advance_rt_trial_step(ucell, istep, estep, estep_max, predictor, interval, defer_endpoint, nullptr);
 }
 
 template <typename TR, typename Device>
@@ -1656,11 +1644,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::sample_response(
 #endif
 
 template <typename TR, typename Device>
-bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
-    UnitCell& ucell, const int istep, const int estep, const int estep_max,
-    module_rt::DensityPredictor* predictor, const module_rt::zone_sampling::Policy& interval,
-    const bool defer_endpoint, module_rt::DensitySecants* secants)
+bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
+    UnitCell& ucell, const ElectronicStep& step, const module_rt::zone_sampling::Policy& interval,
+    module_rt::DensityPredictor* predictor, module_rt::DensitySecants* secants)
 {
+    const int istep = step.ionic;
+    const int estep = step.index;
+    const int estep_max = step.count;
     // Consume once, even on failure, replay, a mode change or a discontinuity.
     const auto& options = *trial_options_;
     TrialWorkspace work;
@@ -1712,8 +1702,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     module_rt::PositionScope position_scope(position_owner, this->totstep);
     const bool response_worker = this->response_phase_ != ResponseWorkerPhase::Unprepared;
     const module_rt::EndpointReaders::Step timing{totstep, TD_info::estep_shift, estep + 1 == estep_max,
-        use_td_moving_gauge, this->exx_info_.info_global.cal_exx, response_worker, defer_endpoint};
-    const auto readers = module_rt::EndpointReaders::plan(input, timing);
+        use_td_moving_gauge, this->exx_info_.info_global.cal_exx, response_worker, step.defer_fixed, step.next_overwrites};
+    auto readers = module_rt::EndpointReaders::plan(input, timing);
     configure_trials(ucell, work, scf_log);
     const auto& plan = work.plan;
     auto& schedule = work.schedule;
@@ -1744,8 +1734,9 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
 #ifdef __MPI
     // A disagreement must fail on every rank before any companion I/O.
     const int density_action = static_cast<int>(readers.density);
-    int bounds[] = {density_action, -density_action};
-    Parallel_Reduce::reduce_comm_in_place(bounds, 2, MPI_MAX, this->pw_rhod->pool_world);
+    int bounds[] = {density_action, -density_action, !readers.skip_host_dmk};
+    Parallel_Reduce::reduce_comm_in_place(bounds, 3, MPI_MAX, this->pw_rhod->pool_world);
+    readers.skip_host_dmk = !bounds[2];
     if (bounds[0] != -bounds[1]) { throw std::logic_error("Inconsistent density companion plan"); }
     const bool gaussian = module_rt::zone_policy::gaussian_smearing(input.smearing_method);
     const auto& state_field = this->td_field_manager_->A_state_ha();
@@ -2257,7 +2248,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_response_native_restart(
         // fixed saved Psi. init_wfc=file forbids propagation until q+1, so this
         // executes no initial eigensolve and does not reset the physical clock.
         this->response_phase_ = ResponseWorkerPhase::Prepared;
-        if (!this->advance_rt_electronic_step(ucell, 0, 0, 1, nullptr, {}, false)
+        const ElectronicStep replay{0, 0, 1, false, false};
+        if (!this->advance_rt_electronic_step(ucell, replay, {}, nullptr, nullptr)
             || this->totstep != expected_electronic_step || !this->rt_accepted_state_
             || this->rt_accepted_state_->identity().electronic_step != expected_electronic_step
             || this->real_space_hs_history_.electronic_step() != expected_electronic_step)
@@ -2323,8 +2315,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::advance_response_memory(BaseCell& basece
         for (; this->response_sequence_step_ < end; ++this->response_sequence_step_)
         {
             this->RA.for_2d(ucell, this->gd, this->pv, false, 1, this->orb_.cutoffs());
-            const bool accepted = this->advance_rt_electronic_step(
-                ucell, 0, this->response_sequence_step_, end, nullptr, {}, false);
+            const ElectronicStep request{0, this->response_sequence_step_, end, false, false};
+            const bool accepted = this->advance_rt_electronic_step(ucell, request, {}, nullptr, nullptr);
             if (!accepted)
             {
                 throw std::runtime_error("Response electronic step did not reach SCF acceptance");
@@ -2725,8 +2717,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
         }
         const bool joining = !restart_done && input.mdp.md_restart;
         const bool intermediate = defer && !joining && estep + 1 < estep_max;
-        const bool accepted = this->advance_rt_trial_step(
-            ucell, istep, estep, estep_max, history.get(), interval, intermediate, &response);
+        // A periodic image change reads the left DMK before the new
+        // geometry is prepared. The force frame also reconstructs its DMR.
+        const bool replace = split && !joining && estep + 2 < estep_max && this->maxniter > 0
+            && trial_options_->replace_dmr && !trial_options_->dmk.get() && !trial_options_->columns.get()
+            && !drift.crosses(estep + 2);
+        const ElectronicStep request{istep, estep, estep_max, intermediate, replace};
+        const bool accepted = this->advance_rt_electronic_step(ucell, request, interval, history.get(), &response);
         if (!accepted)
         {
             throw std::runtime_error("Unconverged TD electronic step " + std::to_string(this->totstep));
@@ -3184,7 +3181,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         const bool ordinary = conv_esolver && this->zone_->provides_density() && (spatial || spinor)
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
-        const bool owner_dmk = ordinary && this->zone_->representative_dmk(
+        const bool discard_dmk = ordinary && readers.skip_host_dmk;
+        const bool owner_dmk = ordinary && !discard_dmk && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
         const bool next = !readers.final_substep && !input.init_vecpot_file;
         const bool current = input.nspin == 1 && TD_info::out_current == 2;
@@ -3198,7 +3196,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
             // Only a planned column reader can replace the interior host DMK.
             // Replay, final endpoints and saves always materialize it.
             route.deferred = route.fast() && route.pending_current() && route.save_next && readers.transient();
-            if (!route.deferred && !owner_dmk)
+            if (discard_dmk)
+            {
+                log << "RT_DENSITY step=" << istep << " host_dmk=unused next=overwrite" << '\n';
+            }
+            else if (!route.deferred && !owner_dmk)
             {
                 module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
             }
@@ -4098,10 +4100,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::propose_zone(
     if (iteration == 1)
     {
         const auto source = this->accepted_source_version_;
-        const auto left_h = this->real_space_hs_history_.copy_hamiltonian(0, step - 1, source);
-        const auto left_s = this->real_space_hs_history_.copy_overlap(step - 1, source);
-        const auto* old_h = module_rt::complex_bank(left_h.get());
-        const auto* old_s = module_rt::complex_bank(left_s.get());
+        const auto& left_h = this->real_space_hs_history_.hamiltonian(0, step - 1, source);
+        const auto& left_s = this->real_space_hs_history_.overlap(step - 1, source);
+        const auto* old_h = module_rt::complex_bank(&left_h);
+        const auto* old_s = module_rt::complex_bank(&left_s);
         const module_rt::ZonePhases fields{cell.a1, cell.a2, cell.a3, cell.lat0,
                                           td_field_manager_->A_prop_ha(), td_field_manager_->A_state_ha()};
         const auto* motion = this->use_td_moving_gauge ? this->td_mg_ : nullptr;

@@ -155,6 +155,8 @@ TEST(ZoneCurrent, PhysicalSliceOutlivesTheObserverButNotASkippedStep)
         hand.start(11, plan, false);
         hand.columns[0].step = 11;
         hand.c = {3.0};
+        hand.h.values = {4.0};
+        hand.s.values = {5.0};
         const auto* data = hand.c.data();
         hand.accept();
         hand.publish_source(7);
@@ -162,6 +164,8 @@ TEST(ZoneCurrent, PhysicalSliceOutlivesTheObserverButNotASkippedStep)
         {
             module_rt::CurrentFrame frame;
             frame.coefficients = std::move(hand.c);
+            frame.banks[0] = std::move(hand.h);
+            frame.banks[1] = std::move(hand.s);
             hand.return_current(frame);
         }
         hand.commit(MPI_COMM_WORLD);
@@ -169,6 +173,8 @@ TEST(ZoneCurrent, PhysicalSliceOutlivesTheObserverButNotASkippedStep)
         hand.start(12, plan, false);
         EXPECT_EQ(data, hand.columns[0].values.data());
         EXPECT_EQ(7u, hand.columns[0].source);
+        EXPECT_EQ(hand.previous_h.values.at(0), module_rt::ZoneScalar(4.0));
+        EXPECT_EQ(hand.previous_s.values.at(0), module_rt::ZoneScalar(5.0));
         EXPECT_FALSE(hand.saved);
         hand.start(13, plan, false);
         EXPECT_TRUE(hand.columns[0].values.empty());

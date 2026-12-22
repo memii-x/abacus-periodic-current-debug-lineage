@@ -145,9 +145,17 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     int response_sequence_step_ = 0;
     std::unique_ptr<ModuleRT::ResponseBranchLayout> response_branch_layout_;
     void prepare_rt_runner(UnitCell& ucell, int ionic_step, bool force_frame);
-    bool advance_rt_electronic_step(UnitCell& ucell, int ionic_step,
-                                    int sequence_step, int sequence_end, module_rt::DensityPredictor* predictor,
-                                    const module_rt::zone_sampling::Policy& interval, bool defer_endpoint);
+    struct ElectronicStep
+    {
+        int ionic;
+        int index;
+        int count;
+        bool defer_fixed;
+        bool next_overwrites;
+    };
+    bool advance_rt_electronic_step(UnitCell& cell, const ElectronicStep& step,
+                                    const module_rt::zone_sampling::Policy& interval,
+                                    module_rt::DensityPredictor* predictor, module_rt::DensitySecants* history);
     struct TrialWorkspace;
     void prepare_trial_input(UnitCell& ucell, int ionic_step, int sequence_step, TrialWorkspace& work,
                              module_rt::DensityPredictor* predictor, std::ostream& scf_log);
@@ -159,10 +167,6 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void sample_response(UnitCell& ucell, TrialWorkspace& work, int iteration,
                          const module_rt::zone_sampling::Policy& interval, bool interior);
 #endif
-    bool advance_rt_trial_step(UnitCell& ucell, int ionic_step, int sequence_step, int sequence_end,
-                               module_rt::DensityPredictor* predictor,
-                               const module_rt::zone_sampling::Policy& interval, bool defer_endpoint,
-                               module_rt::DensitySecants* history);
     ModuleRT::ResponseSolverStateView<TR> response_state_view(UnitCell& ucell);
     void observe_rt_accepted_state(UnitCell& ucell, int electronic_step, bool converged);
     void cal_force_accepted(BaseCell& basecell, ModuleBase::matrix& force,

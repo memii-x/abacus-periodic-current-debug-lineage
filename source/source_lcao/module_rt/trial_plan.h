@@ -24,6 +24,8 @@ class TrialOption
 
 struct TrialOptions
 {
+    TrialOption dmk{"ABACUS_RT_DMK"};
+    TrialOption columns{"ABACUS_RT_COLUMNS"};
     TrialOption scf{"ABACUS_RT_SCF"};
     TrialOption predict{"ABACUS_RT_PREDICT"};
     TrialOption fit{"ABACUS_RT_FIT"};
@@ -40,6 +42,7 @@ struct TrialOptions
     bool rhog;
     bool drift_trace;
     bool archive;
+    bool replace_dmr;
     bool ordinary;
     bool spatial;
     bool ordinary_soc;
@@ -68,6 +71,7 @@ struct EndpointReaders
     bool native_history = false;
     bool two_spins = false;
     bool defer_fixed = false;
+    bool skip_host_dmk = false;
 
     bool paired() const { return save_density() && final_substep && !two_spins; }
     bool transient() const { return !replay && !save_native; }
@@ -83,6 +87,7 @@ struct EndpointReaders
         bool exchange;
         bool response;
         bool defer;
+        bool next_overwrites;
     };
     static EndpointReaders plan(const Input_para& input, const Step& step);
 };

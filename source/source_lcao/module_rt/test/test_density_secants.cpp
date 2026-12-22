@@ -187,7 +187,7 @@ TEST(EndpointReadersTest, PairedCompanionRequiresBothClocksAndNeverReplacesRepla
     {
         input.estep_per_md = stride;
         input.out_freq_td = stride;
-        Readers::Step step{2 * stride, 2 * stride, true, true, false, false, false};
+        Readers::Step step{2 * stride, 2 * stride, true, true, false, false, false, false};
         input.nspin = 1;
         EXPECT_TRUE(Readers::plan(input, step).load_density());
         EXPECT_FALSE(Readers::plan(input, step).paired());
@@ -204,6 +204,23 @@ TEST(EndpointReadersTest, PairedCompanionRequiresBothClocksAndNeverReplacesRepla
     }
 }
 
+TEST(EndpointReadersTest, OverwriteRequiresAnUnobservedInteriorAndAnotherFullMap)
+{
+    using Readers = module_rt::EndpointReaders;
+    Input_para input;
+    input.out_freq_td = 5;
+    Readers::Step step{6, 5, false, true, false, false, false, true};
+    EXPECT_TRUE(Readers::plan(input, step).skip_host_dmk);
+    step.q = 10;
+    EXPECT_FALSE(Readers::plan(input, step).skip_host_dmk);
+    step.q = 9;
+    step.next_overwrites = false;
+    EXPECT_FALSE(Readers::plan(input, step).skip_host_dmk);
+    step.next_overwrites = true;
+    input.restart_save = true;
+    EXPECT_FALSE(Readers::plan(input, step).skip_host_dmk);
+}
+
 TEST(EndpointReadersTest, NativeOperatorsAndFixedFrameHaveDistinctLifetimes)
 {
     using Readers = module_rt::EndpointReaders;
@@ -217,7 +234,7 @@ TEST(EndpointReadersTest, NativeOperatorsAndFixedFrameHaveDistinctLifetimes)
     input.cal_force = true;
     input.mdp.md_restart = true;
     input.out_freq_td = 5;
-    Readers::Step step{5, 5, true, true, false, false, false};
+    Readers::Step step{5, 5, true, true, false, false, false, false};
     const auto join = Readers::plan(input, step);
     EXPECT_TRUE(join.replay && join.native_scc && join.onsite);
     EXPECT_FALSE(join.load_density());

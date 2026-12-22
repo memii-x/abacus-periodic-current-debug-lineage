@@ -36,6 +36,11 @@ TrialOptions::TrialOptions(const Input_para& input)
         && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_tau;
 
     automatic = zone_policy::automatic();
+    // A fresh ordinary DMR is completely overwritten by the first map.
+    // The producer and the following geometry must agree on this fact.
+    replace_dmr = automatic && spatial && input.nspin == 1 && !zone_policy::needs_matrix_output(input)
+        && !input.mixing_dmr && !input.mixing_tau && input.symmetry == "-1"
+        && !input.berry_phase && !input.ocp && !input.rdmft && !input.sc_mag_switch && !input.fixed_atoms;
     grid = std::getenv("ABACUS_RT_GRID") != nullptr;
     slab = std::getenv("ABACUS_RT_SLAB") != nullptr;
     rho = std::getenv("ABACUS_RT_RHO") != nullptr;
@@ -67,6 +72,9 @@ EndpointReaders EndpointReaders::plan(const Input_para& input, const Step& step)
     readers.capture_scc = input.td_sewing_diagnostics && input.cal_force;
     readers.native_scc = readers.native_history && input.cal_force && !readers.transient();
     readers.defer_fixed = step.defer && !step.last && step.q > 0 && readers.transient();
+    readers.skip_host_dmk = step.next_overwrites && step.moving && !step.last && !step.response
+        && !step.exchange && readers.transient() && !readers.periodic && input.out_freq_td > 0
+        && input.nspin == 1 && !input.deepks_out_labels && !input.restart_save;
 
     // Ordinary PBE checkpoints restore the SCF input, not the native
     // spinor H/S. A replay must never schedule a replacement companion.

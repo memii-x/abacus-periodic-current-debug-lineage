@@ -63,6 +63,19 @@ class IonicSubsteps
     }
     IonicSubsteps(const IonicSubsteps&) = delete;
     IonicSubsteps& operator=(const IonicSubsteps&) = delete;
+    bool crosses(int j) const
+    {
+        for (const auto& saved : endpoints_)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                int crossing = 0;
+                substep_arrival(saved.frac[k], saved.drift[k], saved.shift[k], j, count_, crossing);
+                if (crossing != 0) { return true; }
+            }
+        }
+        return false;
+    }
     void arrive(int j)
     {
         for (int a = 0; a < static_cast<int>(endpoints_.size()); ++a)

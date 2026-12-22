@@ -80,6 +80,10 @@ struct Result {
     Pairs dmap;
     VC d,c;
     CurrentBank h,s;
+    // The previous unphased spinor banks are checked against the actual
+    // H/S history at the next geometry, independently of the current map.
+    CurrentBank previous_h;
+    CurrentBank previous_s;
     std::array<CurrentBank,3> axes;
     bool axes_set=false,deferred=false;
     // Owned by the ionic interval. Raw addresses and orbital products
@@ -113,11 +117,15 @@ struct Result {
         const int epoch = interval;
         const int first = origin;
         auto previous = std::move(columns);
+        auto history_h = std::move(previous_h);
+        auto history_s = std::move(previous_s);
         VC storage;
         storage.swap(column_workspace);
         *this = Result{};
         storage.swap(column_workspace);
         columns = std::move(previous);
+        previous_h = std::move(history_h);
+        previous_s = std::move(history_s);
         interval = epoch;
         origin = first;
     }
@@ -150,9 +158,6 @@ struct Result {
         if (fast() && (save_next || columns[0].step == q))
         {
             c = std::move(frame.coefficients);
-        }
-        if (save_next)
-        {
             h = std::move(frame.banks[0]);
             s = std::move(frame.banks[1]);
         }
@@ -174,7 +179,15 @@ struct Result {
         }
         else
         {
-            if (columns[0].step == q) { columns[0].values = std::move(c); }
+            if (columns[0].step == q)
+            {
+                columns[0].values = std::move(c);
+                if (fast())
+                {
+                    previous_h = std::move(h);
+                    previous_s = std::move(s);
+                }
+            }
             map.reset();
         }
         VC{}.swap(d);

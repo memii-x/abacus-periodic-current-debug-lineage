@@ -432,18 +432,47 @@ void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave&
     const auto start=ac::now();auto& a=owner_;
     t.initialize(setup, banks, previous);
 
-    const bool carry=a.fast()&&a.saved;
-    if(carry){
+    const bool carry = a.fast() && a.saved;
+    bool prior_operators = false;
+    if (carry)
+    {
         const auto sh=t.h->values(old_h);
         const auto ss=t.s->values(old_s);
         ac::check(sh==a.local_h && ss==a.local_s,setup.layout.comm(),"changed left operators");
         t.history_h=std::move(a.left_h);t.history_s=t.sr;
         a.saved=false;
-    }else{
-    t.old_h.reset(new ZoneLayout<ZoneScalar>(old_h, setup.layout));
-    t.old_s.reset(new ZoneLayout<ZoneScalar>(old_s, setup.layout));
-    t.old_h->gather(old_h, t.history_h);
-    t.old_s->gather(old_s, t.history_s);
+    }
+    else
+    {
+        t.old_h.reset(new ZoneLayout<ZoneScalar>(old_h, setup.layout));
+        t.old_s.reset(new ZoneLayout<ZoneScalar>(old_s, setup.layout));
+        if (t.resident && a.fast())
+        {
+            // A moving endpoint may change the new graph. Only compare the
+            // previous physical banks with their own chronological snapshot.
+            const auto h = t.old_h->values(old_h);
+            const auto s = t.old_s->values(old_s);
+            const auto& hm = t.old_h->graph();
+            const auto& sm = t.old_s->graph();
+            int valid = ac::same(hm.pairs(), a.previous_h.pairs)
+                && ac::same(sm.pairs(), a.previous_s.pairs)
+                && hm.matches_local(a.previous_h.values, h)
+                && sm.matches_local(a.previous_s.values, s);
+            Parallel_Reduce::reduce_comm_in_place(&valid, 1, MPI_MIN, setup.layout.comm());
+            prior_operators = valid != 0;
+        }
+        if (prior_operators)
+        {
+            t.history_h = std::move(a.previous_h.values);
+            t.history_s = std::move(a.previous_s.values);
+        }
+        a.previous_h = CurrentBank{};
+        a.previous_s = CurrentBank{};
+        if (!prior_operators)
+        {
+            t.old_h->gather(old_h, t.history_h);
+            t.old_s->gather(old_s, t.history_s);
+        }
     }
     const auto gather=ac::now();
     bool ready = true;
@@ -460,6 +489,7 @@ void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave&
 
     std::ostringstream detail;
     detail<<std::scientific<<std::setprecision(12)<<"RT_BEGIN q="<<step_<<" carried="<<carry
+          << " previous_operators=" << prior_operators
           <<" load="<<gather-start<<" tables="<<ac::now()-gather;
     std::cout<<detail.str()<<std::endl;
 }
@@ -497,10 +527,10 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
                    && target.get_dmr_vec().size() == h.size() && total <= static_cast<int>(setup.points.size()),
                    "Collinear H and DMR spin layout mismatch");
         const auto setup_start = Clock::now();
-        const auto old_s = banks.history.copy_overlap(step_ - 1, banks.source);
+        const auto* old_s = &banks.history.overlap(step_ - 1, banks.source);
         for (int spin = 0; spin < spins; ++spin)
         {
-            const auto old_h = banks.history.copy_hamiltonian(spin, step_ - 1, banks.source);
+            const auto* old_h = &banks.history.hamiltonian(spin, step_ - 1, banks.source);
             const auto copied = Clock::now();
             channels_.emplace_back(new State(setup.layout, owner_));
             State& t = *channels_.back();

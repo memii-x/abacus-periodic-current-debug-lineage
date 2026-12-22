@@ -355,6 +355,16 @@ void ZoneMap::apply_changes(ZoneChanges changes, std::vector<ZoneScalar>& out) c
     }
 }
 
+bool ZoneMap::matches_local(const std::vector<ZoneScalar>& global, const std::vector<ZoneScalar>& local) const
+{
+    if (global.size() != permutation_.size() || local.size() != std::size_t(length_)) { return false; }
+    for (int i = 0; i < length_; ++i)
+    {
+        if (global[permutation_[begin_ + i]] != local[i]) { return false; }
+    }
+    return true;
+}
+
 void ZoneMap::extract_real(const std::vector<ZoneScalar>& global, std::vector<double>& local) const
 {
     if (global.size() != permutation_.size()) { throw std::invalid_argument("Endpoint length"); }

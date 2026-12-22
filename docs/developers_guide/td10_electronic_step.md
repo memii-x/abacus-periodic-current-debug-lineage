@@ -34,6 +34,26 @@ In the collinear RT_CURRENT record, wave_gather=0 counts an avoided
 wave redistribution. The import timer also includes matrix transfers.
 No new INPUT or environment option is required.
 
+## Operator and density readers
+
+The propagation setup borrows tagged real-space H/S by const reference
+only until the fold maps are built. It retains no alias into a later
+capture. Mutable observers still take an owning copy. A fast spinor
+endpoint can also transfer its distributed full operator banks after the
+accepted U refresh. Reuse requires a valid left column source plus an exact
+match of ordered images and every local matrix element on all ranks.
+RT_BEGIN previous_operators=1 skips two full gathers. The new geometry's
+operators and connection are still constructed independently.
+
+For ordinary moving scalar PBE, the next step may overwrite the whole
+DMR before use. Skip host DMK construction only for a converged full-zone
+owner with no periodic writer, separate matrix reader, explicit export
+request, image crossing or force preparation at that next step. Return
+the physical columns to the host even in this case. A replay, a response
+worker and the final two substeps retain the normal density path.
+RT_DENSITY reports an unused host DMK. The decision does not depend on
+printing the current.
+
 ## Ordinary SCF readers
 
 The TD schedule reserves complete evaluations from the first required
