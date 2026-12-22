@@ -17,7 +17,7 @@
 class berryphase;
 namespace ModuleGint { class LocalFieldWindow; }
 namespace ac { struct Result; }
-namespace module_rt { struct ExecutionOptions; struct EndpointReaders; }
+namespace module_rt { struct ElectronicStep; struct NativeEndpointSccView; struct ExecutionOptions; struct EndpointReaders; }
 namespace module_rt { struct FixedSewingStep; class ResidentK; class ZoneStep; class DensityPredictor; class DensitySecants; namespace zone_sampling { struct Policy; } }
 namespace ModuleIO { class AcceptedCurrentDensity; }
 namespace ModuleSymmetry { class Symmetry_rotation_k; }
@@ -92,9 +92,9 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
 
     void store_h_s_psi(bool real_history);
 
+    struct StepIO;
     void finish_rt_trial(UnitCell& ucell, int istep, const module_rt::EndpointReaders& readers,
-                         int& iter, bool& conv_esolver, const std::string& endpoint_directory,
-                         module_charge::DirectDensity* direct);
+                         int& iter, bool& conv_esolver, const StepIO& io, module_charge::DirectDensity* direct);
 
     virtual void after_scf(UnitCell& ucell, const int istep, const bool conv_esolver) override;
 
@@ -145,18 +145,20 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     int response_sequence_step_ = 0;
     std::unique_ptr<ModuleRT::ResponseBranchLayout> response_branch_layout_;
     void prepare_rt_runner(UnitCell& ucell, int ionic_step, bool force_frame);
-    struct ElectronicStep
-    {
-        int ionic;
-        int index;
-        int count;
-        bool defer_fixed;
-        bool next_overwrites;
-    };
+    struct ElectronicInterval;
+    void select_rt_interval(int ionic, int count, bool split, ElectronicInterval& state);
+    bool defer_rt_endpoint() const;
+    using ElectronicStep = module_rt::ElectronicStep;
     bool advance_rt_electronic_step(UnitCell& cell, const ElectronicStep& step,
                                     const module_rt::zone_sampling::Policy& interval,
                                     module_rt::DensityPredictor* predictor, module_rt::DensitySecants* history);
     struct TrialWorkspace;
+    bool solve_rt_trials(UnitCell& cell, int ionic, TrialWorkspace& work, module_rt::EndpointReaders& readers,
+                         const module_rt::zone_sampling::Policy& interval, module_rt::DensityPredictor* predictor);
+    void deliver_rt_endpoint(UnitCell& cell, const module_rt::EndpointReaders& readers, TrialWorkspace& work,
+                             module_rt::DensityPredictor* predictor);
+    void commit_rt_endpoint(UnitCell& cell, int step, int iter, const module_rt::EndpointReaders& readers,
+                            module_rt::NativeEndpointSccView& before, double accepted_at, const StepIO& io);
     void prepare_trial_input(UnitCell& ucell, int ionic_step, int sequence_step, TrialWorkspace& work,
                              module_rt::DensityPredictor* predictor, std::ostream& scf_log);
     void configure_trials(UnitCell& ucell, TrialWorkspace& work, std::ostream& scf_log);

@@ -74,6 +74,19 @@ struct ExecutionOptions
     bool custom_grid() const { return grid || slab || sample.get(); }
 };
 
+// Immutable request shared by the MD and response-worker drivers.
+struct ElectronicStep
+{
+    int expected_step;
+    int ionic;
+    int index;
+    int count;
+    bool defer_fixed;
+    bool next_overwrites;
+    void validate(int previous) const;
+    bool final() const { return index + 1 == count; }
+};
+
 // The TD solver computes these once for the electronic endpoint. Scalar
 // companions and native spinor H/S have different readers and lifetimes.
 struct EndpointReaders

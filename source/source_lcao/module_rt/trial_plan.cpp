@@ -66,6 +66,15 @@ ExecutionOptions::ExecutionOptions(const Input_para& input)
         && !custom_grid() && !rho;
 }
 
+void ElectronicStep::validate(int previous) const
+{
+    if (expected_step < 0 || previous != expected_step - 1 || index < 0 || index >= count
+        || (final() && (defer_fixed || next_overwrites)))
+    {
+        throw std::logic_error("Invalid or repeated TD electronic arrival");
+    }
+}
+
 EndpointReaders EndpointReaders::plan(const Input_para& input, const Step& step)
 {
     EndpointReaders readers;

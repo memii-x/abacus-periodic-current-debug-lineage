@@ -21,6 +21,18 @@
 
 namespace
 {
+TEST(TrialPlanTest, ARequestCanOnlyConsumeTheAdjacentEndpoint)
+{
+    const module_rt::ElectronicStep request{17, 4, 1, 5, false, true};
+    EXPECT_NO_THROW(request.validate(16));
+    EXPECT_THROW(request.validate(17), std::logic_error);
+    EXPECT_THROW(request.validate(15), std::logic_error);
+    const module_rt::ElectronicStep replay{15, 0, 0, 1, false, false};
+    EXPECT_NO_THROW(replay.validate(14));
+    const module_rt::ElectronicStep force{20, 4, 4, 5, false, true};
+    EXPECT_THROW(force.validate(19), std::logic_error);
+}
+
 TEST(TrialPlanTest, RejectOnlyTheUnavailableCandidate)
 {
     using namespace module_rt;

@@ -116,3 +116,25 @@ occupied prefix may use folded operators, never an equal-weight series.
 Ordinary scalar FFT ownership and exact endpoint banks are independent
 of binary WFC output. Direct replay and generation publication retain the
 original file and layout restrictions.
+
+## Owning an arrival
+
+MD supplies an ionic path and force points. The response worker supplies
+a prepared geometry. Both issue an ElectronicStep at the next absolute
+index. The request validates adjacency and final readers before consuming
+the previous step's scratch. ElectronicInterval owns the predictor and
+scratch only across compatible samples in this MD interval.
+
+The solver owns the live state. solve_rt_trials may retry a failed map
+within the arrival. The LCAO mixer determines convergence and may restart
+an EXX outer iteration. Collective agreement precedes the Zone export
+and commit_rt_endpoint, which owns the new source, H/S, U and force SCC.
+Only success allows deliver_rt_endpoint to dispatch host output, advance
+the predictor, arrange the field clock and publish the next response.
+A paired archive retains its clock callback until the write completes.
+MD still owns the second kick and the final atomic generation index.
+
+The arrival check prevents consuming the same request twice. A failed
+arrival is terminal for that solver. Restart from an intact checkpoint.
+The check does not roll back an already advanced field or filesystem.
+Concurrent trajectories in one process are outside this contract.
