@@ -20,6 +20,7 @@
 #include "source_lcao/module_rt/td_info.h"
 #include "source_lcao/module_rt/position_scope.h"
 #include "td_current_io.h"
+#include "source_lcao/module_rt/traveling_nonlocal.h"
 #include "current_streams.h"
 #ifdef __MPI
 #include "source_lcao/module_rt/paired_fold.h"
@@ -1454,6 +1455,7 @@ void ModuleIO::write_current(const UnitCell& ucell,
             std::unique_ptr<hamilt::HContainer<std::complex<double>>> full_hR(
                 new hamilt::HContainer<std::complex<double>>(pv));
             sum_HR(ucell, *pv, kv, matrix, full_hR.get(), exx_nao, exx_info);
+            if (td_p->traveling()) { td_p->traveling()->add_hamiltonian(*full_hR); }
             spin_hr.push_back(full_hR.get());
             owners.push_back(std::move(full_hR));
         }

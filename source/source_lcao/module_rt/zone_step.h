@@ -34,6 +34,7 @@ struct CollinearBanks
 };
 
 class TD_MovingGauge;
+class TravelingNonlocal;
 struct ZoneSetup
 {
     const Parallel_Orbitals& layout;
@@ -43,6 +44,8 @@ struct ZoneSetup
     double dt_fs;
     const UnitCell* cell;
     const TD_MovingGauge* motion;
+    const TravelingNonlocal* traveling;
+    const TravelingNonlocal* previous_traveling;
 };
 
 // The host retains the field clock, convergence decision and end-of-step

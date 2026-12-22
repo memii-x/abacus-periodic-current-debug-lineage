@@ -98,6 +98,7 @@ AddTest(
   LIBS parameter psi device
   SOURCES run_md_test.cpp
   ../run_md.cpp
+  ../prescribed_trajectory.cpp
   ../md_base.cpp
   ../fire.cpp
   ../langevin.cpp
@@ -125,6 +126,8 @@ AddTest(
   SOURCES verlet_test.cpp
   test_md_base.cpp
   test_mdcell.cpp
+  test_prescribed_trajectory.cpp
+  ../prescribed_trajectory.cpp
   ../md_base.cpp
   ../verlet.cpp
   ${depend_files}

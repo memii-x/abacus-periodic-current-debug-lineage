@@ -511,6 +511,7 @@ OBJS_MD=fire.o\
     msst.o\
     nhchain.o\
     run_md.o\
+    prescribed_trajectory.o\
     verlet.o\
 
 OBJS_NEIGHBOR=sltk_atom.o\
@@ -791,6 +792,7 @@ OBJS_LCAO=evolve_elec.o\
       zone_plane.o\
       zone_wave.o\
       zone_step.o\
+      traveling_nonlocal.o\
       zone_selection.o\
       scalar_restart.o\
       zone_policy.o\

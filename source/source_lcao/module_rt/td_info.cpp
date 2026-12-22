@@ -1,4 +1,5 @@
 #include "td_info.h"
+#include "traveling_nonlocal.h"
 
 #include "source_base/libm/libm.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
@@ -15,6 +16,19 @@ TD_info* TD_info::td_vel_op = nullptr;
 int TD_info::estep_shift = 0;
 int TD_info::istep = -1;
 ModuleBase::Vector3<double> TD_info::A_prop_ha;
+
+void TD_info::update_traveling(const UnitCell& cell, const Grid_Driver& grid,
+    const Parallel_Orbitals& layout, const LCAO_Orbitals& orbitals,
+    const TwoCenterIntegrator& overlap, int radial, int angular)
+{
+    std::unique_ptr<module_rt::TravelingNonlocal> next(
+        new module_rt::TravelingNonlocal(cell, grid, layout, orbitals, overlap, r_calculator, radial, angular));
+    previous_traveling_ = std::move(traveling_);
+    traveling_ = std::move(next);
+}
+
+const module_rt::TravelingNonlocal* TD_info::traveling() const { return traveling_.get(); }
+const module_rt::TravelingNonlocal* TD_info::previous_traveling() const { return previous_traveling_.get(); }
 
 TD_info::TD_info(const UnitCell* ucell_in, const Parallel_Orbitals& pv, const LCAO_Orbitals& orb, const int restart_step)
 {

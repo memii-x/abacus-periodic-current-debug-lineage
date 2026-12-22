@@ -7,12 +7,19 @@
 #include "source_lcao/module_ri/abfs_vector3_order.h"
 
 #include <map>
+#include <memory>
+namespace module_rt { class TravelingNonlocal; }
 // Class to store TDDFT infos, mainly for periodic system.
 class TD_info
 {
   public:
     TD_info(const UnitCell* ucell_in, const Parallel_Orbitals& pv, const LCAO_Orbitals& orb, const int restart_step);
     ~TD_info();
+    void update_traveling(const UnitCell& cell, const Grid_Driver& grid, const Parallel_Orbitals& layout,
+                         const LCAO_Orbitals& orbitals, const TwoCenterIntegrator& overlap,
+                         int radial, int angular);
+    const module_rt::TravelingNonlocal* traveling() const;
+    const module_rt::TravelingNonlocal* previous_traveling() const;
 
     /// @brief switch to control the output of HR
     static bool out_mat_R;
@@ -84,6 +91,8 @@ class TD_info
     Position_op r_calculator;
 
   private:
+    std::unique_ptr<module_rt::TravelingNonlocal> traveling_;
+    std::unique_ptr<module_rt::TravelingNonlocal> previous_traveling_;
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge
     ModuleBase::Vector3<double> a1, a2, a3;
     double lat0;

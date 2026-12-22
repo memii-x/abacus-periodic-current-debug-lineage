@@ -57,6 +57,7 @@ if(ENABLE_LCAO)
         propagator_etrs.cpp
         upsi.cpp
         td_info.cpp
+        traveling_nonlocal.cpp
         velocity_op.cpp
         hubbard_current.cpp
         radial_interpolation.cpp

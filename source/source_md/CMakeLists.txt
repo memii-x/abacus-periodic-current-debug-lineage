@@ -8,6 +8,7 @@ add_library(
     msst.cpp
     nhchain.cpp
     run_md.cpp
+    prescribed_trajectory.cpp
     verlet.cpp
 )
 

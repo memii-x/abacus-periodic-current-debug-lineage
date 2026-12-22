@@ -3,6 +3,7 @@
 #include "source_hamilt/module_gint/panel_response.h"
 #include "source_hamilt/module_gint/gint.h"
 #include "source_lcao/module_rt/zone_sampling.h"
+#include "source_lcao/module_rt/traveling_nonlocal.h"
 #include "source_lcao/module_rt/accepted.h"
 #include "source_lcao/module_rt/trial_plan.h"
 #include "source_lcao/module_rt/dual.h"
@@ -947,6 +948,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
                   << " reused=" << reuse_berry << std::endl;
     }
     td_p->initialize_phase_hybrid(ucell, dynamic_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt)->getHR());
+    const char* traveling = std::getenv("ABACUS_RT_TRAVELING_NL");
+    if (traveling && std::strcmp(traveling, "1") == 0)
+    {
+        if (this->inp_->nspin != 1 || this->inp_->td_stype != 2 || !use_td_moving_gauge
+            || !std::getenv("ABACUS_MD_TRAJECTORY"))
+        {
+            throw std::invalid_argument("Traveling nonlocal diagnostic requires scalar hybrid prescribed motion");
+        }
+        const char* dense = std::getenv("ABACUS_RT_TRAVELING_QUADRATURE");
+        const bool refined = dense && std::strcmp(dense, "refined") == 0;
+        const int radial = refined ? 280 : 140;
+        const int angular = refined ? 302 : 110;
+        td_p->update_traveling(ucell, this->gd, this->pv, this->orb_,
+                              *this->two_center_bundle_.overlap_orb_beta, radial, angular);
+        std::cout << "RT_TRAVELING_NL q=" << first_electronic_step << " orbital_phase=0 projector_phase=1"
+                  << " radial=" << radial << " angular=" << angular << std::endl;
+    }
     // Only the force observer reads the endpoint derivative. The midpoint
     // connection below is distinct and still rebuilt at every arrival.
     if (force_frame)
@@ -1009,7 +1027,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
     {
         throw std::invalid_argument("Onsite Hubbard standard current requires dft_plus_u=1 and td_stype=0 or 2");
     }
-    if (this->inp_->td_stype != 1 && TD_info::out_current == 1)
+    const bool compare_velocity = std::getenv("ABACUS_RT_COMPARE_VELOCITY") != nullptr;
+    if (this->inp_->td_stype != 1 && (TD_info::out_current == 1 || compare_velocity))
     {
         // initialize the velocity operator
         delete velocity_mat;
@@ -1018,6 +1037,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
         // calculate velocity operator
         velocity_mat->calculate_grad_term();
         velocity_mat->calculate_vcomm_r();
+        if (td_p->traveling())
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                td_p->traveling()->add_velocity(*velocity_mat->get_current_term_pointer(d), d);
+            }
+        }
         if (this->inp_->dft_plus_u == 1)
         {
             velocity_mat->initialize_hubbard(this->gd, *this->dftu_,
@@ -2772,7 +2798,8 @@ void ESolver_KS_LCAO_TDDFT<double, base_device::DEVICE_CPU>::propose_zone(
         fields.frame = std::make_shared<const module_rt::FixedSewingStep>(*frame);
     }
     const auto* motion = this->use_td_moving_gauge ? this->td_mg_ : nullptr;
-    const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt, &cell, motion};
+    const module_rt::ZoneSetup setup{this->pv, this->kv.kvec_d, this->pelec->wg, fields, this->inp_->td_dt, &cell, motion,
+                                     td_p->traveling(), td_p->previous_traveling()};
     const module_rt::CollinearBanks banks{h, *ham->getSR(), this->real_space_hs_history_,
                                            this->accepted_source_version_};
     this->zone_->propose_collinear(setup, iteration, banks, *this->dmat.dm, *this->psi_laststep,
@@ -3938,6 +3965,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                  this->exx_info_,
                                  &audit);
         handoff_->mark(13);
+        if (std::getenv("ABACUS_RT_COMPARE_VELOCITY") && TD_info::out_current == 2)
+        {
+            ModuleIO::write_current(ucell, istep, this->psi, this->pelec, this->kv,
+                                    this->two_center_bundle_.overlap_orb.get(), &this->pv,
+                                    this->orb_, this->velocity_mat, this->td_p, this->RA);
+        }
     }
 
     // Checkpoint indices follow the absolute electronic clock across restarts.

@@ -8,6 +8,7 @@
 #include "zone_step.h"
 #include "weighted_columns.h"
 #include "td_moving_gauge.h"
+#include "traveling_nonlocal.h"
 
 #ifdef __MPI
 #include "real_space_hs_history.h"
@@ -58,6 +59,38 @@ double error(double value, double reference)
 {
     const double e = std::abs(value - reference);
     return std::isfinite(e) ? e : std::numeric_limits<double>::infinity();
+}
+
+void add_traveling(const TravelingNonlocal* correction, const ZoneMap& graph,
+                  const Parallel_Orbitals& layout, ZoneBlocks& target)
+{
+    if (!correction) { return; }
+    const auto& bank = correction->hamiltonian();
+    const ZoneLayout<ZoneScalar> mapping(bank, layout, ZoneBasis::Scalar);
+    ZoneBlocks values;
+    mapping.gather(bank, values);
+    for (const auto& p : mapping.graph().pairs())
+    {
+        for (std::size_t r = 0; r < p.images.size(); ++r)
+        {
+            bool found = false;
+            for (const auto& q : graph.pairs())
+            {
+                if (p.row != q.row || p.col != q.col || p.rows != q.rows || p.cols != q.cols) { continue; }
+                for (std::size_t s = 0; s < q.images.size(); ++s)
+                {
+                    if (!(p.images[r] == q.images[s])) { continue; }
+                    const int area = p.rows * p.cols;
+                    for (int i = 0; i < area; ++i)
+                    {
+                        target[q.offset + s * area + i] += values[p.offset + r * area + i];
+                    }
+                    found = true;
+                }
+            }
+            if (!found) { throw std::runtime_error("Traveling nonlocal correction exceeds propagation support"); }
+        }
+    }
 }
 } // namespace
 
@@ -493,6 +526,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
                 t.history_h = std::move(prior_h.values);
             }
             else { t.real_old_h->gather(*old_h, t.history_h); }
+            add_traveling(setup.previous_traveling, t.real_old_h->graph(), t.layout, t.history_h);
             // The two spins see the same overlap at a given endpoint. The
             // previous endpoint can have a different geometry and graph.
             if (spin == 0)
@@ -553,8 +587,14 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
         t.iteration = iteration;
         const auto& local_h = *h.at(t.spin);
         // request() enforces Reuse::None for both fixed-frame paths.
-        if (channels_.size() == 1 && !check_ && !representatives_ && reuse_ == Reuse::Both) { t.gather_h(local_h); }
+        if (channels_.size() == 1 && !check_ && !representatives_ && reuse_ == Reuse::Both && !setup.traveling) { t.gather_h(local_h); }
         else { t.real_h->gather(local_h, t.hr); }
+        add_traveling(setup.traveling, t.real_h->graph(), t.layout, t.hr);
+        if (setup.traveling && iteration == 1)
+        {
+            std::cout << "RT_TRAVELING_PROP q=" << step_ << " previous="
+                      << (setup.previous_traveling != nullptr) << " scalar_basis=unchanged\n";
+        }
         t.gather_s = std::chrono::duration<double>(Clock::now() - t.start).count();
         sweep(t, wave, energies);
     }

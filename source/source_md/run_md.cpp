@@ -1,4 +1,5 @@
 #include "run_md.h"
+#include "prescribed_trajectory.h"
 #include "source_io/module_energy/rt_eig_stream.h"
 #include "source_lcao/module_rt/endpoint_banks.h"
 #include "source_lcao/module_rt/zone_policy.h"
@@ -39,6 +40,7 @@
 #include "source_lcao/module_rt/native_restart_contract.h"
 
 #include <stdexcept>
+#include <memory>
 #include <vector>
 
 namespace Run_MD
@@ -221,6 +223,13 @@ void md_line(MDCell& mdcell,
         }
     }
 
+    std::unique_ptr<PrescribedTrajectory> prescribed;
+    const char* trajectory_path = std::getenv("ABACUS_MD_TRAJECTORY");
+    if (trajectory_path && *trajectory_path)
+    {
+        if (mdp.md_type != "nve") { throw std::runtime_error("Prescribed trajectory requires NVE input"); }
+        prescribed.reset(new PrescribedTrajectory(trajectory_path));
+    }
     /// md cycle, mohan update 2026-01-04, change '<=' to '<'
     while ((mdrun->step_ + mdrun->step_rst_) < param_in.mdp.md_nstep && !mdrun->stop)
     {
@@ -237,6 +246,7 @@ void md_line(MDCell& mdcell,
         {
             const auto before_setup = WallClock::now();
             mdrun->setup(p_esolver, param_in.globalv.global_readin_dir, decomp);
+            if (prescribed) { prescribed->check_start(mdcell, mdrun->step_rst_); }
             setup_seconds += std::chrono::duration<double>(WallClock::now() - before_setup).count();
         }
         else
@@ -247,7 +257,8 @@ void md_line(MDCell& mdcell,
             const int istep_print = mdrun->step_ + mdrun->step_rst_ + 1;
             ModuleIO::print_screen(stress_step, force_step, istep_print);
             const bool hold = ModuleRT::mobile_ions_held(input, mdrun->step_ + mdrun->step_rst_);
-            if (!hold) { mdrun->first_half(GlobalV::ofs_running); }
+            if (prescribed) { prescribed->arrive(mdcell, mdrun->step_ + mdrun->step_rst_); }
+            else if (!hold) { mdrun->first_half(GlobalV::ofs_running); }
 
             /// update force and virial due to the update of atom positions
             const bool finish_current = stream_auto && istep_print == param_in.mdp.md_nstep;
@@ -261,7 +272,8 @@ void md_line(MDCell& mdcell,
                                   param_in.mdp.md_out_force,
                                   finish_current ? &current_streams : nullptr);
 
-            if (!hold) { mdrun->second_half(); }
+            if (prescribed) { prescribed->finish(mdcell, mdrun->step_ + mdrun->step_rst_); }
+            else if (!hold) { mdrun->second_half(); }
 
             MD_func::compute_stress(mdcell,
                                     param_in.inp.cal_stress,
