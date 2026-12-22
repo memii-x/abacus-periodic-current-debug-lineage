@@ -73,10 +73,14 @@ class LayoutTest(unittest.TestCase):
             ref = run("X", "Direct", .5, 28)
             self.assertEqual(ref, run("Y", "Direct", 1.5, 28))
             self.assertEqual(ref, run("Z", "Cartesian", 14, 28))
-            for key in ("joint workload AO=13", "active=0.50", "grid=", "fft=", "exchange=", "output="):
+            for key in ("joint workload AO=13", "active=0.50", "grid=", "fft=", "exchange=", "output=", "entries=", "banks="):
                 self.assertIn(key, ref[1])
             self.assertIn("active=1.00", run("X", "Direct", .5, 10)[1])
             self.assertNotEqual(ref[1], run("X", "Direct", .5, 28, "out_current_k 1\n")[1])
+            text = text.replace("out_current 2", "out_current 0")
+            def buffers(log):
+                return float(log.split("banks=")[1].split(",")[0])
+            self.assertGreaterEqual(buffers(ref[1]) - buffers(run("X", "Direct", .5, 28)[1]), 3)
             for param in ("bz 3", "mixing_tau 1"):
                 self.assertNotIn("joint workload", run("X", "Direct", .5, 28, param + "\n")[1])
             self.assertNotIn("joint workload", run("X", "Direct", "NaN", 28)[1])
@@ -106,6 +110,16 @@ class LayoutTest(unittest.TestCase):
             self.assertNotEqual(runs[0][3], runs[1][3])
             self.assertAlmostEqual(runs[0][2], runs[1][2], places=10)
             self.assertAlmostEqual(runs[0][2], runs[2][2], places=10)
+            self.assertEqual(runs[0][-1], runs[1][-1])
+            self.assertEqual(runs[0][-1], runs[2][-1])
+
+    def test_periodic_matrix_entries(self):
+        import runpy
+        model = runpy.run_path(str(LAYOUT))
+        vectors = [(8, 0, 0), (0, 8, 0), (0, 0, 8)]
+        # One onsite block and both signs of three axial translations.
+        _, entries = model["pair_work"]([(7, 5, (0, 0, 0))], vectors, (8, 8, 8), 512)
+        self.assertEqual(entries, 7*7*7)
 
     def test_threshold(self):
         for extra, value, source, shape in [

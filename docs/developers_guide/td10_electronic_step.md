@@ -169,3 +169,13 @@ periodic images. Each job still folds all images into its own output and
 uses its own stage or arrival phase. The metric and old-H batch completes
 before addition of the midpoint connection. The physical input, FFT grid
 and exported columns do not depend on the order of independent jobs.
+
+The launcher counts ordered AO entries for each overlapping periodic
+atom pair separately from the integral of its overlap volume. Axis
+permutation preserves both estimates. It may change the FFT traffic.
+The exchange score models the additional rank copies of each real
+matrix, including three position operators for commutator current.
+The effective 8 GB/s for packing, collecting and unpacking on this node
+is a cost estimate. The model does not change the actual communication
+schedule. Rank choice is limited to eligible scalar workloads, and the
+explicit layout still overrides the estimate.
