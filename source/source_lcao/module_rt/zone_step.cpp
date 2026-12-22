@@ -225,12 +225,18 @@ struct ZoneStep::State
         mapping.gather(*local, values);
         const double scale = options_.basis_motion.is("1") ? 1.0 : 0.0;
         double peak = 0;
-        for (auto& value : values)
+        int bad = 0;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) reduction(max:peak,bad) if(values.size() >= 65536)
+#endif
+        for (int i = 0; i < static_cast<int>(values.size()); ++i)
         {
-            if (!std::isfinite(std::abs(value))) { throw std::runtime_error("Nonfinite moving connection"); }
-            peak = std::max(peak, std::abs(value));
-            value *= ZoneScalar(0.0, scale);
+            const double size = std::abs(values[i]);
+            if (!std::isfinite(size)) { bad = 1; }
+            peak = std::max(peak, size);
+            values[i] *= ZoneScalar(0.0, scale);
         }
+        if (bad) { throw std::runtime_error("Nonfinite moving connection"); }
         std::cout << "RT_ZONE_MOTION spin=" << spin << " scale=" << scale << " realspace_max_ry=" << peak
                   << " shared_support=" << shared << std::endl;
         if (scale == 0.0) { return; }

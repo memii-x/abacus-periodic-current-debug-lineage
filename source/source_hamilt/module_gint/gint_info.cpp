@@ -333,10 +333,10 @@ void GintInfo::init_atoms_(int ntype, const Atom* atoms, const Numerical_Orbital
                             Vec3i ext_atom_bgrid_idx(atom_bgrid_idx.x - ucell_idx_bgrid.x * unitcell_info_->get_nbx(),
                                                      atom_bgrid_idx.y - ucell_idx_bgrid.y * unitcell_info_->get_nby(),
                                                      atom_bgrid_idx.z - ucell_idx_bgrid.z * unitcell_info_->get_nbz());
-                            r_to_atom.insert(std::make_pair(ucell_idx_rel, 
-                                GintAtom(&atom, i, j, iat, ext_atom_bgrid_idx, ucell_idx_rel, tau_in_biggrid, orb, ucell_)));
+                            it = r_to_atom.insert(std::make_pair(ucell_idx_rel,
+                                GintAtom(&atom, i, j, iat, ext_atom_bgrid_idx, ucell_idx_rel, tau_in_biggrid, orb, ucell_))).first;
                         }
-                        const auto* image = &r_to_atom.at(ucell_idx_rel);
+                        const auto* image = &it->second;
                         if (biggrids_[bgrid_local_idx]->is_atom_on_bgrid(image))
                         {
                             if (hits)
