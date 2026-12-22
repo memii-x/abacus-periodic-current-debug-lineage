@@ -25,6 +25,11 @@ bool active(const RunOption& option)
     return option.get() && !option.is("") && !option.is("off");
 }
 
+bool conflicting_request(const RunOption& owner, const RunOption& fold)
+{
+    return prints_band_energy_matrix() || active(owner) || active(fold);
+}
+
 bool supported_extent(const Parallel_Orbitals& layout)
 {
     const int n = layout.get_global_row_size();
@@ -86,7 +91,7 @@ bool ZoneStep::collinear_layout(int spins, const std::vector<int>& isk, const Mo
 // spinor owner must not discard the host's previous endpoint.
 bool ZoneStep::permits_handoff(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout)
 {
-    if (conflicting_request() || !supported_extent(layout)) { return false; }
+    if (!supported_extent(layout)) { return false; }
     const int occupied = prefix(weights, 0, weights.nr);
     return ZoneWave::supports(layout, weights.nr, weights.nc, occupied);
 }
@@ -96,13 +101,32 @@ bool ZoneStep::permits_handoff(const ModuleBase::matrix& weights, const Parallel
 bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                  const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer)
 {
+    // The non-TD host force driver has no TD solver context.
+    const RunOption owner("ABACUS_RT_K_OWNER");
+    const RunOption fold("ABACUS_RT_FOLD");
+    return automatic_readout(input, weights, layout, isk, consumer, zone_policy::automatic(),
+                             conflicting_request(owner, fold));
+}
+
+bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
+                                 const Parallel_Orbitals& layout, const std::vector<int>& isk,
+                                 Readout consumer, const ExecutionOptions& options)
+{
+    return automatic_readout(input, weights, layout, isk, consumer, options.automatic,
+                             conflicting_request(options.k_owner, options.fold));
+}
+
+bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
+                                 const Parallel_Orbitals& layout, const std::vector<int>& isk,
+                                 Readout consumer, bool automatic, bool conflict)
+{
     // The scalar overlap force and derivative trace both read each accepted
     // column's actual weight. Only the redistribution uses a common width.
     const bool scalar_force = consumer == Readout::Force && input.nspin == 1;
     const bool weighted_readout = input.nspin == 1
         && zone_policy::gaussian_smearing(input.smearing_method)
         && input.td_orthonormalize && input.td_orthonormalize_every == 1;
-    if (input.esolver_type != "tddft" || !zone_policy::automatic() || input.device != "cpu"
+    if (input.esolver_type != "tddft" || !automatic || conflict || input.device != "cpu"
         || input.td_stype != 2 || input.propagator != 3 || input.td_fixed_sewing_frame
         || input.td_kpoint_symmetry || input.gamma_only || input.cal_stress
         || input.td_orthonormalize_diagnostics || input.td_sewing_diagnostics
@@ -118,7 +142,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
                 || (ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)))
             && permits_handoff(weights, layout);
     }
-    if (input.dft_plus_u || conflicting_request() || !supported_extent(layout))
+    if (input.dft_plus_u || !supported_extent(layout))
     {
         return false;
     }
@@ -215,7 +239,7 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     const bool native = feedback && allow_native && (!compatible || needs_trial_dmk);
     const bool representatives = frame == Frame::Representatives;
     const bool selected = !off && !native;
-    const bool conflict = selected && (prints_band_energy_matrix() || active(options.k_owner) || active(options.fold));
+    const bool conflict = selected && conflicting_request(options.k_owner, options.fold);
     int votes[policy::Count] = {};
     votes[policy::Host] = off || native;
     votes[policy::Check] = check;

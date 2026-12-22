@@ -2628,7 +2628,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
                 && this->td_p && TD_info::td_vel_op == this->td_p
                 && this->pelec->wg.nr == this->kv.get_nks()
                 && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk,
-                                                          module_rt::ZoneStep::Readout::Electronic);
+                                                          module_rt::ZoneStep::Readout::Electronic, *execution_);
         }
         // A disabled observable has no BLACS or position-bank dependency.
         if (TD_info::out_current == 0) { facts.current = sampling::Current::None; }
@@ -3801,7 +3801,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
 #ifdef __MPI
         if (!request && TD_info::out_current == 2
             && module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg, this->pv, this->kv.isk,
-                                                      module_rt::ZoneStep::Readout::Electronic))
+                                                      module_rt::ZoneStep::Readout::Electronic, *execution_))
         {
             request = "zone";
         }
