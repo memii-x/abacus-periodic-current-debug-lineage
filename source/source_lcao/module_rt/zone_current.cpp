@@ -421,12 +421,13 @@ namespace zone_columns {
 
 // Dual derivative evaluation. Keep only the two undifferentiated matrices.
 // After the column solves replace H,S with P,L and keep L-R in a third slot.
-void moments(const CurrentFrame& frame,int k,Scalar* h,Scratch& work,int spin)
+void moments(const CurrentFrame& frame, int k, Scalar* h, Scratch& work, int spin,
+             const std::vector<ZoneScalar>& columns)
 {
     const int n=frame.n,b=frame.bands,m=n/spin;
     const int nn=n*n,mm=m*m;
     auto* s=h+nn;
-    const auto* c=frame.coefficients.data()+std::size_t(k)*n*b;
+    const auto* c=columns.data()+std::size_t(k)*n*b;
     solve(n,b,s,h,c,work,spin);
     for(int j=0;j<b;++j){
         const double w=frame.weights[k*b+j];
@@ -489,7 +490,8 @@ void tile_pair(const CurrentFrame& frame,int t,const ZonePair& p,int start,int n
 
 namespace
 {
-std::vector<ZoneVector> contract_columns(const CurrentFrame& frame, CurrentTimes& elapsed, int spin)
+std::vector<ZoneVector> contract_columns(const CurrentFrame& frame, CurrentTimes& elapsed, int spin,
+                                         const std::vector<ZoneScalar>& columns)
 {
     using namespace zone_columns;
     constexpr int tile=32;
@@ -497,7 +499,7 @@ std::vector<ZoneVector> contract_columns(const CurrentFrame& frame, CurrentTimes
     const int n = frame.n;
     const int b = frame.bands;
     if(n<1||n%spin||b<1||b>n||frame.weights.size()!=std::size_t(nk)*b||
-       frame.coefficients.size()!=std::size_t(nk)*n*b)throw std::invalid_argument("Current dimensions");
+       columns.size()!=std::size_t(nk)*n*b)throw std::invalid_argument("Current dimensions");
     // The caller still publishes the global current and retains the banks.
     if (nk == 0) { return {}; }
     std::array<Values,5> small;
@@ -565,7 +567,7 @@ std::vector<ZoneVector> contract_columns(const CurrentFrame& frame, CurrentTimes
                     try{
                         const int point = start + k;
                         auto* matrices = dense.data() + k * stride;
-                        moments(frame, point, matrices, pool[worker()], spin);
+                        moments(frame, point, matrices, pool[worker()], spin, columns);
                     }catch(...){errors[k]=std::current_exception();}
                 }
                 for(auto& err:errors)if(err)std::rethrow_exception(err);
@@ -586,11 +588,17 @@ std::vector<ZoneVector> contract_columns(const CurrentFrame& frame, CurrentTimes
 
 std::vector<ZoneVector> dual_current(const CurrentFrame& frame, CurrentTimes& elapsed)
 {
-    return contract_columns(frame, elapsed, 2);
+    return contract_columns(frame, elapsed, 2, frame.coefficients);
 }
 
 std::vector<ZoneVector> scalar_current(const CurrentFrame& frame, CurrentTimes& elapsed)
 {
-    return contract_columns(frame, elapsed, 1);
+    return scalar_current(frame, elapsed, frame.coefficients);
+}
+
+std::vector<ZoneVector> scalar_current(const CurrentFrame& frame, CurrentTimes& elapsed,
+                                       const std::vector<ZoneScalar>& columns)
+{
+    return contract_columns(frame, elapsed, 1, columns);
 }
 } // namespace module_rt

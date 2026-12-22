@@ -25,6 +25,7 @@ struct ZoneReadout
     ac::Result* handoff;
 };
 
+struct ScalarColumns;
 // Collinear spin is a channel on the k list, not an AO index. H is the
 // complete operator of each channel, with S and r shared by both channels.
 template<class T> struct CollinearReadout
@@ -39,6 +40,7 @@ template<class T> struct CollinearReadout
     const ModuleBase::Vector3<hamilt::HContainer<double>*>& axes;
     const UnitCell& cell;
     ZoneVector field;
+    const ScalarColumns* accepted;
 };
 
 template<class T>

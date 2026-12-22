@@ -1,5 +1,6 @@
 #include "source_io/module_current/td_current_io.h"
 #include "source_lcao/module_rt/zone_readout.h"
+#include "source_lcao/module_rt/zone_current.h"
 #include "source_base/constants.h"
 #include <gtest/gtest.h>
 #include <cmath>
@@ -291,6 +292,36 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
     cell.a1 = {1., 0., 0.};
     cell.a2 = {0., 1., 0.};
     cell.a3 = {0., 0., 1.};
+    const module_rt::ZoneWave group(pv, 2, bands, bands);
+    module_rt::ScalarColumns accepted;
+    accepted.layout = &pv;
+    accepted.first = group.first();
+    accepted.bands = bands;
+    accepted.arrival = a;
+    accepted.values = group.gather(states);
+    const auto original = accepted.values;
+    for (int i = 0; i < group.count(); ++i)
+    {
+        accepted.points.push_back(kv.kvec_d[group.first() + i]);
+    }
+    const std::vector<const hamilt::HContainer<C>*> scalar_h{&up};
+    const std::vector<int> scalar_spin(2, 0);
+    module_rt::CollinearReadout<double> scalar{pv, states, kv.kvec_d, weights, scalar_spin,
+                                              scalar_h, real_overlap, positions, cell, a, &accepted};
+    std::vector<module_rt::ZoneVector> local;
+    std::vector<module_rt::ZoneVector> host;
+    const auto hit = module_rt::collinear_readout(scalar, local);
+    EXPECT_NE(hit.find("wave_gather=0"), std::string::npos);
+    EXPECT_EQ(original, accepted.values);
+    // One disagreeing owner must send the whole group through gather.
+    if (group.first() == 0) { accepted.arrival.x += 1.; }
+    const auto miss = module_rt::collinear_readout(scalar, host);
+    EXPECT_NE(miss.find("wave_gather=1"), std::string::npos);
+    for (int k = 0; k < 2; ++k)
+    {
+        EXPECT_NEAR(local[k].x, host[k].x, 2.e-13);
+    }
+    accepted.arrival = a;
     weights(0, 1) = 0.;
     // A positive column at k=1 sets the redistribution width. Its
     // unoccupied counterpart at k=0 may contain stale coefficients.
@@ -305,7 +336,7 @@ TEST(CurrentCommutator, NoncommutingPositionToWeightedCurrent)
         }
     }
     const module_rt::CollinearReadout<double> endpoint{pv, states, kv.kvec_d, weights, kv.isk,
-                                                       spins, real_overlap, positions, cell, a};
+                                                       spins, real_overlap, positions, cell, a, nullptr};
     std::vector<module_rt::ZoneVector> actual;
     module_rt::collinear_readout(endpoint, actual);
     states.fix_k(0);

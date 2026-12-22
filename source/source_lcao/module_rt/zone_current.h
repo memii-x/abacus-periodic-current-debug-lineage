@@ -15,6 +15,18 @@ struct CurrentBank
     std::vector<ZoneScalar> values;
 };
 
+// Physical columns after host export. The solver owns them through readout.
+struct ScalarColumns
+{
+    int step = -1;
+    int first = 0;
+    int bands = 0;
+    const Parallel_Orbitals* layout = nullptr;
+    ZoneVector arrival;
+    std::vector<ZoneVector> points;
+    std::vector<ZoneScalar> values;
+};
+
 struct CurrentFrame
 {
     int n;
@@ -40,5 +52,7 @@ std::vector<ZoneVector> local_current(const CurrentFrame& frame, CurrentTimes& e
 std::vector<ZoneVector> dual_current(const CurrentFrame& frame, CurrentTimes& elapsed);
 // One scalar AO channel. Its weights already include occupations and k weights.
 std::vector<ZoneVector> scalar_current(const CurrentFrame& frame, CurrentTimes& elapsed);
+std::vector<ZoneVector> scalar_current(const CurrentFrame& frame, CurrentTimes& elapsed,
+                                       const std::vector<ZoneScalar>& columns);
 } // namespace module_rt
 #endif

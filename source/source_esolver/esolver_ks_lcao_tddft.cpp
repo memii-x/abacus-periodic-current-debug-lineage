@@ -1875,7 +1875,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         {
             // Neither failed proposal reaches the mixer, history, or output.
 #ifdef __MPI
-            if (this->zone_) { this->zone_->finish(iter, false, this->psi[0], scf_log); }
+            if (this->zone_) { this->zone_->finish(iter, false, this->psi[0], scf_log, nullptr); }
 #endif
             std::copy_n(this->chr.rho_save[0], this->chr.nrxx, this->chr.rho[0]);
             this->p_hamilt->refresh(true);
@@ -3185,7 +3185,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(UnitCell& ucell, int ist
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
         const bool owner_dmk = ordinary && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
-        this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log);
+        const bool scalar_current = ordinary && input.nspin == 1 && TD_info::out_current == 2 && !replay;
+        auto* readout = scalar_current ? &route.scalar : nullptr;
+        this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log, readout);
         if (conv_esolver && estep + 1 == estep_max) { ac::VC{}.swap(route.column_workspace); }
         route.mark(4);
         if (conv_esolver && this->zone_->provides_density())
@@ -3937,6 +3939,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                                  this->exx_nao,
                                  this->exx_info_,
                                  &audit);
+        handoff_->scalar = module_rt::ScalarColumns{};
         handoff_->mark(13);
     }
 

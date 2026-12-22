@@ -92,6 +92,9 @@ class ZoneMath
     // Return physical columns and band energies. The host restores each full star.
     void propose_representatives(const ZoneOperators& op, const ZoneBlocks& previous, ZoneTrial& out);
 
+    const ZoneVector& arrival() const { return fields_.arrival; }
+    const std::vector<ZoneVector>& local_points() const { return shape_.points; }
+
     // Bind once after transporting the left endpoint, never across time steps.
     void bind_interval(const ZoneBlocks& s, const ZoneBlocks& old_h, const ZoneBlocks& old_s,
                        ZoneBlocks previous, bool fixed_right);

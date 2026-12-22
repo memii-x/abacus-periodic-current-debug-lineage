@@ -186,6 +186,30 @@ void gather_scalar_bank(const hamilt::HContainer<double>& local, const Parallel_
 }
 
 template<class T>
+static bool matches_columns(const CollinearReadout<T>& endpoint, const ZoneWave& wave,
+                            const CurrentFrame& frame)
+{
+    const auto* accepted = endpoint.accepted;
+    if (!accepted || endpoint.h.size() != 1 || accepted->layout != &endpoint.layout
+        || accepted->first != wave.first() || accepted->bands != frame.bands
+        || !(accepted->arrival == frame.field) || accepted->points.size() != std::size_t(wave.count())
+        || accepted->values.size() != std::size_t(wave.count()) * frame.n * frame.bands)
+    {
+        return false;
+    }
+    for (int i = 0; i < wave.count(); ++i)
+    {
+        const int k = wave.first() + i;
+        if (endpoint.spin[k] != 0 || !(accepted->points[i] == endpoint.points[k])) { return false; }
+        for (int b = 0; b < frame.bands; ++b)
+        {
+            if (!(endpoint.weights(k, b) > 0.0)) { return false; }
+        }
+    }
+    return true;
+}
+
+template<class T>
 std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<ZoneVector>& result)
 {
     const auto start = Clock::now();
@@ -200,7 +224,11 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
     frame.lat0 = endpoint.cell.lat0;
     frame.lattice = {{endpoint.cell.a1, endpoint.cell.a2, endpoint.cell.a3}};
     const ZoneWave wave(layout, weights.nr, weights.nc, frame.bands);
-    auto columns = wave.gather(endpoint.wave);
+    // Even an empty k owner contributes AO rows to the fallback exchange.
+    int borrow = matches_columns(endpoint, wave, frame);
+    Parallel_Reduce::reduce_comm_in_place(&borrow, 1, MPI_MIN, layout.comm());
+    std::vector<ZoneScalar> columns;
+    if (!borrow) { columns = wave.gather(endpoint.wave); }
     const bool reuse_s = EndpointBanks::take(EndpointBanks::Kind::S, EndpointBanks::Use::Current,
                                              endpoint.s, layout, frame.banks[1]);
     if (!reuse_s) { import_scalar(endpoint.s, layout, frame.banks[1]); }
@@ -242,7 +270,7 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
                     frame.weights.push_back(weights(k, b));
                     // A rectangular transfer can include an unpropagated tail.
                     // Clear it only in this scratch copy before the H/S solves.
-                    if (weights(k, b) == 0.0)
+                    if (!borrow && weights(k, b) == 0.0)
                     {
                         const std::size_t offset = i * extent + std::size_t(b) * frame.n;
                         std::fill_n(columns.data() + offset, frame.n, ZoneScalar{});
@@ -266,7 +294,8 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
                     std::copy_n(source, extent, target);
                 }
             }
-            const auto current = scalar_current(frame, timing);
+            const auto& physical = borrow ? endpoint.accepted->values : frame.coefficients;
+            const auto current = scalar_current(frame, timing, physical);
             for (std::size_t i = 0; i < rows.size(); ++i)
             {
                 mine[rows[i]] = current[i];
@@ -290,7 +319,8 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
     const auto end = Clock::now();
     std::ostringstream log;
     log << std::scientific << std::setprecision(8) << " bands=" << frame.bands
-        << " channels=" << h.size() << " import_s=" << std::chrono::duration<double>(assembled - start).count()
+        << " channels=" << h.size() << " wave_gather=" << !borrow
+        << " import_s=" << std::chrono::duration<double>(assembled - start).count()
         << " fold_s=" << timing.fold << " trace_s=" << timing.trace
         << " publish_s=" << std::chrono::duration<double>(end - ready).count()
         << " local_s=" << std::chrono::duration<double>(end - start).count();

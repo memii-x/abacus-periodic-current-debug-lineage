@@ -63,6 +63,7 @@ struct Result {
     // Write-only staging for the next allgather within an ionic interval.
     // No coefficient, view, ownership map or version survives as an input.
     VC column_workspace;
+    ScalarColumns scalar;
     std::unique_ptr<ZoneLayout<C>> sm;
     std::unique_ptr<ZoneLayout<double>> dm;
     Pairs dmap;
@@ -109,6 +110,7 @@ struct Result {
     }
     void start(int step, const zone_sampling::Policy& plan, bool same_geometry_next)
     {
+        scalar = ScalarColumns{};
         mode_ = plan.handoff;
         read_current_ = plan.read_current;
         phase_ = Phase::Trial;

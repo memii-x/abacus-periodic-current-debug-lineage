@@ -15,6 +15,7 @@ namespace module_dm { template<class TK, class TR> class DensityMatrix; }
 
 namespace module_rt
 {
+struct ScalarColumns;
 namespace zone_policy { enum class Reuse; }
 template<typename TR> class RealSpaceHSHistory;
 
@@ -76,7 +77,7 @@ class ZoneStep
     bool representative_dmk(int step, int iteration, const ModuleBase::matrix& weights,
                             const Wave& wave, Density& target, std::ostream& log) const;
     void density(Density& target, int iteration, std::ostream& log);
-    void finish(int iteration, bool accepted, Wave& wave, std::ostream& log);
+    void finish(int iteration, bool accepted, Wave& wave, std::ostream& log, ScalarColumns* readout);
 
   private:
     using Reuse = zone_policy::Reuse;

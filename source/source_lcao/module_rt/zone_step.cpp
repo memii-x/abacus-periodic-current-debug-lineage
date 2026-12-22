@@ -985,7 +985,7 @@ void ZoneStep::probe(const hamilt::HContainer<ZoneScalar>& fresh, Density& targe
     target.import_zone_dmr(local,*target.get_dmr_ptr(1),t.layout);
 }
 
-void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& log)
+void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& log, ScalarColumns* readout)
 {
     if (state_)
     {
@@ -997,6 +997,22 @@ void ZoneStep::finish(int iteration, bool accepted, Wave& wave, std::ostream& lo
     }
     if (accepted)
     {
+        if (readout && provides_density() && !representatives_ && channels_.size() == 1)
+        {
+            State& channel = *channels_.front();
+            const int bands = channel.occupied;
+            const auto& widths = channel.band_counts;
+            if (std::all_of(widths.begin(), widths.end(), [bands](int width) { return width == bands; }))
+            {
+                readout->step = step_;
+                readout->layout = &channel.layout;
+                readout->first = channel.wave->first();
+                readout->bands = bands;
+                readout->arrival = channel.math->arrival();
+                readout->points = channel.math->local_points();
+                readout->values = std::move(channel.trial.coefficients);
+            }
+        }
         state_.reset();
         channels_.clear();
     }
