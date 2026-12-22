@@ -35,34 +35,41 @@ def full_count(inp):
     return None
 
 
+def charge_size(inp, axis, length):
+    fixed = int(inp.get(("nx", "ny", "nz")[axis], 0))
+    if fixed > 0:
+        return fixed
+    cutoff = float(inp.get("ecutrho", 0)) or 4 * float(inp["ecutwfc"])
+    if length <= 0 or not 0 < cutoff < 1.e6:
+        return None
+    size = 2 * int(length * math.sqrt(cutoff) / (2 * math.pi)) + 1
+    if size < 2 or size > 100000:
+        return None
+    while True:
+        n = size
+        for prime in (2, 3, 5):
+            while n % prime == 0:
+                n //= prime
+        if n == 1:
+            return size
+        size += 1
+
+
 def grid_depth(inp):
     """Estimate the charge FFT depth. Only the solver knows the final mesh."""
     try:
         fixed = int(inp.get("nz", 0))
         if fixed > 0:
             return fixed
-        cutoff = float(inp.get("ecutrho", 0)) or 4 * float(inp["ecutwfc"])
         cell = list(records(Path(inp.get("stru_file", "STRU"))))
         tags = [r[0].upper() for r in cell]
         scale = float(cell[tags.index("LATTICE_CONSTANT") + 1][0])
         v = cell[tags.index("LATTICE_VECTORS") + 3][:3]
-        if scale <= 0 or len(v) != 3 or not 0 < cutoff < 1.e6:
-            return None
-        length = scale * math.sqrt(sum(float(a)**2 for a in v))
-        # Continuous upper bound on |G_z index|, before 2/3/5 smoothing.
-        size = 2 * int(length * math.sqrt(cutoff) / (2 * math.pi)) + 1
-        if size < 2 or size > 100000:
-            return None
-        while True:
-            n = size
-            for prime in (2, 3, 5):
-                while n % prime == 0:
-                    n //= prime
-            if n == 1:
-                return size
-            size += 1
+        if len(v) == 3:
+            return charge_size(inp, 2, scale * math.sqrt(sum(float(a)**2 for a in v)))
     except (KeyError, IndexError, ValueError, OSError, OverflowError):
-        return None
+        pass
+    return None
 
 
 def z_layers(nz, ranks, requested):
@@ -101,42 +108,186 @@ def positive_int(inp, key):
         return 0
 
 
+def orbital_headers(inp, cell):
+    """Read only the small standard AO headers. Do not guess from filenames."""
+    tags = [r[0].upper() for r in cell]
+    start = tags.index("NUMERICAL_ORBITAL") + 1
+    count = start - tags.index("ATOMIC_SPECIES") - 2
+    if count <= 0 or start + count > len(cell):
+        return None
+    types = {}
+    for i, entry in enumerate(cell[start:start+count]):
+        path = Path(inp.get("orbital_dir", ".")) / entry[0]
+        if path.suffix.lower() != ".orb" or not path.is_file():
+            return None
+        with path.open("rb") as stream:
+            header = stream.read(2048).decode("ascii", "ignore").split("SUMMARY")[0]
+        radius = re.search(r"Radius Cutoff\(a\.u\.\)\s+(\S+)", header)
+        counts = re.findall(r"Number of ([SPDFGHI])orbital-->\s+(\d+)", header)
+        width = sum((2 * "SPDFGHI".index(shell) + 1) * int(n) for shell, n in counts)
+        if not radius or not (0 < float(radius[1]) < 1.e3 and 7 <= width <= 40):
+            return None
+        types[cell[start-1-count+i][0]] = (width, float(radius[1]))
+    return types if len(types) == count else None
+
+
 def retile_capacity(inp, nz, ranks):
-    """Upper bound on usable z groups. The solver scores complete 3-D tiles."""
+    """Fallback for partial cells. The solver scores complete 3-D tiles."""
     if (inp.get("symmetry") != "-1" or inp.get("md_type") != "nve"
             or any(inp.get(k, "double") != "double" for k in ("precision", "gint_precision"))
             or inp.get("mixing_tau", "0") not in ("0", "false", "f", ".false.")
             or any(positive_int(inp, k) for k in ("bx", "by", "bz"))):
         return None
-    # Mirror the extended-panel eligibility in select_spatial_tiles().
-    # Read only standard local .orb headers. Missing metadata is a reason
-    # to retain the original slab estimate, never a launch failure.
     try:
-        cell = list(records(Path(inp.get("stru_file", "STRU"))))
-        tags = [r[0].upper() for r in cell]
-        start = tags.index("NUMERICAL_ORBITAL") + 1
-        count = start - tags.index("ATOMIC_SPECIES") - 2
-        if count <= 0 or start + count > len(cell):
-            return None
-        extended = False
-        for entry in cell[start:start+count]:
-            path = Path(inp.get("orbital_dir", ".")) / entry[0]
-            if path.suffix.lower() != ".orb" or not path.is_file():
-                return None
-            with path.open("rb") as stream:
-                header = stream.read(2048).decode("ascii", "ignore").split("SUMMARY")[0]
-            radius = re.search(r"Radius Cutoff\(a\.u\.\)\s+(\S+)", header)
-            counts = re.findall(r"Number of ([SPDFGHI])orbital-->\s+(\d+)", header)
-            width = sum((2 * "SPDFGHI".index(shell) + 1) * int(n) for shell, n in counts)
-            if not radius or not (float(radius[1]) > 0 and 7 <= width <= 40):
-                return None
-            extended |= width not in (13, 27)
-    except (ValueError, IndexError, OSError):
-        return None
-    if extended:
-        return max((nz // b for b in range(2, 7) if nz % b == 0 and nz // b >= ranks),
-                   default=None)
+        types = orbital_headers(inp, list(records(Path(inp.get("stru_file", "STRU")))))
+        if types and any(width not in (13, 27) for width, radius in types.values()):
+            return max((nz // b for b in range(2, 7) if nz % b == 0 and nz // b >= ranks),
+                       default=None)
+    except (ValueError, IndexError, OSError, OverflowError):
+        pass
     return None
+
+
+def plane_work(inp):
+    """Project all periodic AO spheres onto planes normal to a1 x a2.
+
+    The sum of disk areas / primitive area counts multiple in-plane images.
+    Its square estimates pair work, including the much smaller active volume
+    in a slab. This is an estimate only. The solver measures actual tile hits.
+    """
+    cell = list(records(Path(inp.get("stru_file", "STRU"))))
+    types = orbital_headers(inp, cell)
+    if not types:
+        return None
+    tags = [r[0].upper() for r in cell]
+    scale = float(cell[tags.index("LATTICE_CONSTANT") + 1][0])
+    first = tags.index("LATTICE_VECTORS") + 1
+    vectors = [[float(v)*scale for v in r[:3]] for r in cell[first:first+3]]
+    u, v, w = vectors
+    normal = [u[i-2]*v[i-1] - u[i-1]*v[i-2] for i in range(3)]
+    norm = lambda x: math.sqrt(sum(t*t for t in x))
+    area = norm(normal)
+    volume = sum(x*y for x, y in zip(normal, w))
+    if not (0 < scale and 0 < area and 0 < abs(volume) < 1.e15):
+        return None
+    height = abs(volume)/area
+    if max(r for _, r in types.values()) > 32*height:
+        return None
+    mesh = [charge_size(inp, i, norm(vector)) for i, vector in enumerate(vectors)]
+    if not all(mesh):
+        return None
+    pos = tags.index("ATOMIC_POSITIONS") + 1
+    mode = tags[pos]
+    if mode not in ("DIRECT", "CARTESIAN", "CARTESIAN_ANGSTROM", "CARTESIAN_AU"):
+        return None
+    factor = {"CARTESIAN": scale, "CARTESIAN_ANGSTROM": 1.889727, "CARTESIAN_AU": 1.0}
+    pos += 1
+    basis = 0
+    sites = []
+    remaining = dict(types)
+    while remaining:
+        label = cell[pos][0]
+        width, radius = remaining.pop(label)
+        count = int(cell[pos+2][0])
+        pos += 3
+        if count <= 0 or pos + count > len(cell):
+            return None
+        for row in cell[pos:pos+count]:
+            x, y, z = map(float, row[:3])
+            if mode != "DIRECT":
+                z = factor[mode]*sum(t*n for t, n in zip((x, y, z), normal))/volume
+            if not math.isfinite(z):
+                return None
+            sites.append((width, radius, z % 1))
+        basis += count*width
+        pos += count
+    slices = min(mesh[2], 96)
+    profile = [0.0]*slices
+    for width, radius, z in sites:
+        bound = math.ceil(radius/height)
+        for i in range(slices):
+            dz = (i+.5)/slices-z
+            profile[i] += width*math.pi/area*sum(
+                max(0.0, radius**2-((dz+j)*height)**2) for j in range(-bound, bound+1))
+    mean2 = sum(x*x for x in profile)/slices
+    if not 0 < mean2 < 1.e15:
+        return None
+    active = sum(x > 0 for x in profile)/slices
+    return mesh, basis, mean2, active, max(profile)**2/mean2, any(w not in (13, 27) for w, r in types.values())
+
+
+def joint_teams(cores, inp, nk, threshold):
+    """Score the shared process grid. Units are relative, never a timing promise."""
+    if (cores not in (32, 64) or inp.get("symmetry") != "-1" or inp.get("md_type") != "nve"
+            or os.getenv("ABACUS_RT_MOVING_GAUGE_PROBE") != "1"
+            or os.getenv("ABACUS_RT_PREDICT", "motion") != "motion"
+            or any(inp.get(k, "double") != "double" for k in ("precision", "gint_precision"))
+            or any(positive_int(inp, k) for k in ("bx", "by", "bz", "dft_plus_u"))
+            or inp.get("mixing_tau", "0") not in ("0", "false", "f", ".false.")):
+        return None
+    bands = positive_int(inp, "nbands")
+    stride = positive_int(inp, "estep_per_md")
+    if not bands or not stride:
+        return None
+    try:
+        facts = plane_work(inp)
+        if not facts:
+            return None
+        (nx, ny, nz), n, mean2, active, skew, extended = facts
+        if not bands <= n:
+            return None
+        # Full-zone occupied CN solves, two grid contractions per full map,
+        # one force per stride, FFT work on all planes. Keep a separate cost
+        # for rank-replicated operator panels and distributed output.
+        maps = 2 if threshold > 1.e-7 else 3
+        grid = nx*ny*nz
+        force = 1.0/stride
+        current = positive_int(inp, "out_current") == 2
+        each = current and inp.get("out_current_k", "0") in ("1", "true", ".true.", "t")
+        archive = positive_int(inp, "out_wfc_lcao") == 2 and positive_int(inp, "out_freq_td")
+        aowork = nk*n*n*(3*n + 20*bands)*(maps + .5*current + force)
+        realwork = grid*mean2*(2*maps + 3*force)
+        fftwork = grid*math.log2(grid)*(maps+2)
+        data = n*n*max(1, math.sqrt(mean2)/n)*maps
+        io = nk*(int(each) + (n*bands/(4096*archive) if archive else 0))
+        scores = []
+        for ranks in (2, 4, 8, 16):
+            threads = cores//ranks
+            if nk < ranks or nz < ranks or bands < (4 if ranks >= 8 else 2):
+                continue
+            layers = z_layers(nz, ranks, 0)
+            if extended and layers and layers < 2*ranks:
+                layers = max([layers]+[nz//b for b in range(2, 7) if not nz % b])
+            if not layers or layers < ranks:
+                continue
+            planes = math.ceil(layers/ranks)*ranks/layers
+            wave = math.ceil(nk/ranks)*ranks/nk
+            tail = math.ceil(nk/cores)*cores/nk
+            # Small thread teams help independent k solves. Very small
+            # teams pay for repeated banks and FFT/real-space redistribution.
+            k = aowork/(cores*3.e9)*wave*(1+.02*threads+.12*(tail-1))
+            # Up to one eight-core team the local panel kernel scales
+            # well. Wider teams have fewer independent blocks per worker.
+            team = 1 + .005*threads + .025*max(0, threads-8)
+            real = realwork/(cores*32.e9)*team*(1+.15*(planes-1))
+            fft = fftwork/(cores*5.e7)*planes*(1+.03*threads)
+            move = (data/1.e7 + active*grid/1.e8)*(ranks/4)**.7
+            move *= 1+.12*min(4, skew-1)
+            output = io*(.00004 + .00010/ranks)
+            scores.append((k+real+fft+move+output, ranks, k, real, fft, move, output))
+        if not scores:
+            return None
+        # Near a tie, keep fewer replicated operator banks. Scores are
+        # ordered by increasing ranks and are only engineering estimates.
+        floor = min(scores)[0]
+        best = next(row for row in scores if row[0] <= 1.01*floor)
+        for total, r, k, real, fft, move, output in scores:
+            print("TD10: cost rank=%d k=%.4g grid=%.4g fft=%.4g exchange=%.4g output=%.4g total=%.4g"
+                  % (r, k, real, fft, move, output, total), file=sys.stderr)
+        return best[1], "joint workload AO=%d mesh=%dx%dx%d active=%.2f peak/mean=%.2f" % (
+            n, nx, ny, nz, active, skew)
+    except (ValueError, KeyError, IndexError, OSError, ZeroDivisionError, OverflowError):
+        return None
 
 
 def scalar_teams(cores, inp, nk, threshold):
@@ -275,7 +426,8 @@ def choose(cores, raw, site):
           and not any(enabled(k) for k in ("shg_imag_time","td_orthonormalize_diagnostics"))):
         if os.getenv("ABACUS_RT_ZONE", "auto") == "auto" and not any(
                 k in os.environ for k in ("ABACUS_RT_SLAB", "ABACUS_RT_GRID")):
-            goal, reason = scalar_teams(cores, inp, nk, threshold)
+            goal, reason = (joint_teams(cores, inp, nk, threshold)
+                            or scalar_teams(cores, inp, nk, threshold))
     choices = [n for n in (1, 2, 4, 8, 16) if n <= goal and cores % n == 0 and (n == 1 or cores // n >= 2)]
     # The LCAO block-cyclic grid needs at least one band block per
     # process column even at the minimum block size (two for spinors).

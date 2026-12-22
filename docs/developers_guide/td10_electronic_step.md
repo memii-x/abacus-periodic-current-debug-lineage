@@ -138,3 +138,25 @@ The arrival check prevents consuming the same request twice. A failed
 arrival is terminal for that solver. Restart from an intact checkpoint.
 The check does not roll back an already advanced field or filesystem.
 Concurrent trajectories in one process are outside this contract.
+
+## Single-node layout
+
+For ordinary moving scalar runs on site 125, td10-layout reads the same
+KPT and standard STRU/NAO headers as the run. For each z slice, sum
+orbital counts times the periodic disk areas divided by cell face area.
+The mean square estimates pair work. Concentration measures the need
+for redistribution, independent of FFT volume. Unknown inputs retain
+the conservative launcher. Fixed MPI/thread requests take precedence.
+
+For each feasible power-of-two team count the launcher scores k solves,
+real-space contractions, FFT slabs, replicated operator and transfer
+work, and output. The rates are relative estimates for this CPU class.
+A near tie within one percent favors fewer copies. No trajectory,
+material name, timing feedback or previous SCF decision selects a case.
+The solver checks actual k weights, AO widths, grid hits and communication
+coverage. It can still divide the grid differently from the FFT owner.
+
+The grid search exits on the first supported point without allocating a
+coordinate vector. It retains the original order, norm and inclusive
+cutoff. Moving connection validation partitions disjoint entries before
+reducing the finite flag and maximum. Every k owner sees the same scale.

@@ -47,6 +47,40 @@ class LayoutTest(unittest.TestCase):
         self.assertIn(reason, result.stderr)
         return result.stderr
 
+    def test_periodic_support_and_cost_terms(self):
+        """Names, charge storage order and equivalent images cannot set the score."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "KPT").write_text("K_POINTS\n0\nGamma\n7 7 3 0 0 0\n")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("ABACUS_RT_")}
+            env["ABACUS_RT_MOVING_GAUGE_PROBE"] = "1"
+            text = BASE + "nbands 10\nnx 48\nny 48\necutwfc 80\nout_current 2\n"
+            (root / "INPUT").write_text(text)
+            (root / "basis.orb").write_text("Radius Cutoff(a.u.) 7\nNumber of Sorbital--> 2\n"
+                                           "Number of Porbital--> 2\nNumber of Dorbital--> 1\n")
+
+            def run(label, mode, point, nz, extra=""):
+                (root / "STRU").write_text(
+                    "ATOMIC_SPECIES\n%s 1 a.upf\nNUMERICAL_ORBITAL\nbasis.orb\n"
+                    "LATTICE_CONSTANT\n1\nLATTICE_VECTORS\n8 0 0\n2 7 0\n0 0 %d\n"
+                    "ATOMIC_POSITIONS\n%s\n%s\n0\n1\n0 0 %s 1 1 1\n" % (label, nz, mode, label, point))
+                (root / "INPUT").write_text(text + extra)
+                r = subprocess.run([sys.executable, "-B", str(LAYOUT), "32", "125"],
+                                   cwd=folder, env=env, universal_newlines=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+                self.assertEqual((root / "INPUT").read_text(), text + extra)
+                return r.stdout, r.stderr
+            ref = run("X", "Direct", .5, 28)
+            self.assertEqual(ref, run("Y", "Direct", 1.5, 28))
+            self.assertEqual(ref, run("Z", "Cartesian", 14, 28))
+            for key in ("joint workload AO=13", "active=0.50", "grid=", "fft=", "exchange=", "output="):
+                self.assertIn(key, ref[1])
+            self.assertIn("active=1.00", run("X", "Direct", .5, 10)[1])
+            self.assertNotEqual(ref[1], run("X", "Direct", .5, 28, "out_current_k 1\n")[1])
+            for param in ("bz 3", "mixing_tau 1"):
+                self.assertNotIn("joint workload", run("X", "Direct", .5, 28, param + "\n")[1])
+            self.assertNotIn("joint workload", run("X", "Direct", "NaN", 28)[1])
+
     def test_threshold(self):
         for extra, value, source, shape in [
             ("scf_thr 1e-10\ntd_scf_thr 1e-6", "1e-06", "td_scf_thr", "4 8"),
