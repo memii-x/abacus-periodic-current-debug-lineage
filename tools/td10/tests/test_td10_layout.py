@@ -81,6 +81,32 @@ class LayoutTest(unittest.TestCase):
                 self.assertNotIn("joint workload", run("X", "Direct", .5, 28, param + "\n")[1])
             self.assertNotIn("joint workload", run("X", "Direct", "NaN", 28)[1])
 
+    def test_support_is_independent_of_fft_axis(self):
+        # A slab normal to x, y or z has the same work but different slab traffic.
+        import runpy
+        model = runpy.run_path(str(LAYOUT))
+        volume = model["overlap_volume"]
+        self.assertAlmostEqual(volume(2, 1, .5), 4*3.141592653589793/3)
+        self.assertEqual(volume(1, 1, 2), 0.0)
+        self.assertAlmostEqual(volume(1, 1, 1), 5*3.141592653589793/12)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "a.orb").write_text("Radius Cutoff(a.u.) 6\nNumber of Sorbital--> 7\n")
+            inp = dict(orbital_dir=str(root), stru_file=str(root / "STRU"), ecutwfc="100")
+            vec = ["7 0 0", "2 6 0", "0 0 35"]
+            pos = [".7", ".4", ".48"]
+            runs = []
+            for _ in range(3):
+                (root / "STRU").write_text(
+                    "ATOMIC_SPECIES\nX 1 x\nNUMERICAL_ORBITAL\na.orb\nLATTICE_CONSTANT\n1\n"
+                    "LATTICE_VECTORS\n%s\nATOMIC_POSITIONS\nDirect\nX\n0\n2\n0 0 0\n%s\n"
+                    % ("\n".join(vec), " ".join(pos)))
+                runs.append(model["plane_work"](inp))
+                vec, pos = vec[1:]+vec[:1], pos[1:]+pos[:1]
+            self.assertNotEqual(runs[0][3], runs[1][3])
+            self.assertAlmostEqual(runs[0][2], runs[1][2], places=10)
+            self.assertAlmostEqual(runs[0][2], runs[2][2], places=10)
+
     def test_threshold(self):
         for extra, value, source, shape in [
             ("scf_thr 1e-10\ntd_scf_thr 1e-6", "1e-06", "td_scf_thr", "4 8"),

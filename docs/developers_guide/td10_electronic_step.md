@@ -142,10 +142,12 @@ Concurrent trajectories in one process are outside this contract.
 ## Single-node layout
 
 For ordinary moving scalar runs on site 125, td10-layout reads the same
-KPT and standard STRU/NAO headers as the run. For each z slice, sum
-orbital counts times the periodic disk areas divided by cell face area.
-The mean square estimates pair work. Concentration measures the need
-for redistribution, independent of FFT volume. Unknown inputs retain
+KPT and standard STRU/NAO headers as the run. The integral of squared AO
+support count is a sum of weighted sphere intersections over periodic
+atom images. This scalar is independent of the axis used to split the FFT.
+Disk areas along the FFT axis estimate the separate communication skew.
+An overly expensive image enumeration uses the existing fallback.
+Unknown inputs retain
 the conservative launcher. Fixed MPI/thread requests take precedence.
 
 For each feasible power-of-two team count the launcher scores k solves,
