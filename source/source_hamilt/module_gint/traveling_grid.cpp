@@ -8,6 +8,8 @@
 
 #include <array>
 #include <cmath>
+#include <cstdlib>
+#include <iostream>
 #include <stdexcept>
 
 namespace ModuleGint
@@ -124,6 +126,16 @@ TravelingGrid::TravelingGrid(const GintInfo& grid, const std::vector<TravelingRa
     {
         if (connection_only && channel != Connection) { continue; }
         data_->integrals[channel].reset(new Bank(grid.get_hr<Complex>()));
+    }
+    bool zero_phase = true;
+    for (const auto& rate : rates)
+    {
+        zero_phase &= rate.velocity.norm2() == 0.0 && rate.acceleration.norm2() == 0.0;
+    }
+    if (zero_phase)
+    {
+        ModuleBase::timer::end("TravelingGrid", "TravelingGrid");
+        return;
     }
     data_->panels.resize(grid.get_bgrids_num());
     const UnitCell& cell = *grid.get_ucell();
@@ -261,26 +273,37 @@ void TravelingGrid::potential(const double* local_potential, Bank& destination) 
     if (data_->connection_only) { throw std::logic_error("Connection-only grid has no potential panels"); }
     auto result = data_->grid.get_hr<Complex>();
     const double volume = data_->grid.get_mgrid_volume();
+    int failed = 0;
 #pragma omp parallel for schedule(dynamic)
     for (int b = 0; b < static_cast<int>(data_->panels.size()); ++b)
     {
-        const auto& panel = data_->panels[b];
-        const int points = static_cast<int>(panel.indices.size());
-        std::vector<double> weights(points);
-        for (int g = 0; g < points; ++g) { weights[g] = local_potential[panel.indices[g]]; }
-        for (const auto& right : panel.atoms)
+        try
         {
-            Values base;
-            Values delta;
-            weight(right, weights, base, delta);
-            for (const auto& left : panel.atoms)
+            const auto& panel = data_->panels[b];
+            const int points = static_cast<int>(panel.indices.size());
+            std::vector<double> weights(points);
+            for (int g = 0; g < points; ++g) { weights[g] = local_potential[panel.indices[g]]; }
+            for (const auto& right : panel.atoms)
             {
-                Values values(left.width * right.width);
-                difference(left.width, right.width, points, left.base, left.delta, base, delta, volume, values);
-                accumulate(result, left, right, values);
+                Values base;
+                Values delta;
+                weight(right, weights, base, delta);
+                for (const auto& left : panel.atoms)
+                {
+                    Values values(left.width * right.width);
+                    difference(left.width, right.width, points, left.base, left.delta, base, delta, volume, values);
+                    accumulate(result, left, right, values);
+                }
             }
         }
+        catch (const std::exception&)
+        {
+#pragma omp atomic write
+            failed = 1;
+        }
     }
+    Parallel_Reduce::reduce_all(failed);
+    if (failed) { throw std::runtime_error("Failed to integrate traveling local potential"); }
     hr_gint_to_hR(result, destination);
     ModuleBase::timer::end("TravelingGrid", "potential");
 }
@@ -293,7 +316,8 @@ void TravelingGrid::density(const Bank& complex_density, double* local_density) 
     grid_density.push_back(data_->grid.get_hr<Complex>());
     std::vector<Bank*> source(1, const_cast<Bank*>(&complex_density));
     dm_2d_to_gint(data_->grid, source, grid_density);
-#pragma omp parallel for schedule(dynamic)
+    double integrated_increment = 0.0;
+#pragma omp parallel for schedule(dynamic) reduction(+:integrated_increment)
     for (int b = 0; b < static_cast<int>(data_->panels.size()); ++b)
     {
         const auto& panel = data_->panels[b];
@@ -322,9 +346,35 @@ void TravelingGrid::density(const Bank& complex_density, double* local_density) 
                         }
                     }
                     local_density[panel.indices[g]] += value;
+                    integrated_increment += value;
                 }
             }
         }
+    }
+    if (std::getenv("ABACUS_RT_TRAVELING_AUDIT"))
+    {
+        integrated_increment *= data_->grid.get_mgrid_volume();
+        const auto& overlap = *data_->integrals[Overlap];
+        double contracted_increment = 0.0;
+        for (int i = 0; i < overlap.size_atom_pairs(); ++i)
+        {
+            const auto& pair = overlap.get_atom_pair(i);
+            for (int r = 0; r < pair.get_R_size(); ++r)
+            {
+                const auto* dm = grid_density[0].find_matrix(pair.get_atom_i(), pair.get_atom_j(), pair.get_R_index(r));
+                if (!dm) { continue; }
+                const auto* s = pair.get_pointer(r);
+                for (int j = 0; j < pair.get_size(); ++j)
+                {
+                    contracted_increment += (dm->get_pointer()[j] * s[j]).real();
+                }
+            }
+        }
+        Parallel_Reduce::reduce_all(integrated_increment);
+        Parallel_Reduce::reduce_all(contracted_increment);
+        std::cout << "RT_TRAVELING_CHARGE grid=" << integrated_increment
+                  << " metric=" << contracted_increment
+                  << " error=" << std::abs(integrated_increment - contracted_increment) << std::endl;
     }
     ModuleBase::timer::end("TravelingGrid", "density");
 }

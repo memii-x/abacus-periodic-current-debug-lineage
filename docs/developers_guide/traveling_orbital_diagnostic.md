@@ -33,6 +33,12 @@ velocity receives the matching momentum and nonlocal-commutator increments.
 Current 2's pre-existing electric propagation connection is retained for a
 controlled readout comparison; it is not reinterpreted as the physical velocity.
 
+`ABACUS_RT_TRAVELING_AUDIT=1` reports the unnormalized phase density increment
+integrated over the native grid and the independent DMR/overlap-increment
+contraction. Each MPI rank prints the same reduced result. The slab layout is
+checked before sampling. Exactly zero velocity and acceleration bypass sampling
+with zero correction banks; this does not approximate a small nonzero phase.
+
 Force and total-energy reporting are not corrected-model observables; nuclei
 must remain prescribed. Do not resume a production calculation from this
 diagnostic's checkpoint without validating the changed representation and history.

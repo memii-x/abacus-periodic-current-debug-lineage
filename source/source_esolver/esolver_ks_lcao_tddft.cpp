@@ -1015,6 +1015,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
         {
             throw std::invalid_argument("Traveling AO diagnostic requires scalar native-slab operators");
         }
+        const auto& mesh = *this->pw_rhod;
+        if (!this->gint_info_->matches_native_slab(mesh.nx, mesh.ny, mesh.nz,
+                                                  mesh.startz_current, mesh.nplane, this->chr.nrxx))
+        {
+            throw std::invalid_argument("Traveling AO grid differs from the native charge slab");
+        }
         auto images = scalar->getSR()->get_ijr_info();
         if (this->td_mg_) { images = this->td_mg_->midpoint_images(); }
         td_p->update_traveling_orbitals(ucell, this->pv, *scalar->getSR(), *scalar->getHR(),
