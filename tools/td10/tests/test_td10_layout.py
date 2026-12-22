@@ -73,7 +73,7 @@ class LayoutTest(unittest.TestCase):
             ref = run("X", "Direct", .5, 28)
             self.assertEqual(ref, run("Y", "Direct", 1.5, 28))
             self.assertEqual(ref, run("Z", "Cartesian", 14, 28))
-            for key in ("joint workload AO=13", "active=0.50", "grid=", "fft=", "exchange=", "output=", "entries=", "banks="):
+            for key in ("joint workload AO=13", "active=0.50", "setup=", "grid=", "fft=", "exchange=", "output=", "entries=", "banks="):
                 self.assertIn(key, ref[1])
             self.assertIn("active=1.00", run("X", "Direct", .5, 10)[1])
             self.assertNotEqual(ref[1], run("X", "Direct", .5, 28, "out_current_k 1\n")[1])
@@ -112,6 +112,16 @@ class LayoutTest(unittest.TestCase):
             self.assertAlmostEqual(runs[0][2], runs[2][2], places=10)
             self.assertEqual(runs[0][-1], runs[1][-1])
             self.assertEqual(runs[0][-1], runs[2][-1])
+
+    def test_grid_setup_parallelism(self):
+        import runpy
+        setup = runpy.run_path(str(LAYOUT))["grid_setup"]
+        # Two singleton types cannot share an OpenMP loop. Multiple
+        # images of the same atom stay with its owner.
+        singletons = [(1, 2.5), (1, 2.5)]
+        self.assertEqual(setup(singletons, 1024, 4, 1), setup(singletons, 1024, 4, 8))
+        self.assertEqual(setup(singletons, 1024, 8, 4), setup([(2, 2.5)], 1024, 4, 8))
+        self.assertEqual(setup([(8, 2.5)], 1024, 4, 2), setup([(8, 2.5)], 1024, 2, 4))
 
     def test_periodic_matrix_entries(self):
         import runpy

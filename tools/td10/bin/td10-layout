@@ -225,6 +225,7 @@ def plane_work(inp):
     factor = {"CARTESIAN": scale, "CARTESIAN_ANGSTROM": 1.889727, "CARTESIAN_AU": 1.0}
     pos += 1
     basis = 0
+    groups = []
     sites = []
     remaining = dict(types)
     while remaining:
@@ -243,6 +244,7 @@ def plane_work(inp):
             if not all(math.isfinite(x) for x in xyz):
                 return None
             sites.append((width, radius, tuple(x % 1 for x in xyz)))
+        groups.append((count, 4*math.pi*radius**3/(3*abs(volume))))
         basis += count*width
         pos += count
     slices = min(mesh[2], 96)
@@ -261,7 +263,16 @@ def plane_work(inp):
     if not 0 < mean2 < 1.e15:
         return None
     active = sum(x > 0 for x in profile)/slices
-    return mesh, basis, mean2, active, max(profile)**2/zwork, any(w not in (13, 27) for w, r in types.values()), entries
+    extended = any(w not in (13, 27) for w, r in types.values())
+    return mesh, basis, mean2, active, max(profile)**2/zwork, extended, groups, entries
+
+
+def grid_setup(groups, grid, ranks, workers):
+    """GintInfo visits types sequentially, parallelizing atoms within a type."""
+    # Expected point-image visits along the local critical path. The
+    # support volume may span many cells. Common replicated work cancels.
+    rounds = sum(math.ceil(count/workers)*coverage for count, coverage in groups)
+    return grid*rounds/(ranks*1.e8)
 
 
 def joint_teams(cores, inp, nk, threshold):
@@ -281,7 +292,7 @@ def joint_teams(cores, inp, nk, threshold):
         facts = plane_work(inp)
         if not facts:
             return None
-        (nx, ny, nz), n, mean2, active, skew, extended, entries = facts
+        (nx, ny, nz), n, mean2, active, skew, extended, groups, entries = facts
         if not bands <= n:
             return None
         # Full-zone occupied CN solves, two grid contractions per full map,
@@ -307,6 +318,7 @@ def joint_teams(cores, inp, nk, threshold):
         buffers = history_imports + 2*maps + readout + 2*force
         io = nk*(int(each) + (n*bands/(4096*archive) if archive else 0))
         scores = []
+        threaded = os.getenv('ABACUS_RT_ATOMS', 'threads') == 'threads'
         for ranks in (2, 4, 8, 16):
             threads = cores//ranks
             if nk < ranks or nz < ranks or bands < (4 if ranks >= 8 else 2):
@@ -326,6 +338,7 @@ def joint_teams(cores, inp, nk, threshold):
             # well. Wider teams have fewer independent blocks per worker.
             team = 1 + .005*threads + .025*max(0, threads-8)
             real = realwork/(cores*32.e9)*team*(1+.15*(planes-1))
+            setup = grid_setup(groups, grid, ranks, threads if threaded else 1)
             fft = fftwork/(cores*5.e7)*planes*(1+.03*threads)
             # A replicated real operator has R-1 remote copies across the
             # node. Use an effective pack/collect/unpack rate, distinct
@@ -334,16 +347,16 @@ def joint_teams(cores, inp, nk, threshold):
             slabs = active*grid/1.e8*(ranks/4)**.7*(1+.12*min(4, skew-1))
             move = banks + slabs
             output = io*(.00004 + .00010/ranks)
-            scores.append((k+real+fft+move+output, ranks, k, real, fft, move, output))
+            scores.append((k+setup+real+fft+move+output, ranks, k, setup, real, fft, move, output))
         if not scores:
             return None
         # Near a tie, keep fewer replicated operator banks. Scores are
         # ordered by increasing ranks and are only engineering estimates.
         floor = min(scores)[0]
         best = next(row for row in scores if row[0] <= 1.01*floor)
-        for total, r, k, real, fft, move, output in scores:
-            print("TD10: cost rank=%d k=%.4g grid=%.4g fft=%.4g exchange=%.4g output=%.4g total=%.4g"
-                  % (r, k, real, fft, move, output, total), file=sys.stderr)
+        for total, r, k, setup, real, fft, move, output in scores:
+            print("TD10: cost rank=%d k=%.4g setup=%.4g grid=%.4g fft=%.4g exchange=%.4g output=%.4g total=%.4g"
+                  % (r, k, setup, real, fft, move, output, total), file=sys.stderr)
         return best[1], "joint workload AO=%d mesh=%dx%dx%d active=%.2f peak/mean=%.2f pairs=%.6g entries=%d banks=%.2f" % (
             n, nx, ny, nz, active, skew, mean2, entries, buffers)
     except (ValueError, KeyError, IndexError, OSError, ZeroDivisionError, OverflowError):

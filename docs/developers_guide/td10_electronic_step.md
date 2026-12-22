@@ -179,3 +179,11 @@ The effective 8 GB/s for packing, collecting and unpacking on this node
 is a cost estimate. The model does not change the actual communication
 schedule. Rank choice is limited to eligible scalar workloads, and the
 explicit layout still overrides the estimate.
+
+The setup term models the local portion of GintInfo::init_atoms_.
+Types run sequentially. Within one type each atom owns all its images.
+For each type the expected grid visits per rank therefore scale with
+the number of atom batches and the support volume divided by the cell
+volume. The effective rate for the layout-dependent part is about
+100 million point-image visits per second on the development node.
+The estimate ignores common work such as walking nonlocal blocks.
