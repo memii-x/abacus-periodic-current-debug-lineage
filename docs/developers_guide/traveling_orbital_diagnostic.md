@@ -42,6 +42,11 @@ The geometric slab check is independent of automatic scalar planning, which is
 disabled in this diagnostic. A planner eligibility predicate is not a layout
 predicate.
 
+The phase-density increment uses two complex matrix products and a pointwise
+contraction. Its three bilinear terms are retained separately, including the
+quadratic increment; no Hermiticity or small-phase approximation is used.
+Rectangular complex-block tests compare against a long-double scalar contraction.
+
 Force and total-energy reporting are not corrected-model observables; nuclei
 must remain prescribed. Do not resume a production calculation from this
 diagnostic's checkpoint without validating the changed representation and history.

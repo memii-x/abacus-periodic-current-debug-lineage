@@ -7,6 +7,12 @@ abacus_disable_feature_definitions(__ROCM)
 if(ENABLE_LCAO)
 
 AddTest(
+  TARGET MODULE_LCAO_traveling_density
+  LIBS parameter base device
+  SOURCES test_traveling_density.cpp ../traveling_density.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_traveling_phase
   LIBS parameter base device
   SOURCES test_traveling_phase.cpp ../traveling_phase.cpp

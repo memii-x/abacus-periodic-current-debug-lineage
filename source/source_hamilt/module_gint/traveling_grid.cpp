@@ -1,4 +1,5 @@
 #include "traveling_grid.h"
+#include "traveling_density.h"
 #include "traveling_phase.h"
 #include "gint_common.h"
 #include "gint_info.h"
@@ -317,40 +318,43 @@ void TravelingGrid::density(const Bank& complex_density, double* local_density) 
     std::vector<Bank*> source(1, const_cast<Bank*>(&complex_density));
     dm_2d_to_gint(data_->grid, source, grid_density);
     double integrated_increment = 0.0;
+    int failed = 0;
 #pragma omp parallel for schedule(dynamic) reduction(+:integrated_increment)
     for (int b = 0; b < static_cast<int>(data_->panels.size()); ++b)
     {
-        const auto& panel = data_->panels[b];
-        const int points = static_cast<int>(panel.indices.size());
-        for (const auto& left : panel.atoms)
+        try
         {
-            for (const auto& right : panel.atoms)
+            const auto& panel = data_->panels[b];
+            const int points = static_cast<int>(panel.indices.size());
+            std::vector<double> increments(points, 0.0);
+            Values scratch;
+            for (const auto& left : panel.atoms)
             {
-                const Image image = right.image - left.image;
-                const auto* block = grid_density[0].find_matrix(left.atom, right.atom, image);
-                if (!block) { continue; }
-                const auto* dm = block->get_pointer();
-                for (int g = 0; g < points; ++g)
+                for (const auto& right : panel.atoms)
                 {
-                    double value = 0.0;
-                    for (int i = 0; i < left.width; ++i)
-                    {
-                        const int li = g * left.width + i;
-                        for (int j = 0; j < right.width; ++j)
-                        {
-                            const int rj = g * right.width + j;
-                            const Complex increment = std::conj(left.delta[li]) * right.base[rj]
-                                + std::conj(left.base[li]) * right.delta[rj]
-                                + std::conj(left.delta[li]) * right.delta[rj];
-                            value += (dm[i * right.width + j] * increment).real();
-                        }
-                    }
-                    local_density[panel.indices[g]] += value;
-                    integrated_increment += value;
+                    const Image image = right.image - left.image;
+                    const auto* block = grid_density[0].find_matrix(left.atom, right.atom, image);
+                    if (!block) { continue; }
+                    const auto* dm = block->get_pointer();
+                    traveling_density_increment(left.width, right.width, points,
+                        left.base.data(), left.delta.data(), right.base.data(), right.delta.data(),
+                        dm, scratch, increments.data());
                 }
             }
+            for (int g = 0; g < points; ++g)
+            {
+                local_density[panel.indices[g]] += increments[g];
+                integrated_increment += increments[g];
+            }
+        }
+        catch (const std::exception&)
+        {
+#pragma omp atomic write
+            failed = 1;
         }
     }
+    Parallel_Reduce::reduce_all(failed);
+    if (failed) { throw std::runtime_error("Failed to contract traveling orbital density"); }
     if (std::getenv("ABACUS_RT_TRAVELING_AUDIT"))
     {
         integrated_increment *= data_->grid.get_mgrid_volume();

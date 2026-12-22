@@ -14,6 +14,7 @@ list(APPEND objects
     gint_vl_mgga_n4.cpp
     gint_rho.cpp
     traveling_grid.cpp
+    traveling_density.cpp
     traveling_phase.cpp
     gint_drho.cpp
     gint_tau.cpp

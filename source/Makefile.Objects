@@ -349,6 +349,7 @@ OBJS_GINT=batch_biggrid.o\
       gint_prec_ctrl.o\
       gint_rho.o\
       traveling_grid.o\
+      traveling_density.o\
       traveling_phase.o\
       gint_drho.o\
       gint_tau.o\
