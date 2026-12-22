@@ -1,4 +1,6 @@
 #include "trial_plan.h"
+#include "source_hamilt/module_gint/panel_response.h"
+#include "source_io/module_ctrl/scf_output.h"
 #include "zone_policy.h"
 #include "native_restart_contract.h"
 
@@ -123,9 +125,38 @@ TrialAction classify_trial(bool field, bool field_usable, bool panel, bool panel
     return TrialAction::Full;
 }
 
+void TrialSchedule::reserve_readers(const Input_para& input, int limit)
+{
+    // The energy breakdown is due even without band and charge files.
+    // The per-rank restart consumes rho on every completed iteration.
+    const ModuleIO::ScfOutput output(input);
+    first_reader = std::min(limit, output.first_report());
+    if (input.restart_save) { first_reader = 1; }
+#ifdef __MLALGO
+    if (input.deepks_out_labels > 0 && input.deepks_out_freq_elec > 0)
+    {
+        first_reader = std::min(first_reader, input.deepks_out_freq_elec);
+    }
+#endif
+}
+
 bool TrialSchedule::preview(int iteration, int limit, bool fallback) const
 {
-    return ready && iteration < full_at && iteration < limit && !fallback;
+    return ready && permits_proposal(iteration) && iteration < full_at && iteration < limit && !fallback;
+}
+
+Evaluation TrialSchedule::request(int iteration, int limit, bool fallback, bool field_ready) const
+{
+    if (preview(iteration, limit, fallback))
+    {
+        const bool panel = ModuleGint::PanelResponse::use_increment(iteration, limit, sequence);
+        return panel ? Evaluation::Panel : Evaluation::Anchor;
+    }
+    if (field_ready && iteration == 1 && permits_proposal(iteration) && !fallback)
+    {
+        return Evaluation::Field;
+    }
+    return Evaluation::Full;
 }
 
 bool TrialSchedule::continue_after(const TrialPlan& plan, int iteration, double residual,

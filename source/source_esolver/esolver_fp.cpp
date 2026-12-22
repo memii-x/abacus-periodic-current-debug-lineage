@@ -1,4 +1,5 @@
 #include "esolver_fp.h"
+#include "source_io/module_ctrl/scf_output.h"
 #include <stdexcept>
 
 #include "source_base/tool_quit.h"
@@ -330,7 +331,8 @@ void ESolver_FP::iter_finish(UnitCell& ucell, const int istep, int& iter, bool& 
     //! output charge density in G-space, or if available, kinetic energy density in G-space
     if (this->inp_->out_chg[0] != -1)
     {
-        if (iter % this->inp_->out_freq_elec == 0 || iter == this->inp_->scf_nmax || conv_esolver)
+        const ModuleIO::ScfOutput report(*this->inp_);
+        if (report.due(iter, conv_esolver))
         {
             for (int is = 0; is < this->inp_->nspin; is++)
             {

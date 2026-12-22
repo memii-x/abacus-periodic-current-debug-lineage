@@ -1,4 +1,5 @@
 #include "elecstate.h"
+#include "source_io/module_ctrl/scf_output.h"
 #include "occupy.h"
 #include "source_base/formatter.h"
 #include "source_base/global_variable.h"
@@ -201,7 +202,8 @@ void print_etot(const Magnetism& magnet,
     std::vector<double> energies_Ry;
     std::vector<double> energies_eV;
 
-    if ((iter % inp.out_freq_elec == 0) || converged || iter == inp.scf_nmax)
+    const ModuleIO::ScfOutput report(inp);
+    if (report.due(iter, converged))
     {
         int n_order = std::max(0, Occupy::gaussian_type);
 

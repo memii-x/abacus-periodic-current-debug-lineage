@@ -10,6 +10,7 @@
 #include "source_lcao/module_rt/ionic_substeps.h"
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_lcao/module_rt/trial_plan.h"
+#include "source_io/module_ctrl/scf_output.h"
 #include "source_base/parallel_comm.h"
 #include "source_io/module_energy/rt_eig_stream.h"
 #include "source_io/module_wf/wfc_nao_tar.h"
@@ -44,6 +45,9 @@ TEST(TrialPlanTest, FallbackAndLastIterationRequireCompleteMaps)
 {
     using namespace module_rt;
     TrialSchedule schedule;
+    Input_para input;
+    input.out_freq_elec = 5;
+    schedule.reserve_readers(input, 4);
     schedule.ready = true;
     EXPECT_FALSE(schedule.preview(2, 4, true));
     EXPECT_FALSE(schedule.preview(2, 2, false));
@@ -55,6 +59,39 @@ TEST(TrialPlanTest, FallbackAndLastIterationRequireCompleteMaps)
     EXPECT_EQ(TrialAction::Field, classify_trial(true, true, false, true));
     EXPECT_EQ(TrialAction::Panel, classify_trial(false, true, true, true));
     EXPECT_EQ(TrialAction::Full, classify_trial(false, true, false, false));
+}
+
+TEST(TrialPlanTest, ScheduledReadersAndWritersAgreeBeforeAndAfterMixing)
+{
+    Input_para input;
+    input.scf_nmax = 4;
+    for (int frequency : {1, 2, 3, 4, 5})
+    {
+        input.out_freq_elec = frequency;
+        const ModuleIO::ScfOutput writer(input);
+        module_rt::TrialSchedule schedule;
+        schedule.ready = true;
+        schedule.reserve_readers(input, 4);
+        using module_rt::Evaluation;
+        EXPECT_EQ(schedule.may_overlap_backup(4), frequency >= 4);
+        EXPECT_EQ(schedule.request(2, 4, false, false), frequency > 2 ? Evaluation::Panel : Evaluation::Full);
+        EXPECT_EQ(schedule.request(4, 4, false, false), Evaluation::Full);
+        for (int iter = 1; iter <= 4; ++iter)
+        {
+            const bool due = iter % frequency == 0 || iter == 4;
+            EXPECT_EQ(writer.due(iter, false), due);
+            EXPECT_TRUE(writer.due(iter, true));
+            EXPECT_EQ(schedule.preview(iter, 4, false), iter < frequency && iter < 4);
+            if (due) { EXPECT_FALSE(schedule.permits_proposal(iter)); }
+        }
+        schedule.ready = false;
+        EXPECT_EQ(schedule.request(1, 4, false, true), frequency > 1 ? Evaluation::Field : Evaluation::Full);
+    }
+    module_rt::TrialSchedule restart;
+    input.restart_save = true;
+    restart.reserve_readers(input, 4);
+    EXPECT_FALSE(restart.permits_proposal(1));
+    EXPECT_FALSE(restart.may_overlap_backup(4));
 }
 
 TEST(TrialPlanTest, PredictionChangesOnlyTheNextInput)

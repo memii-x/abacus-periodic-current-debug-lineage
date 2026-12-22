@@ -1236,6 +1236,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
     auto* secants = work.secants;
     auto& plan = work.plan;
     auto& schedule = work.schedule;
+    schedule.reserve_readers(input, this->maxniter);
+    const bool panel_window = schedule.permits_proposal(2);
     work.checks.step = this->totstep;
     // The sampled spinor path retains precedence. An ordinary SCF seed
     // requires neither an onsite projection nor a static bias.
@@ -1277,7 +1279,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
         // history in control. Do not change explicit predictor choices.
         local_seed = can_fit && conservative && input.nspin == 1
             && module_rt::zone_policy::host_trial_occupations(input.smearing_method, prepared_drift, frozen_drift)
-            && !input.scf_os_stop && input.out_freq_elec > 4
+            && !input.scf_os_stop
             && !options.fit_override() && !options.check.get()
             && this->pw_rhod->nplane > 0
             && module_rt::zone_policy::motion(true, true, prediction) == module_rt::zone_policy::Motion::Predict;
@@ -1301,7 +1303,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
         const int affordable = module_rt::zone_policy::interior_budget(
             this->pw_rhod->nxyz, this->scf_thr, this->maxniter);
         const bool reducible = ModuleGint::PeriodicTrial::thin_axes(this->pw_rhod->nx, this->pw_rhod->ny);
-        const bool prefer_interior = time_seed && reducible && input.estep_per_md > 1
+        const bool prefer_interior = panel_window && time_seed && reducible && input.estep_per_md > 1
             && !options.custom_grid();
         bool matched = false;
 #ifdef __MPI
@@ -1328,7 +1330,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
         votes.offer(V::Contracting, mobile && options.scf.is("contracting"));
         votes.offer(V::Drift, local_drift);
         votes.offer(V::ReuseDrift, local_drift && !input.shg_imag_time && !input.dft_plus_u && reuse_fit);
-        votes.offer(V::HostTrials, local_host);
+        votes.offer(V::HostTrials, local_host && panel_window);
         votes.offer(V::TimeSeed, time_seed);
         votes.offer(V::OneInterior, prefer_interior && affordable >= 1);
         votes.offer(V::TwoInterior, prefer_interior && affordable >= 2);
@@ -1383,7 +1385,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
             int use_native = choose_fit && !prefer_grid && !input.scf_os_stop
                 && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
                 && !options.slab && !options.check.get()
-                && !options.grid && input.out_freq_elec > 4
+                && !options.grid && panel_window
                 && this->maxniter >= 3 && !pw.gamma_only && pw.npw > 0
                 && pw.nx >= 4 && pw.ny >= 4 && pw.nz >= 4
                 && pw.nx % 2 == 0 && pw.ny % 2 == 0 && pw.nz % 2 == 0
@@ -1409,7 +1411,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
             if (prefer_grid) { request = "residual"; }
             const bool allow = (mobile || single_fit) && !input.scf_os_stop && input.symmetry == "-1"
                 && !input.td_kpoint_symmetry && !input.td_fixed_sewing_frame
-                && input.out_freq_elec > 4 && !work.predictor && request;
+                && panel_window && !work.predictor && request;
             const char* study = options.fit.get();
             if (prefer_grid) { study = "field_reuse"; }
             const bool blocking = (mobile || single_fit) && plan.channels() && study;
@@ -1776,6 +1778,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
     const bool predict_field = window && !restored && window->ready();
     const double tone = predict_field
         ? module_rt::time_density::coefficient(input.td_gauss_freq.front(), input.td_dt) : 0.0;
+#else
+    const bool predict_field = false;
 #endif
     int proposal_count = 0;
     bool last_proposal = false;
@@ -1790,8 +1794,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         this->iter_init(ucell, totstep, iter); // From ESolver_KS_LCAO
 
 
+        using Evaluation = module_rt::Evaluation;
+        const auto evaluation = schedule.request(iter, this->maxniter, direct_step.fallback(), predict_field);
 #ifdef __MPI
-        const bool request_field = predict_field && iter == 1 && iter < this->maxniter;
+        const bool request_field = evaluation == Evaluation::Field;
         ModuleGint::LocalFieldTrial field(window, request_field, tone);
         auto* field_grid = window ? this->gint_info_.get() : nullptr;
         if (restored)
@@ -1816,8 +1822,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         // 4) Use Hamiltonian to obtain charge density
         // Bracket only the Hamiltonian and charge builds. No grid state
         // leaks into a force, output callback, restart or a new geometry.
-        const bool preview = schedule.preview(iter, this->maxniter, direct_step.fallback());
-        const bool panel = preview && ModuleGint::PanelResponse::use_increment(iter, this->maxniter, schedule.sequence);
+        const bool panel = evaluation == Evaluation::Panel;
+        const bool preview = panel || evaluation == Evaluation::Anchor;
         work.panel_response.begin(panel);
         bool field_prediction = false;
         bool field_usable = true;
@@ -1935,8 +1941,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
         {
             // A paired checkpoint writes a private file. Keep replay,
             // setup and periodic unconverged SCF output synchronous.
-            const bool accepted = action == Action::Full && this->drho < this->scf_thr
-                && input.out_freq_elec >= this->maxniter;
+            const bool overlap_candidate = action == Action::Full && this->drho < this->scf_thr
+                && schedule.may_overlap_backup(this->maxniter);
             const bool interior = (plan.contracting() || plan.host_trials()) && input.out_freq_td > 0
                 && totstep % input.out_freq_td != 0;
             bool paired = false;
@@ -1944,7 +1950,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_trial_step(
             paired = !save_spins && state_actions[1] && estep + 1 == estep_max && this->scf_ene_thr <= 0.0
                 && input.dft_functional == "pbe" && !options.rhog;
 #endif
-            module_charge::ChargeWriteScope::Permit permit(accepted && (interior || paired), paired);
+            module_charge::ChargeWriteScope::Permit permit(overlap_candidate && (interior || paired), paired);
             auto* trial_update = schedule.update_for(action, plan, direct_step, field_guess);
             this->finish_rt_trial(ucell, totstep, estep, estep_max, iter, conv_esolver, endpoint_directory,
                                   defer_endpoint, trial_update);

@@ -94,8 +94,16 @@ struct TrialPlan
 enum class TrialAction { Retry, Field, Panel, Full };
 TrialAction classify_trial(bool field, bool field_usable, bool panel, bool panel_complete);
 
+enum class Evaluation { Full, Anchor, Panel, Field };
+
 struct TrialSchedule
 {
+    // A panel sequence cannot bridge a requested full result. Time
+    // extrapolation of the SCF input has no such restriction.
+    void reserve_readers(const Input_para& input, int limit);
+    bool permits_proposal(int iteration) const { return iteration < first_reader; }
+    bool may_overlap_backup(int limit) const { return first_reader >= limit; }
+    Evaluation request(int iteration, int limit, bool fallback, bool field_ready) const;
     int full_at = 5;
     int interior = 0;
     bool sequence = false;
@@ -109,6 +117,9 @@ struct TrialSchedule
     module_charge::DirectDensity* update_for(TrialAction action, const TrialPlan& plan,
                                              module_charge::DirectDensity& regular,
                                              module_charge::DirectDensity& guess) const;
+
+  private:
+    int first_reader = 0;
 };
 } // namespace module_rt
 #endif

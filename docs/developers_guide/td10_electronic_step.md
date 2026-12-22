@@ -16,3 +16,19 @@ synchronous reader and before the next trial.
 In the collinear RT_CURRENT record, wave_gather=0 counts an avoided
 wave redistribution. The import timer also includes matrix transfers.
 No new INPUT or environment option is required.
+
+## Ordinary SCF readers
+
+The TD schedule reserves complete evaluations from the first required
+report through the end of the SCF loop. A projected sequence depends on
+its initial reference and is not resumed across a report. A time-density
+seed remains a legal initial guess even when every iteration is visible.
+Each requested field or panel attempt still counts against scf_nmax.
+
+Band output before mixing, charge backup from rho_save and the energy
+breakdown after mixing share ScfOutput. Each uses its own convergence
+flag at its original point. Per-rank restart_save reads rho every round.
+Even without band or charge files, periodic energy details are due.
+An early convergence can only come from a full map. An async backup
+permit governs scheduling of the write, never its due date. The electronic
+clock for WFC and the committed MD generation remain separate.

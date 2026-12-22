@@ -1,4 +1,5 @@
 #include <chrono>
+#include "source_io/module_ctrl/scf_output.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -326,7 +327,8 @@ void ESolver_KS::finish_ks_trial(UnitCell& ucell, int istep, int& iter,
     // 1.2) print out eigenvalues and occupations
     if (this->inp_->out_band[0])
     {
-        if (iter % this->inp_->out_freq_elec == 0 || iter == this->inp_->scf_nmax || conv_esolver)
+        const ModuleIO::ScfOutput report(*this->inp_);
+        if (report.due(iter, conv_esolver))
         {
             ModuleIO::write_eig_iter(this->pelec->ekb,
                                      this->pelec->wg,
