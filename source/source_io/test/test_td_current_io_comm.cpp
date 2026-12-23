@@ -747,6 +747,7 @@ TEST(CurrentCommutator, HybridElectricFieldStrippedFromCommutatorCurrent)
 
     // 1. Host strip_hybrid_potential_hr restores exact physical H_0 current.
     hamilt::HContainer<C> stripped(heff);
+    stripped.add(heff);
     ModuleIO::strip_hybrid_potential_hr(cell, sc, positions, e_ry, stripped);
     const auto j_stripped = eval_ref(stripped);
     for (int k = 0; k < 2; ++k)
