@@ -275,4 +275,37 @@ TEST(PauliPanel, WeightedPotentialUsesLocalMeshAndAccumulates)
         EXPECT_DOUBLE_EQ(destination[24], 1);
     }
 }
+
+TEST(PauliPanel, SkipsInactiveAtomsAndReusesCachedKernelsAcrossCalls)
+{
+    PanelTile t = tile();
+    t.potential.erase(
+        std::remove_if(t.potential.begin(), t.potential.end(), [](const ModuleGint::PanelPair& pair) {
+            return pair.right == 0;
+        }),
+        t.potential.end());
+    const double a[] = {1.0, 5.0, 2.0};
+    const double b[] = {-2.0, 0.0, 4.0};
+    const double c[] = {3.0, 9.0, 0.5};
+    const double d[] = {4.0, -5.0, 0.0};
+    const double* v[] = {a, b, c, d};
+    for (bool jit : {false, true})
+    {
+        PauliPanel panel;
+        std::vector<double> first(28, 0.0);
+        std::vector<double> second(28, 0.0);
+        panel.potential(t, v, 0.5, first.data(), jit);
+        panel.potential(t, v, 0.5, second.data(), jit);
+        EXPECT_EQ(first, second);
+        for (int s = 0; s < 4; ++s)
+        {
+            EXPECT_DOUBLE_EQ(first[16 + s], 3.0 * 11.0 * 0.5 * v[s][0]);
+            EXPECT_DOUBLE_EQ(first[20 + s], 7.0 * 11.0 * 0.5 * v[s][0]);
+        }
+        for (int i = 0; i < 16; ++i)
+        {
+            EXPECT_DOUBLE_EQ(first[i], 0.0);
+        }
+    }
+}
 }

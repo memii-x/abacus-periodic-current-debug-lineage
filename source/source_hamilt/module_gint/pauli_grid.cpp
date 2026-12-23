@@ -27,6 +27,10 @@ using Bank = PauliGrid::Bank;
 
 void report(const char* kind, std::size_t calls, std::size_t dispatched)
 {
+    if (std::getenv("ABACUS_RT_GRID_TRACE") == nullptr)
+    {
+        return;
+    }
     std::ostringstream record;
     record << "RT_GRID " << kind << " pairs=" << calls << " dispatched=" << dispatched << '\n';
     std::cout << record.str();
@@ -374,20 +378,30 @@ void PauliGrid::potential(const std::vector<const double*>& v, double dr3, std::
     {
         for (int spin = 0; spin < 4; ++spin) { src[spin] = sample->work.data() + spin * n; }
     }
-    std::vector<std::vector<double>> partial;
+    std::vector<std::vector<double>>& partial = partial_workspace_;
     std::size_t dispatched = 0;
 #pragma omp parallel reduction(+ : dispatched)
     {
 #pragma omp single
         {
+            const int thread_count =
 #ifdef _OPENMP
-            partial.resize(omp_get_num_threads());
+                omp_get_num_threads();
 #else
-            partial.resize(1);
+                1;
 #endif
+            if (static_cast<int>(partial.size()) != thread_count)
+            {
+                partial.resize(thread_count);
+            }
         }
-        auto& output = partial[worker()];
-        output.resize(4 * potential_span_);
+        std::vector<double>& output = partial[worker()];
+        const std::size_t output_size = 4 * potential_span_;
+        if (output.size() != output_size)
+        {
+            output.resize(output_size);
+        }
+        std::fill(output.begin(), output.end(), 0.0);
         PauliPanel panel;
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < static_cast<int>(tiles_.size()); ++i)

@@ -178,7 +178,15 @@ bool panel_density_13(const PanelTile& tile, const double* dm, double* work, dou
 
 namespace
 {
-bool multiply(bool transpose, int m, int n, int k, const double* a, const double* b, double* c, bool jit)
+bool multiply(bool transpose,
+              int m,
+              int n,
+              int k,
+              const double* a,
+              const double* b,
+              double* c,
+              bool jit,
+              std::array<PauliPanel::KernelSlot, PauliPanel::kernel_cache_size>& cache)
 {
     // The contiguous four-channel side is the leading dimension. Only
     // the second operand is transposed in the local potential integral.
@@ -186,10 +194,27 @@ bool multiply(bool transpose, int m, int n, int k, const double* a, const double
 #ifdef ABACUS_GINT_XSMM
     if (jit)
     {
-        const auto shape = libxsmm_create_gemm_shape(m, n, k, m, ldb, m, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64,
-                                                      LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64);
-        const auto flags = transpose ? LIBXSMM_GEMM_FLAG_TRANS_B : LIBXSMM_GEMM_FLAG_NONE;
-        const auto fn = libxsmm_dispatch_gemm(shape, flags, LIBXSMM_GEMM_PREFETCH_NONE);
+        const std::uint64_t key = (static_cast<std::uint64_t>(transpose ? 1U : 0U) << 60)
+                                  | (static_cast<std::uint64_t>(m) << 40)
+                                  | (static_cast<std::uint64_t>(n) << 20)
+                                  | static_cast<std::uint64_t>(k);
+        const std::size_t bucket = static_cast<std::size_t>((key * 11400714819323198485ULL) >> 56);
+        PauliPanel::KernelSlot& slot = cache[bucket];
+        libxsmm_gemmfunction fn = nullptr;
+        if (slot.key == key)
+        {
+            fn = reinterpret_cast<libxsmm_gemmfunction>(slot.fn);
+        }
+        else
+        {
+            const libxsmm_gemm_shape shape = libxsmm_create_gemm_shape(
+                m, n, k, m, ldb, m, LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64,
+                LIBXSMM_DATATYPE_F64, LIBXSMM_DATATYPE_F64);
+            const libxsmm_bitfield flags = transpose ? LIBXSMM_GEMM_FLAG_TRANS_B : LIBXSMM_GEMM_FLAG_NONE;
+            fn = libxsmm_dispatch_gemm(shape, flags, LIBXSMM_GEMM_PREFETCH_NONE);
+            slot.key = key;
+            slot.fn = reinterpret_cast<void*>(fn);
+        }
         if (fn)
         {
             libxsmm_gemm_param p{};
@@ -200,6 +225,8 @@ bool multiply(bool transpose, int m, int n, int k, const double* a, const double
             return true;
         }
     }
+#else
+    (void)cache;
 #endif
     BlasConnector::gemm_cm('N', transpose ? 'T' : 'N', m, n, k, 1.0, a, m, b, ldb, 1.0, c, m);
     return false;
@@ -311,77 +338,135 @@ void PauliPanel::density(const PanelTile& tile, const double* dm, double* const*
 {
     // Reinterpret a 2*ni by 2*nj native block as ni by 4*nj. The first
     // half contains alternating charge and x, the second half y and z.
-    const auto& orbitals = tile.orbitals;
+    const std::vector<double>& orbitals = tile.orbitals;
     std::size_t p = 0;
+    const std::size_t pair_count = tile.density.size();
     for (int j = 0; j < static_cast<int>(tile.atoms.size()); ++j)
     {
+        std::size_t p_end = p;
+        int min_row = tile.rows;
+        int max_row = 0;
+        while (p_end < pair_count && tile.density[p_end].right == j)
+        {
+            const PanelPair& pair = tile.density[p_end];
+            if (pair.rows > 0)
+            {
+                min_row = std::min(min_row, pair.first);
+                max_row = std::max(max_row, pair.first + pair.rows);
+            }
+            ++p_end;
+        }
+        if (min_row >= max_row)
+        {
+            p = p_end;
+            continue;
+        }
         const PanelAtom& aj = tile.atoms[j];
         const int n = aj.width;
         const int stride = 4 * n;
-        product.assign(tile.rows*stride, 0.0);
-        while (p < tile.density.size() && tile.density[p].right == j)
+        const std::size_t needed = static_cast<std::size_t>(tile.rows) * static_cast<std::size_t>(stride);
+        if (product.size() < needed)
         {
-            const auto& pair = tile.density[p++];
-            const auto& ai = tile.atoms[pair.left];
-            const double* x = orbitals.data()+ai.start*tile.rows+pair.first*ai.width;
-            dispatched += multiply(false, stride, pair.rows, ai.width, dm+4*pair.offset, x,
-                     product.data()+pair.first*stride, jit);
+            product.resize(needed);
         }
-        for (int k = 0; k < tile.rows; ++k)
+        std::fill_n(product.data() + static_cast<std::size_t>(min_row) * stride,
+                    static_cast<std::size_t>(max_row - min_row) * stride,
+                    0.0);
+        while (p < p_end)
         {
-            const double* a = orbitals.data()+aj.start*tile.rows+k*n;
-            const double* y = product.data()+k*stride;
-            double v0 = 0;
-            double vx = 0;
-            double vy = 0;
-            double vz = 0;
+            const PanelPair& pair = tile.density[p++];
+            if (pair.rows <= 0)
+            {
+                continue;
+            }
+            const PanelAtom& ai = tile.atoms[pair.left];
+            const double* x = orbitals.data() + ai.start * tile.rows + pair.first * ai.width;
+            dispatched += multiply(false, stride, pair.rows, ai.width, dm + 4 * pair.offset, x,
+                                   product.data() + pair.first * stride, jit, kernel_cache);
+        }
+        for (int k = min_row; k < max_row; ++k)
+        {
+            const double* a = orbitals.data() + aj.start * tile.rows + k * n;
+            const double* y = product.data() + k * stride;
+            double v0 = 0.0;
+            double vx = 0.0;
+            double vy = 0.0;
+            double vz = 0.0;
             for (int t = 0; t < n; ++t)
             {
-                v0 += a[t]*y[2*t];
-                vx += a[t]*y[2*t+1];
-                vy += a[t]*y[2*n+2*t];
-                vz += a[t]*y[2*n+2*t+1];
+                const double at = a[t];
+                v0 += at * y[2 * t];
+                vx += at * y[2 * t + 1];
+                vy += at * y[2 * n + 2 * t];
+                vz += at * y[2 * n + 2 * t + 1];
             }
             const int q = tile.index[k];
-            rho[0][q] += 2*v0;
-            rho[1][q] += 2*vx;
-            rho[2][q] += 2*vy;
-            rho[3][q] += 2*vz;
+            rho[0][q] += 2.0 * v0;
+            rho[1][q] += 2.0 * vx;
+            rho[2][q] += 2.0 * vy;
+            rho[3][q] += 2.0 * vz;
         }
     }
 }
 
 void PauliPanel::potential(const PanelTile& tile, const double* const* v, double dr3, double* target, bool jit)
 {
-    const auto& orbitals = tile.orbitals;
+    const std::vector<double>& orbitals = tile.orbitals;
     std::size_t p = 0;
+    const std::size_t pair_count = tile.potential.size();
     for (int j = 0; j < static_cast<int>(tile.atoms.size()); ++j)
     {
-        const auto& aj = tile.atoms[j];
+        std::size_t p_end = p;
+        int min_row = tile.rows;
+        int max_row = 0;
+        while (p_end < pair_count && tile.potential[p_end].right == j)
+        {
+            const PanelPair& pair = tile.potential[p_end];
+            if (pair.rows > 0)
+            {
+                min_row = std::min(min_row, pair.first);
+                max_row = std::max(max_row, pair.first + pair.rows);
+            }
+            ++p_end;
+        }
+        if (min_row >= max_row)
+        {
+            p = p_end;
+            continue;
+        }
+        const PanelAtom& aj = tile.atoms[j];
         const int n = aj.width;
         const int stride = 4 * n;
-        product.resize(tile.rows*stride);
-        for (int k = 0; k < tile.rows; ++k)
+        const std::size_t needed = static_cast<std::size_t>(tile.rows) * static_cast<std::size_t>(stride);
+        if (product.size() < needed)
+        {
+            product.resize(needed);
+        }
+        for (int k = min_row; k < max_row; ++k)
         {
             const int q = tile.index[k];
-            const double* phi = orbitals.data()+aj.start*tile.rows+k*n;
+            const double* phi = orbitals.data() + aj.start * tile.rows + k * n;
             for (int s = 0; s < 4; ++s)
             {
-                double* y = product.data()+k*stride+s*n;
-                const double value = v[s][q]*dr3;
+                double* y = product.data() + k * stride + s * n;
+                const double value = v[s][q] * dr3;
                 for (int t = 0; t < n; ++t)
                 {
-                    y[t] = phi[t]*value;
+                    y[t] = phi[t] * value;
                 }
             }
         }
-        while (p < tile.potential.size() && tile.potential[p].right == j)
+        while (p < p_end)
         {
-            const auto& pair = tile.potential[p++];
-            const auto& ai = tile.atoms[pair.left];
-            const double* x = orbitals.data()+ai.start*tile.rows+pair.first*ai.width;
-            dispatched += multiply(true, stride, ai.width, pair.rows, product.data()+pair.first*stride, x,
-                     target+4*pair.offset, jit);
+            const PanelPair& pair = tile.potential[p++];
+            if (pair.rows <= 0)
+            {
+                continue;
+            }
+            const PanelAtom& ai = tile.atoms[pair.left];
+            const double* x = orbitals.data() + ai.start * tile.rows + pair.first * ai.width;
+            dispatched += multiply(true, stride, ai.width, pair.rows, product.data() + pair.first * stride, x,
+                                   target + 4 * pair.offset, jit, kernel_cache);
         }
     }
 }
@@ -389,23 +474,30 @@ void PauliPanel::potential(const PanelTile& tile, const double* const* v, double
 void panel_merge_block(const std::vector<std::vector<double>>& partial, double* const* target,
                        int rows, int cols, std::size_t offset, std::size_t reverse, std::size_t size)
 {
+    const std::size_t base = 4 * offset;
+    const bool has_reverse = reverse != size;
+    const std::size_t rev_base = has_reverse ? 4 * reverse : 0;
     for (int i = 0; i < rows; ++i)
     {
         for (int s = 0; s < 4; ++s)
         {
             double* result = target[s] + i * cols;
-            for (int j = 0; j < cols; ++j)
+            std::fill_n(result, cols, 0.0);
+            const std::size_t fwd_row = base + static_cast<std::size_t>(4 * i + s) * cols;
+            for (const std::vector<double>& v : partial)
             {
-                double value = 0;
-                for (const auto& v : partial)
+                const double* src = v.data() + fwd_row;
+                for (int j = 0; j < cols; ++j)
                 {
-                    value += v[4 * offset + (4 * i + s) * cols + j];
-                    if (reverse != size)
+                    result[j] += src[j];
+                }
+                if (has_reverse)
+                {
+                    for (int j = 0; j < cols; ++j)
                     {
-                        value += v[4 * reverse + (4 * j + s) * rows + i];
+                        result[j] += v[rev_base + static_cast<std::size_t>(4 * j + s) * rows + i];
                     }
                 }
-                result[j] = value;
             }
         }
     }

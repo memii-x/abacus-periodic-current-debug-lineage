@@ -1,8 +1,10 @@
 #ifndef MODULE_GINT_PAULI_PANEL_H
 #define MODULE_GINT_PAULI_PANEL_H
 
-#include <vector>
+#include <array>
 #include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace ModuleGint
 {
@@ -50,6 +52,13 @@ struct PanelTile
 // layout, not the originating block-cyclic wavefunction layout.
 struct PauliPanel
 {
+    struct KernelSlot
+    {
+        std::uint64_t key = 0;
+        void* fn = nullptr;
+    };
+    static constexpr std::size_t kernel_cache_size = 256;
+    std::array<KernelSlot, kernel_cache_size> kernel_cache{};
     std::vector<double> product;
     std::size_t dispatched = 0;
     static void pack(PanelTile& tile, const double* phi);

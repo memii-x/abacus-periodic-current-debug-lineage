@@ -66,6 +66,7 @@ class PauliGrid
     std::vector<PanelTile> tiles_;
     std::vector<Block> blocks_;
     std::vector<Diagonal> diagonals_;
+    mutable std::vector<std::vector<double>> partial_workspace_;
 };
 }
 #endif

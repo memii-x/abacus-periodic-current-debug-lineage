@@ -75,10 +75,17 @@ struct Cache {
             start = ac::now();
         }
         double* buf=grid.get_wrapper();
+        const std::size_t take_size = take.size();
         if(delta.empty()){
-            for(std::size_t i=0;i<take.size();i++)buf[i]=full[take[i]];
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+            for(std::size_t i=0;i<take_size;i++)buf[i]=full[take[i]];
         }else{
-            for(std::size_t i=0;i<take.size();i++)buf[i]=full[take[i]]+delta[take[i]];
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+            for(std::size_t i=0;i<take_size;i++)buf[i]=full[take[i]]+delta[take[i]];
         }
         td+=ac::now()-start;rho_calls++;
         if(step.compare_grid()){
@@ -163,19 +170,33 @@ struct Cache {
         if(values.empty()){prepare_h(parts[0],dst);init+=ac::now()-start;start=ac::now();}
         for(int spin=0;spin<4;++spin){
             const double* src=parts[spin].get_wrapper();
-            for(int j=0;j<raw;++j)values[spin*raw+j]=send_from[j]<0?0.:src[send_from[j]];
+            double* dst_spin = values.data() + static_cast<std::size_t>(spin) * raw;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+            for(int j=0;j<raw;++j)dst_spin[j]=send_from[j]<0?0.:src[send_from[j]];
         }
         Parallel_Reduce::reduce_comm_in_place(values.data(), 4*raw, MPI_SUM, comm);
         std::vector<C> ref;
         if(check)ref.assign(dst.get_wrapper(),dst.get_wrapper()+dst.get_nnr());
         dst.set_zero();
-        for(const auto& b:h){
+        const std::size_t block_count = h.size();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for(std::size_t idx=0;idx<block_count;++idx){
+            const Target& b = h[idx];
             auto& a=dst.get_atom_pair(b.p);
-            auto* y=a.get_pointer(b.r);int p=b.offset;
-            for(int x=0;x<a.get_row_size();x+=2)for(int j=0;j<b.n;j+=2){
-                int l=place[p++];auto* z=y+x*b.n+j;
-                z[0]=C(values[l]+values[3*raw+l]);z[b.n+1]=C(values[l]-values[3*raw+l]);
-                z[1]=C(values[l+raw],-values[l+2*raw]);z[b.n]=std::conj(z[1]);
+            auto* y=a.get_pointer(b.r);
+            int p=b.offset;
+            const int row_size = a.get_row_size();
+            for(int x=0;x<row_size;x+=2)for(int j=0;j<b.n;j+=2){
+                int l=place[p++];
+                auto* z=y+x*b.n+j;
+                z[0]=C(values[l]+values[3*raw+l]);
+                z[b.n+1]=C(values[l]-values[3*raw+l]);
+                z[1]=C(values[l+raw],-values[l+2*raw]);
+                z[b.n]=std::conj(z[1]);
             }
         }
         th+=ac::now()-start;++h_calls;
