@@ -165,6 +165,15 @@ class Charge_Extra
         find_alpha_and_beta(natom, ofs_running, ofs_warning);
     }
 
+    void set_fixed_atomic_cache(const bool enable)
+    {
+        allow_fixed_atomic_cache_ = enable;
+        if (!enable)
+        {
+            rho_atom_cache_valid_ = false;
+        }
+    }
+
   private:
     int istep = 0; ///< the current step
     int pot_order; ///< the specified charge extrapolation method
@@ -181,6 +190,44 @@ class Charge_Extra
 
     double alpha; ///< parameter used in the second order extrapolation
     double beta;  ///< coefficient for the third delta_rho contribution
+
+    bool allow_fixed_atomic_cache_ = false;
+    bool rho_atom_cache_valid_ = false;
+    int cached_nspin_ = 0;
+    int cached_nrxx_ = 0;
+    int cached_nx_ = 0;
+    int cached_ny_ = 0;
+    int cached_nz_ = 0;
+    int cached_startz_ = 0;
+    int cached_nplane_ = 0;
+    int cached_ntype_ = 0;
+    int cached_nat_ = 0;
+    int cached_npw_ = 0;
+    double cached_omega_ = 0.0;
+    double cached_nelec_ = 0.0;
+    int cached_test_charge_ = 0;
+    bool cached_domag_ = false;
+    bool cached_domag_z_ = false;
+    bool cached_has_float_data_ = false;
+    const UnitCell* cached_ucell_ = nullptr;
+    const ModulePW::PW_Basis* cached_rhopw_ = nullptr;
+    const Structure_Factor* cached_sf_ = nullptr;
+    ModuleBase::Matrix3 cached_latvec_{};
+    std::vector<ModuleBase::Vector3<double>> cached_positions_;
+    std::vector<double> cached_mag_state_;
+    std::vector<std::vector<double>> cached_rho_atom_;
+
+    bool matches_atomic_cache(const UnitCell& ucell,
+                              const ModulePW::PW_Basis& rhopw,
+                              const Structure_Factor* sf,
+                              const AtomicRhoCfg& atomic_rho_cfg,
+                              bool check_float_flag,
+                              bool has_float_data) const;
+    void populate_atomic_cache(const UnitCell& ucell,
+                               const ModulePW::PW_Basis& rhopw,
+                               const Structure_Factor* sf,
+                               const AtomicRhoCfg& atomic_rho_cfg,
+                               bool has_float_data);
 
     /**
      * @brief determine alpha and beta

@@ -67,6 +67,7 @@ void Charge_Extra::Init_CE(const int& nspin, const int& natom, const int& nrxx, 
 
     alpha = 1.0;
     beta  = 0.0;
+    rho_atom_cache_valid_ = false;
 }
 
 void Charge_Extra::extrapolate_charge(
@@ -168,25 +169,50 @@ void Charge_Extra::extrapolate_charge(
         }
     }
 
-    sf->setup(&ucell, *Pgrid, &rhopw, has_float_data);
-    std::vector<std::vector<double>> rho_atom(this->nspin,
-        std::vector<double>(rhopw.nrxx));
-    std::vector<double*> rho_atom_ptr(this->nspin);
-    for (int is = 0; is < this->nspin; is++)
+    const bool reuse_geometry = allow_fixed_atomic_cache_
+        && matches_atomic_cache(ucell, rhopw, sf, atomic_rho_cfg, true, has_float_data);
+    if (!reuse_geometry)
     {
-        rho_atom_ptr[is] = rho_atom[is].data();
+        sf->setup(&ucell, *Pgrid, &rhopw, has_float_data);
+        if (allow_fixed_atomic_cache_)
+        {
+            populate_atomic_cache(ucell, rhopw, sf, atomic_rho_cfg, has_float_data);
+        }
+        else
+        {
+            rho_atom_cache_valid_ = false;
+            std::vector<std::vector<double>> rho_atom(this->nspin, std::vector<double>(rhopw.nrxx));
+            std::vector<double*> rho_atom_ptr(this->nspin);
+            for (int is = 0; is < this->nspin; is++)
+            {
+                rho_atom_ptr[is] = rho_atom[is].data();
+            }
+            module_charge::atomic_rho(this->nspin, ucell.omega, rho_atom_ptr.data(),
+                                      sf->strucFac, ucell, &rhopw, atomic_rho_cfg);
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) schedule(static, 512)
+#endif
+            for (int is = 0; is < this->nspin; is++)
+            {
+                for (int ir = 0; ir < rhopw.nrxx; ir++)
+                {
+                    chr->rho[is][ir] /= ucell.omega;
+                    chr->rho[is][ir] += rho_atom[is][ir];
+                }
+            }
+            ModuleBase::timer::end("Charge_Extra", "extrapolate_charge");
+            return;
+        }
     }
-    module_charge::atomic_rho(this->nspin, ucell.omega, rho_atom_ptr.data(),
-        sf->strucFac, ucell, &rhopw, atomic_rho_cfg);
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) schedule(static, 512)
 #endif
     for (int is = 0; is < this->nspin; is++)
     {
-        for(int ir=0; ir<rhopw.nrxx; ir++)
+        for (int ir = 0; ir < rhopw.nrxx; ir++)
         {
             chr->rho[is][ir] /= ucell.omega;
-            chr->rho[is][ir] += rho_atom[is][ir];
+            chr->rho[is][ir] += cached_rho_atom_[is][ir];
         }
     }
 
@@ -291,15 +317,37 @@ void Charge_Extra::update_delta_rho(const UnitCell& ucell,
     }
 
     // obtain the difference between chr->rho and atomic_rho
-    std::vector<std::vector<double>> rho_atom(this->nspin,
-        std::vector<double>(rhopw.nrxx));
-    std::vector<double*> rho_atom_ptr(this->nspin);
-    for (int is = 0; is < this->nspin; is++)
+    if (!allow_fixed_atomic_cache_)
     {
-        rho_atom_ptr[is] = rho_atom[is].data();
+        rho_atom_cache_valid_ = false;
+        std::vector<std::vector<double>> rho_atom(this->nspin, std::vector<double>(rhopw.nrxx));
+        std::vector<double*> rho_atom_ptr(this->nspin);
+        for (int is = 0; is < this->nspin; is++)
+        {
+            rho_atom_ptr[is] = rho_atom[is].data();
+        }
+        module_charge::atomic_rho(this->nspin, ucell.omega, rho_atom_ptr.data(),
+                                  sf->strucFac, ucell, &rhopw, atomic_rho_cfg);
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) schedule(static, 512)
+#endif
+        for (int is = 0; is < this->nspin; is++)
+        {
+            for (int ir = 0; ir < rhopw.nrxx; ir++)
+            {
+                delta_rho3[is][ir] = delta_rho2[is][ir];
+                delta_rho2[is][ir] = delta_rho1[is][ir];
+                delta_rho1[is][ir] = chr->rho[is][ir] - rho_atom[is][ir];
+                delta_rho1[is][ir] *= ucell.omega;
+            }
+        }
+        return;
     }
-    module_charge::atomic_rho(this->nspin, ucell.omega, rho_atom_ptr.data(),
-        sf->strucFac, ucell, &rhopw, atomic_rho_cfg);
+
+    if (!matches_atomic_cache(ucell, rhopw, sf, atomic_rho_cfg, false, false))
+    {
+        populate_atomic_cache(ucell, rhopw, sf, atomic_rho_cfg, cached_has_float_data_);
+    }
 
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) schedule(static, 512)
@@ -310,11 +358,158 @@ void Charge_Extra::update_delta_rho(const UnitCell& ucell,
         {
             delta_rho3[is][ir] = delta_rho2[is][ir];
             delta_rho2[is][ir] = delta_rho1[is][ir];
-            delta_rho1[is][ir] = chr->rho[is][ir] - rho_atom[is][ir];
+            delta_rho1[is][ir] = chr->rho[is][ir] - cached_rho_atom_[is][ir];
             delta_rho1[is][ir] *= ucell.omega;
         }
     }
     return;
+}
+
+bool Charge_Extra::matches_atomic_cache(const UnitCell& ucell,
+                                        const ModulePW::PW_Basis& rhopw,
+                                        const Structure_Factor* sf,
+                                        const AtomicRhoCfg& atomic_rho_cfg,
+                                        const bool check_float_flag,
+                                        const bool has_float_data) const
+{
+    if (!allow_fixed_atomic_cache_ || !rho_atom_cache_valid_ || sf == nullptr
+        || sf != cached_sf_ || &ucell != cached_ucell_ || &rhopw != cached_rhopw_)
+    {
+        return false;
+    }
+    if (cached_nspin_ != this->nspin || cached_nrxx_ != rhopw.nrxx
+        || cached_nx_ != rhopw.nx || cached_ny_ != rhopw.ny || cached_nz_ != rhopw.nz
+        || cached_startz_ != rhopw.startz_current || cached_nplane_ != rhopw.nplane
+        || cached_ntype_ != ucell.ntype || cached_nat_ != ucell.nat
+        || cached_npw_ != rhopw.npw || cached_omega_ != ucell.omega
+        || cached_nelec_ != atomic_rho_cfg.nelec
+        || cached_test_charge_ != atomic_rho_cfg.test_charge
+        || cached_domag_ != atomic_rho_cfg.domag
+        || cached_domag_z_ != atomic_rho_cfg.domag_z)
+    {
+        return false;
+    }
+    if (check_float_flag && cached_has_float_data_ != has_float_data)
+    {
+        return false;
+    }
+    if (sf->strucFac.nr != ucell.ntype || sf->strucFac.nc != rhopw.npw)
+    {
+        return false;
+    }
+    if (cached_latvec_ != ucell.latvec)
+    {
+        return false;
+    }
+    if (static_cast<int>(cached_positions_.size()) != ucell.nat)
+    {
+        return false;
+    }
+    std::size_t mag_index = 0;
+    int iat = 0;
+    for (int it = 0; it < ucell.ntype; ++it)
+    {
+        const Atom& atom = ucell.atoms[it];
+        const double start_mag = static_cast<std::size_t>(it) < ucell.magnet.start_mag.size()
+                                     ? ucell.magnet.start_mag[it]
+                                     : 0.0;
+        if (mag_index >= cached_mag_state_.size() || cached_mag_state_[mag_index++] != start_mag)
+        {
+            return false;
+        }
+        for (int ia = 0; ia < atom.na; ++ia)
+        {
+            if (cached_positions_[iat] != atom.tau[ia])
+            {
+                return false;
+            }
+            const double mag_val = static_cast<std::size_t>(ia) < atom.mag.size() ? atom.mag[ia] : 0.0;
+            const ModuleBase::Vector3<double> mloc = static_cast<std::size_t>(ia) < atom.m_loc_.size()
+                                                         ? atom.m_loc_[ia]
+                                                         : ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+            const double ang1 = static_cast<std::size_t>(ia) < atom.angle1.size() ? atom.angle1[ia] : 0.0;
+            const double ang2 = static_cast<std::size_t>(ia) < atom.angle2.size() ? atom.angle2[ia] : 0.0;
+            if (mag_index + 6 > cached_mag_state_.size()
+                || cached_mag_state_[mag_index++] != mag_val
+                || cached_mag_state_[mag_index++] != mloc.x
+                || cached_mag_state_[mag_index++] != mloc.y
+                || cached_mag_state_[mag_index++] != mloc.z
+                || cached_mag_state_[mag_index++] != ang1
+                || cached_mag_state_[mag_index++] != ang2)
+            {
+                return false;
+            }
+            ++iat;
+        }
+    }
+    return iat == ucell.nat && mag_index == cached_mag_state_.size();
+}
+
+void Charge_Extra::populate_atomic_cache(const UnitCell& ucell,
+                                         const ModulePW::PW_Basis& rhopw,
+                                         const Structure_Factor* sf,
+                                         const AtomicRhoCfg& atomic_rho_cfg,
+                                         const bool has_float_data)
+{
+    cached_rho_atom_.assign(this->nspin, std::vector<double>(rhopw.nrxx, 0.0));
+    std::vector<double*> rho_atom_ptr(this->nspin);
+    for (int is = 0; is < this->nspin; ++is)
+    {
+        rho_atom_ptr[is] = cached_rho_atom_[is].data();
+    }
+    module_charge::atomic_rho(this->nspin, ucell.omega, rho_atom_ptr.data(),
+                              sf->strucFac, ucell, &rhopw, atomic_rho_cfg);
+
+    cached_nspin_ = this->nspin;
+    cached_nrxx_ = rhopw.nrxx;
+    cached_nx_ = rhopw.nx;
+    cached_ny_ = rhopw.ny;
+    cached_nz_ = rhopw.nz;
+    cached_startz_ = rhopw.startz_current;
+    cached_nplane_ = rhopw.nplane;
+    cached_ntype_ = ucell.ntype;
+    cached_nat_ = ucell.nat;
+    cached_npw_ = rhopw.npw;
+    cached_omega_ = ucell.omega;
+    cached_nelec_ = atomic_rho_cfg.nelec;
+    cached_test_charge_ = atomic_rho_cfg.test_charge;
+    cached_domag_ = atomic_rho_cfg.domag;
+    cached_domag_z_ = atomic_rho_cfg.domag_z;
+    cached_has_float_data_ = has_float_data;
+    cached_ucell_ = &ucell;
+    cached_rhopw_ = &rhopw;
+    cached_sf_ = sf;
+    cached_latvec_ = ucell.latvec;
+    cached_positions_.resize(ucell.nat);
+    cached_mag_state_.clear();
+    cached_mag_state_.reserve(static_cast<std::size_t>(ucell.ntype) + 6U * static_cast<std::size_t>(ucell.nat));
+    int iat = 0;
+    for (int it = 0; it < ucell.ntype; ++it)
+    {
+        const Atom& atom = ucell.atoms[it];
+        const double start_mag = static_cast<std::size_t>(it) < ucell.magnet.start_mag.size()
+                                     ? ucell.magnet.start_mag[it]
+                                     : 0.0;
+        cached_mag_state_.push_back(start_mag);
+        for (int ia = 0; ia < atom.na; ++ia)
+        {
+            cached_positions_[iat] = atom.tau[ia];
+            const double mag_val = static_cast<std::size_t>(ia) < atom.mag.size() ? atom.mag[ia] : 0.0;
+            const ModuleBase::Vector3<double> mloc = static_cast<std::size_t>(ia) < atom.m_loc_.size()
+                                                         ? atom.m_loc_[ia]
+                                                         : ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+            const double ang1 = static_cast<std::size_t>(ia) < atom.angle1.size() ? atom.angle1[ia] : 0.0;
+            const double ang2 = static_cast<std::size_t>(ia) < atom.angle2.size() ? atom.angle2[ia] : 0.0;
+            cached_mag_state_.push_back(mag_val);
+            cached_mag_state_.push_back(mloc.x);
+            cached_mag_state_.push_back(mloc.y);
+            cached_mag_state_.push_back(mloc.z);
+            cached_mag_state_.push_back(ang1);
+            cached_mag_state_.push_back(ang2);
+            ++iat;
+        }
+    }
+    rho_atom_cache_valid_ = (iat == ucell.nat);
 }
 
 } // namespace module_charge

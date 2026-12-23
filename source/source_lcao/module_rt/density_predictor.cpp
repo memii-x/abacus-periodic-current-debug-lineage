@@ -13,12 +13,18 @@ namespace module_rt
 {
 std::unique_ptr<DensityPredictor> DensityPredictor::request(bool compatible)
 {
+    return request_auto(compatible, false);
+}
+
+std::unique_ptr<DensityPredictor> DensityPredictor::request_auto(bool compatible, bool automatic)
+{
     const char* option = std::getenv("ABACUS_RT_PREDICT");
     const char* zone = std::getenv("ABACUS_RT_ZONE");
-    const bool enabled = compatible && zone && std::string(zone) == "feedback";
-    const std::string mode = option ? option : "";
+    const bool feedback_zone = zone != nullptr && std::string(zone) == "feedback";
+    const bool enabled = compatible && (feedback_zone || automatic);
+    const std::string mode = option != nullptr ? option : "";
     const bool trace = enabled && mode == "trace";
-    const bool predict = enabled && mode == "joint";
+    const bool predict = enabled && (mode == "joint" || (option == nullptr && automatic));
     int flags[] = {trace, predict, !trace && !predict};
     Parallel_Reduce::reduce_all(flags, 3);
     if (flags[2] || (flags[0] && flags[1]))
@@ -103,9 +109,12 @@ bool DensityPredictor::apply(int step, const View& guess) const
     }
     const auto extrapolate = [&](double* out, std::size_t first, std::size_t n)
     {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
         for (std::size_t j = 0; j < n; ++j)
         {
-            const auto i = first + j;
+            const std::size_t i = first + j;
             out[j] = c[i] + 3.0 * (a[i] - b[i]);
         }
     };

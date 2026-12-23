@@ -11,6 +11,7 @@ class DensityPredictor
 {
   public:
     static std::unique_ptr<DensityPredictor> request(bool compatible);
+    static std::unique_ptr<DensityPredictor> request_auto(bool compatible, bool automatic);
     explicit DensityPredictor(bool predict);
 
     struct View

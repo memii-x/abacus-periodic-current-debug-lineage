@@ -1124,6 +1124,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
                                                                PARAM.globalv.domag,
                                                                PARAM.globalv.domag_z,
                                                                charge_warning};
+        this->CE.set_fixed_atomic_cache(this->inp_->fixed_atoms && !ucell.cell_parameter_updated);
         this->CE.extrapolate_charge(&this->Pgrid,
                                     ucell,
                                     &this->chr,
@@ -1740,6 +1741,10 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::solve_rt_trials(
     };
     const auto occupation = [&]()
     {
+        if (!ModuleRT::uses_onsite_u_endpoint(*this->inp_))
+        {
+            return std::vector<double>{};
+        }
         const double energy = this->pelec->f_en.etot;
         return module_rt::capture_native_endpoint_dftu(ucell, this->kv, this->kv, *this->td_field_manager_,
             *this->dftu_, this->inp_->onsite_radius, energy).occupation;
@@ -2137,9 +2142,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::deliver_rt_endpoint(
 #endif
     if (predictor)
     {
-        const auto accepted_u = module_rt::capture_native_endpoint_dftu(
-            ucell, this->kv, this->kv, *this->td_field_manager_, *this->dftu_,
-            this->inp_->onsite_radius, this->pelec->f_en.etot).occupation;
+        std::vector<double> accepted_u;
+        if (ModuleRT::uses_onsite_u_endpoint(*this->inp_))
+        {
+            accepted_u = module_rt::capture_native_endpoint_dftu(
+                ucell, this->kv, this->kv, *this->td_field_manager_, *this->dftu_,
+                this->inp_->onsite_radius, this->pelec->f_en.etot).occupation;
+        }
         predictor->report(totstep, work.predicted, accepted_u);
         if (!readers.final_substep)
         {
@@ -2623,13 +2632,35 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     auto& interval = state.policy;
     auto& history = state.predictor;
     interval = sampling::Policy{};
-    if (istep <= 0 || estep_max < 4 || !ModuleRT::mobile_imaginary_rt(*this->inp_)) { return; }
-    const bool compatible = this->inp_->nspin == 4 && ModuleRT::uses_onsite_u_endpoint(*this->inp_);
+    if (istep <= 0) { return; }
+    const bool mobile_imag = ModuleRT::mobile_imaginary_rt(*this->inp_);
+    const bool ordinary_soc = ModuleRT::ordinary_soc_layout(*this->inp_);
+    if (!mobile_imag && !ordinary_soc) { return; }
+    if (mobile_imag && estep_max < 4) { return; }
+    if (ordinary_soc && estep_max < 2) { return; }
+    const bool compatible = mobile_imag
+        ? (this->inp_->nspin == 4 && ModuleRT::uses_onsite_u_endpoint(*this->inp_))
+        : (this->inp_->nspin == 4 && !this->inp_->berry_phase
+           && !module_rt::zone_policy::needs_matrix_output(*this->inp_)
+           && module_rt::zone_policy::standard_grid_outputs(*this->inp_)
+           && this->response_phase_ == ResponseWorkerPhase::Unprepared);
+    const char* zone = execution_->zone.get();
+    const bool automatic = (mobile_imag ? split : (split || !use_td_moving_gauge)) && execution_->automatic;
     // A fit to previously accepted D(R) is invalid after a basis change.
     // Instead the first full CN trial anchors a response at this geometry.
-    if (!split) { history = module_rt::DensityPredictor::request(compatible); }
-    const char* zone = execution_->zone.get();
-    const bool automatic = split && execution_->automatic;
+    if (!split)
+    {
+        if (mobile_imag)
+        {
+            history = module_rt::DensityPredictor::request(compatible);
+        }
+        else
+        {
+            const bool predict_compatible = compatible && estep_max >= 4
+                && !this->inp_->scf_os_stop && this->inp_->out_chg[0] != 2 && this->inp_->out_pot[0] != 3;
+            history = module_rt::DensityPredictor::request_auto(predict_compatible, automatic);
+        }
+    }
     const char* prediction = execution_->predict.get();
     const auto motion = module_rt::zone_policy::motion(split, automatic, prediction);
     const bool local = motion != module_rt::zone_policy::Motion::Disabled;
@@ -2637,10 +2668,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     const auto reuse = module_rt::zone_policy::interval_request(setting, automatic);
     const bool panel_grid = execution_->grid_mode.is("xsmm") || execution_->grid_mode.is("panel")
         || (!execution_->grid && automatic);
+    const bool spinor_layout = mobile_imag ? ModuleRT::imaginary_rt_layout(*this->inp_) : ordinary_soc;
     sampling::Support facts;
     facts.zone = compatible && (automatic || (zone && std::string(zone) == "feedback"))
                  && this->inp_->td_stype == 2 && this->inp_->device == "cpu"
-                 && ModuleRT::imaginary_rt_layout(*this->inp_) && !this->exx_info_.info_global.cal_exx
+                 && spinor_layout && !this->exx_info_.info_global.cal_exx
                  && !use_tensor && !use_lapack && (!use_td_moving_gauge || local)
                  && this->kv.get_nks() == this->kv.get_nkstot()
                  && std::is_same<TR, std::complex<double>>::value;
@@ -2672,8 +2704,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     {
         facts.paired_rows = false;
     }
-    facts.joint = (history && prediction && std::string(prediction) == "joint")
-                  || motion == module_rt::zone_policy::Motion::Predict;
+    facts.joint = mobile_imag
+                  && ((history && prediction && std::string(prediction) == "joint")
+                      || motion == module_rt::zone_policy::Motion::Predict);
     const int nk = this->kv.get_nks();
     sampling::Sample sample;
     if (facts.zone && facts.joint && facts.interval && facts.paired_grid && this->pelec->wg.nr == nk
@@ -3208,8 +3241,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         // exports to the host before lending storage to the endpoint readers.
         const auto& input = *this->inp_;
         const bool spatial = (input.nspin == 1 || input.nspin == 2) && !input.dft_plus_u;
-        const bool spinor = input.nspin == 4 && use_td_moving_gauge
-            && ((route.fast() && mobile) || ModuleRT::ordinary_soc_layout(input));
+        const bool spinor = input.nspin == 4
+            && ((route.fast() && mobile && use_td_moving_gauge)
+                || ModuleRT::ordinary_soc_layout(input));
         // Keep the file-backed owner export separate from trial eligibility.
         const bool frozen = input.init_wfc == "file"
             && module_rt::zone_policy::frozen_gaussian(input.smearing_method, input.nspin,
@@ -3427,6 +3461,21 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
             energy.eband = ModuleRT::endpoint_band_energy(this->pv, this->dmat.dm->get_dmk_vec(), blocks);
             route.old_energy=energy.eband;
             }
+            route.mark(9);
+        }
+        else if (route.fast())
+        {
+            const double t = ac::now();
+            const auto* hr = module_rt::complex_bank(hamilt_lcao->getHR());
+            ac::check(route.accepted() && route.map && hr != nullptr && route.q == istep && !replay,
+                      this->pv.comm(), "unexpected endpoint");
+            route.h.pairs = route.map->graph().pairs();
+            route.map->gather(*hr, route.h.values);
+            if (route.save_next)
+            {
+                route.local_h = route.map->values(*hr);
+            }
+            route.sparse_time = ac::now() - t;
             route.mark(9);
         }
         if ((onsite_dftu || this->inp_->shg_imag_time) && !replay)

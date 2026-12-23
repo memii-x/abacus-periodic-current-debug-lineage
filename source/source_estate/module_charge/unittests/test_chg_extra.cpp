@@ -41,6 +41,13 @@ Charge::~Charge()
 
 // mock for module_charge::atomic_rho to keep this unit test isolated
 // from the full PW basis implementation.
+namespace
+{
+int mock_atomic_rho_calls = 0;
+int mock_sf_setup_calls = 0;
+bool mock_atomic_rho_fill = false;
+} // namespace
+
 namespace module_charge
 {
 void atomic_rho(const int spin_number_need,
@@ -51,6 +58,19 @@ void atomic_rho(const int spin_number_need,
                 const ModulePW::PW_Basis* rhopw,
                 const AtomicRhoCfg& cfg)
 {
+    ++mock_atomic_rho_calls;
+    if (!mock_atomic_rho_fill)
+    {
+        return;
+    }
+    const double base = 0.5 * omega;
+    for (int is = 0; is < spin_number_need; ++is)
+    {
+        for (int ir = 0; ir < rhopw->nrxx; ++ir)
+        {
+            rho_in[is][ir] = base + 0.01 * is;
+        }
+    }
 }
 } // namespace module_charge
 
@@ -85,8 +105,13 @@ Structure_Factor::Structure_Factor()
 Structure_Factor::~Structure_Factor()
 {
 }
-void Structure_Factor::setup(const UnitCell*, const Parallel_Grid&, const ModulePW::PW_Basis*, const bool)
+void Structure_Factor::setup(const UnitCell* ucell_in, const Parallel_Grid&, const ModulePW::PW_Basis* pw_in, const bool)
 {
+    ++mock_sf_setup_calls;
+    if (ucell_in != nullptr && pw_in != nullptr)
+    {
+        this->strucFac.create(ucell_in->ntype, pw_in->npw);
+    }
 }
 
 /************************************************
@@ -369,4 +394,44 @@ TEST_F(ChargeExtraTest, FindAlphaAndBeta)
 
     EXPECT_DOUBLE_EQ(CE.get_alpha(), 1.0);
     EXPECT_DOUBLE_EQ(CE.get_beta(), 0.0);
+}
+
+TEST_F(ChargeExtraTest, FixedGeometryReusesAtomicRhoAndInvalidatesOnMove)
+{
+    mock_atomic_rho_calls = 0;
+    mock_sf_setup_calls = 0;
+    mock_atomic_rho_fill = true;
+    charge.rhopw->npw = 4;
+    sf.strucFac.create(ucell->ntype, charge.rhopw->npw);
+    ucell->omega = 2.0;
+    std::ofstream running;
+    std::ofstream warning;
+    Parallel_Grid grid;
+    const module_charge::AtomicRhoCfg cfg{8.0, 0, false, false, warning};
+    CE.Init_CE(nspin, ucell->nat, charge.rhopw->nrxx, "second-order");
+    CE.set_fixed_atomic_cache(true);
+
+    CE.update_delta_rho(*ucell, &charge, *charge.rhopw, &sf, cfg);
+    EXPECT_EQ(mock_atomic_rho_calls, 1);
+
+    CE.update_all_dis(*ucell);
+    CE.extrapolate_charge(&grid, *ucell, &charge, *charge.rhopw, &sf, running, warning, cfg, false);
+    EXPECT_EQ(mock_atomic_rho_calls, 1);
+    EXPECT_EQ(mock_sf_setup_calls, 0);
+
+    CE.update_delta_rho(*ucell, &charge, *charge.rhopw, &sf, cfg);
+    EXPECT_EQ(mock_atomic_rho_calls, 1);
+
+    // Changing local magnetization or moving an atom must invalidate the cache.
+    ucell->atoms[0].m_loc_[0].z += 0.25;
+    CE.update_delta_rho(*ucell, &charge, *charge.rhopw, &sf, cfg);
+    EXPECT_EQ(mock_atomic_rho_calls, 2);
+
+    ucell->atoms[0].tau[0].x += 0.1;
+    CE.update_all_dis(*ucell);
+    CE.extrapolate_charge(&grid, *ucell, &charge, *charge.rhopw, &sf, running, warning, cfg, false);
+    EXPECT_EQ(mock_atomic_rho_calls, 3);
+    EXPECT_EQ(mock_sf_setup_calls, 1);
+    CE.set_fixed_atomic_cache(false);
+    mock_atomic_rho_fill = false;
 }
