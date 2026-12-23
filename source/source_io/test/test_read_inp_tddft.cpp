@@ -853,5 +853,43 @@ TEST(ReadInpTDDFT, SpinorPolicyDecouplesMechanismsAcrossObservables)
     EXPECT_FALSE(sp::density_predictor(true, 20, false, false, false, 0, 0));    // open SCF state (+U/EXX/tau)
     EXPECT_FALSE(sp::zone_propagation(true, true, true, true, false, true));     // non-fixed occupations / ocp
     EXPECT_FALSE(sp::zone_propagation(true, true, true, true, true, false));     // +U / EXX / tau / deepks
-    EXPECT_FALSE(sp::zone_readout(true, true, true, true, false));               // +U
+    EXPECT_FALSE(sp::zone_readout(true, true, true, true, false));               // legacy +U (not in H(R))
+}
+
+TEST(ReadInpTDDFT, Batch2OperatorTraitsStaticOnsiteUAndPositiveSmearing)
+{
+    namespace zp = module_rt::zone_policy;
+    // Live XC traits: LDA (1) and GGA (2) without EXX/ked/Laplacian/mixing_tau pass;
+    // mGGA (3), hybrid (4), hybrid-mGGA (5), none (0), and any extra operator fail.
+    EXPECT_TRUE(zp::semilocal_operator(1, false, false, false, false));
+    EXPECT_TRUE(zp::semilocal_operator(2, false, false, false, false));
+    for (const int bad_type : {0, 3, 4, 5})
+    {
+        EXPECT_FALSE(zp::semilocal_operator(bad_type, false, false, false, false));
+    }
+    EXPECT_FALSE(zp::semilocal_operator(2, true, false, false, false));
+    EXPECT_FALSE(zp::semilocal_operator(2, false, true, false, false));
+    EXPECT_FALSE(zp::semilocal_operator(2, false, false, true, false));
+    EXPECT_FALSE(zp::semilocal_operator(2, false, false, false, true));
+
+    // Static onsite +U (dft_plus_u==1) vs legacy dft_plus_u==2 and stateful U modes.
+    EXPECT_TRUE(zp::static_onsite_u(1, false, 0.0, 0, false));
+    EXPECT_FALSE(zp::static_onsite_u(0, false, 0.0, 0, false));
+    EXPECT_FALSE(zp::static_onsite_u(2, false, 0.0, 0, false));
+    EXPECT_FALSE(zp::static_onsite_u(1, true, 0.0, 0, false));
+    EXPECT_FALSE(zp::static_onsite_u(1, false, 0.5, 0, false));
+    EXPECT_FALSE(zp::static_onsite_u(1, false, 0.0, 1, false));
+    EXPECT_FALSE(zp::static_onsite_u(1, false, 0.0, 0, true));
+
+    // Non-negative smearing allows Gaussian/FD/MV frozen positive weights; excludes MP.
+    for (const char* name : {"gauss", "gaussian", "fd", "fermi-dirac", "mv", "cold", "marzari-vanderbilt"})
+    {
+        EXPECT_TRUE(zp::nonnegative_smearing(name));
+        EXPECT_TRUE(zp::frozen_positive_smearing(name, 1, true, true));
+    }
+    for (const char* rejected : {"mp", "methfessel-paxton", "mp2", "fixed"})
+    {
+        EXPECT_FALSE(zp::nonnegative_smearing(rejected));
+        EXPECT_FALSE(zp::frozen_positive_smearing(rejected, 1, true, true));
+    }
 }

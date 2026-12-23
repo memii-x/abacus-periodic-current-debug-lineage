@@ -628,6 +628,37 @@ int main()
     assert(unused_edm(2, false));
     assert(!unused_edm(2, true));
     assert(!unused_edm(4, true));
+    // Live XC operator traits (1=LDA, 2=GGA) vs mGGA/hybrid/EXX/tau/Laplacian.
+    assert(semilocal_operator(1, false, false, false, false));
+    assert(semilocal_operator(2, false, false, false, false));
+    assert(!semilocal_operator(0, false, false, false, false));
+    assert(!semilocal_operator(3, false, false, false, false));
+    assert(!semilocal_operator(4, false, false, false, false));
+    assert(!semilocal_operator(5, false, false, false, false));
+    assert(!semilocal_operator(2, true, false, false, false));
+    assert(!semilocal_operator(2, false, true, false, false));
+    assert(!semilocal_operator(2, false, false, true, false));
+    assert(!semilocal_operator(2, false, false, false, true));
+    // Static onsite DFT+U (dft_plus_u==1) vs legacy dft_plus_u==2 and stateful U options.
+    assert(static_onsite_u(1, false, 0.0, 0, false));
+    assert(!static_onsite_u(0, false, 0.0, 0, false));
+    assert(!static_onsite_u(2, false, 0.0, 0, false));
+    assert(!static_onsite_u(1, true, 0.0, 0, false));
+    assert(!static_onsite_u(1, false, 1.0, 0, false));
+    assert(!static_onsite_u(1, false, 0.0, 1, false));
+    assert(!static_onsite_u(1, false, 0.0, 2, false));
+    assert(!static_onsite_u(1, false, 0.0, 0, true));
+    // Non-negative smearing methods exclude MP1/MP2 (which can yield negative weights).
+    for (const char* pos : {"gauss", "gaussian", "GAUSS", "fd", "fermi-dirac", "mv", "cold", "marzari-vanderbilt"})
+    {
+        assert(nonnegative_smearing(pos));
+        assert(frozen_positive_smearing(pos, 1, true, true));
+    }
+    for (const char* excl : {"mp", "methfessel-paxton", "mp2", "mp3", "fixed", "unknown"})
+    {
+        assert(!nonnegative_smearing(excl));
+        assert(!frozen_positive_smearing(excl, 1, true, true));
+    }
     check_consumers();
     check_grid_exchange();
     check_automatic();
