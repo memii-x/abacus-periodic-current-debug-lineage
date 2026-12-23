@@ -56,7 +56,8 @@ void init_scf(const UnitCell& ucell,
               const int istep,
               const std::string& out_dir,
               const Input_para& inp,
-              ElecState* pelec)
+              ElecState* pelec,
+              const bool exact_exchange)
 {
     //! core correction potential.
     module_charge::set_rho_core(ucell,
@@ -71,7 +72,7 @@ void init_scf(const UnitCell& ucell,
     {
         const bool semilocal = module_rt::zone_policy::semilocal_operator(
             XC_Functional::get_func_type(),
-            false,
+            exact_exchange,
             XC_Functional::get_ked_flag(),
             XC_Functional::get_need_laplacian(),
             inp.mixing_tau);

@@ -1151,7 +1151,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
                             istep,
                             PARAM.globalv.global_out_dir,
                             *this->inp_,
-                            this->pelec);
+                            this->pelec,
+                            this->exx_info_.info_global.cal_exx);
 
         if (totstep <= this->inp_->td_tend + 1)
         {

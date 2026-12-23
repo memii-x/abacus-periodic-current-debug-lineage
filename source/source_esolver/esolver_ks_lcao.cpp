@@ -197,7 +197,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     if (slab.esolver_type == "tddft" && slab.calculation == "md" && slab.device == "cpu"
         && slab.precision == "double" && slab.gint_precision == "double"
         && supported_spin && slab.kpar == 1 && slab.bndpar == 1 && semilocal_op
-        && !slab.mixing_tau && !slab.shg_imag_time
+        && !slab.shg_imag_time
         && !slab.td_orthonormalize_diagnostics && !slab.td_sewing_diagnostics
         && !slab.cal_stress && !slab.deepks_scf && !slab.deepks_out_labels && !slab.out_elf[0]
         && module_rt::zone_policy::standard_grid_outputs(slab))
@@ -303,7 +303,8 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     }
     // 13.2) init_scf, should be before_scf? mohan add 2025-03-10
     elecstate::init_scf(ucell, this->Pgrid, this->sf.strucFac, this->locpp.numeric,
-                          istep, PARAM.globalv.global_out_dir, *this->inp_, this->pelec);
+                          istep, PARAM.globalv.global_out_dir, *this->inp_, this->pelec,
+                          this->exx_info_.info_global.cal_exx);
 
 #ifdef __MLALGO
     // 14) initialize DM2(R) of DeePKS, the DM2(R) is different from DM(R)

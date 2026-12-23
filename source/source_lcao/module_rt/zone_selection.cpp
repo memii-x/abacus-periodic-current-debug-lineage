@@ -292,7 +292,9 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     votes[policy::Representatives] = selected && representatives;
     votes[policy::Full] = selected && frame == Frame::Full;
     votes[policy::Ordinary] = selected && frame == Frame::None;
-    votes[policy::Invalid] = selected && !automatic && (!compatible || conflict || !(check || feedback));
+    const bool invalid_manual_spinor = !facts.scalar && !permits_handoff(weights, layout);
+    votes[policy::Invalid] = selected && !automatic
+        && (!compatible || invalid_manual_spinor || conflict || !(check || feedback));
     if (automatic)
     {
         votes[policy::TrialDensity] = needs_trial_dmk;

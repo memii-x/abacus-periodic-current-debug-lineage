@@ -214,7 +214,8 @@ void init_scf(const UnitCell& ucell,
               const int istep,
               const std::string& out_dir,
               const Input_para& inp,
-              ElecState* pelec);
+              ElecState* pelec,
+              const bool exact_exchange = false);
 
 } // namespace elecstate
 #endif

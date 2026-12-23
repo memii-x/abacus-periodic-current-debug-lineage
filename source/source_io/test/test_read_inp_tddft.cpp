@@ -2,6 +2,7 @@
 #include "source_io/module_restart/td_generation.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
 #include "source_lcao/module_rt/spinor_policy.h"
+#include "source_lcao/module_rt/zone_policy.h"
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
