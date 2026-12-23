@@ -205,7 +205,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
             && !std::getenv("ABACUS_RT_GRID");
         if (auto_balance)
         {
-            if (slab.nspin == 1 && module_rt::zone_policy::ordinary_grid(slab))
+            if (slab.nspin == 1 && grid_mode_supported)
             {
                 const int recovered = this->pw_big->recovered_ranks();
                 gint_info_->enable_scalar_planning(recovered);

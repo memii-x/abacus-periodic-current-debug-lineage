@@ -158,10 +158,12 @@ std::tuple<double, double, ModuleBase::matrix> XC_Functional::v_xc(
     const char* mode = std::getenv("ABACUS_RT_PBE");
     const auto* scope = module_charge::XCGridScope::current();
     const bool verify = mode && std::strcmp(mode, "verify") == 0;
+    const bool allow_fused = verify
+                             || ModuleBase::SpatialKernelScope::use(mode, "fused")
+                             || ModuleBase::SpatialKernelScope::use_fixed(mode, "fused");
     const bool fused = scope && scope->enabled() && nspin == 1 && !domag && !domag_z && gga_grad == 0
         && func_type == 2 && func_id.size() == 2 && func_id[0] == XC_GGA_X_PBE && func_id[1] == XC_GGA_C_PBE
-        && !get_need_laplacian() && nrxx == chr->rhopw->nrxx
-        && (verify || ModuleBase::SpatialKernelScope::use(mode, "fused"));
+        && !get_need_laplacian() && nrxx == chr->rhopw->nrxx && allow_fused;
     if (fused)
     {
         GradCorrParams args{};
