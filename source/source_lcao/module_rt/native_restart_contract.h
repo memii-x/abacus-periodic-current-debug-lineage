@@ -80,11 +80,12 @@ inline bool native_fixed_frame_restart(const Input_para& input)
         && input.init_wfc == "file" && input.init_wfc_file_format == "binary";
 }
 
-// Ordinary SCF spinors have no imaginary-time bias or onsite endpoint.
-// Their file replay uses the charge and ionic checkpoint, like scalar TD.
+// Ordinary SCF spinors (SOC or noncollinear magnetism) have no imaginary-time
+// bias or onsite endpoint. Their file replay uses the charge and ionic
+// checkpoint, like scalar TD.
 inline bool ordinary_soc_layout(const Input_para& in)
 {
-    return !in.shg_imag_time && in.nspin == 4 && in.lspinorb && !in.dft_plus_u
+    return !in.shg_imag_time && in.nspin == 4 && (in.lspinorb || in.noncolin) && !in.dft_plus_u
         && in.device == "cpu" && in.precision == "double" && in.gint_precision == "double"
         && in.basis_type == "lcao" && in.esolver_type == "tddft" && in.calculation == "md"
         && in.mdp.md_type == "nve" && module_rt::zone_policy::semilocal_functional(in.dft_functional)

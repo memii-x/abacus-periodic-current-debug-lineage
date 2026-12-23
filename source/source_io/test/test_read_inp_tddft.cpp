@@ -693,6 +693,20 @@ TEST(ReadInpTDDFT, SpinorAndFixedFrameLayoutsCoverPbesolAndRejectExxAndTau)
     spinor.dft_plus_u = 0;
     spinor.dft_functional = "PBEsol";
     EXPECT_TRUE(ModuleRT::ordinary_soc_layout(spinor));
+    // Noncollinear spinor without SOC shares the same 4-component fast path.
+    spinor.lspinorb = false;
+    spinor.noncolin = true;
+    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(spinor));
+    // Collinear-z spinor without SOC/noncolin stays excluded.
+    spinor.noncolin = false;
+    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(spinor));
+    // SOC without noncolin remains enabled.
+    spinor.lspinorb = true;
+    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(spinor));
+    // Onsite +U stays excluded from ordinary spinor fast path.
+    spinor.dft_plus_u = 1;
+    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(spinor));
+    spinor.dft_plus_u = 0;
     spinor.mixing_tau = true;
     EXPECT_FALSE(ModuleRT::ordinary_soc_layout(spinor));
     spinor.mixing_tau = false;
