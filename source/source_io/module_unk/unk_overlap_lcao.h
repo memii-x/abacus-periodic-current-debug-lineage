@@ -130,6 +130,15 @@ class unkOverlap_lcao
                                         const Parallel_Orbitals& para_orb,
                                         const psi::Psi<std::complex<double>>* psi_in,
                                         const K_Vectors& kv);
+    bool compute_string_phases_lcao(const UnitCell& ucell,
+                                    const std::vector<std::vector<int>>& k_index,
+                                    int nppstr,
+                                    const ModuleBase::Vector3<double>& dk,
+                                    int occ_bands,
+                                    const Parallel_Orbitals& para_orb,
+                                    const psi::Psi<std::complex<double>>* psi_in,
+                                    const K_Vectors& kv,
+                                    std::vector<double>& phik);
 
   private:
     friend class UnkOverlapLcaoTest;

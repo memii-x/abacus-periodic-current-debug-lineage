@@ -62,7 +62,10 @@ protected:
     void check_determinant();
     void check_determinant_layout(const Parallel_Orbitals& layout);
     void check_lifecycle();
+    template <typename Fn>
+    void with_lcao_input(const double nelec, const int nbands, Fn&& body);
     void check_polarization_output();
+    void check_distributed_string_phases();
     void check_accepted_glide_link();
 
     void SetUp() override
@@ -121,6 +124,7 @@ protected:
         TestParameters::set_dimension(saved_dimension);
         unsetenv("ABACUS_BERRY_Q_CACHE");
         unsetenv("ABACUS_BERRY_PREPARE_LEGACY");
+        unsetenv("ABACUS_BERRY_DISTRIBUTED");
     }
 
     std::vector<C> evaluate(const V& dk, int right)
@@ -785,85 +789,211 @@ TEST_F(UnkOverlapLcaoTest, RealOrbitalSecondOrderDerivativeMatchesRebuiltSpinorL
               << " max_derivative=" << errors[2] << " ranks=" << ranks << std::endl;
 }
 
-void UnkOverlapLcaoTest::check_polarization_output()
+template <typename Fn>
+void UnkOverlapLcaoTest::with_lcao_input(const double nelec, const int nbands, Fn&& body)
 {
     auto& input = const_cast<Input_para&>(PARAM.inp);
     const Input_para saved = input;
     input.basis_type = "lcao";
     input.nspin = 1;
-    input.nelec = 2.0;
-    input.nbands = 2;
-    cell.omega = 12.0;
-    cell.G = ModuleBase::Matrix3(1., 0., 0., 0., 1., 0., 0., 0., 1.);
-    cell.atoms[0].ncpp.zv = 2.0;
-    kv.nmp[0] = 1;
-    kv.nmp[1] = 1;
-    kv.nmp[2] = 1;
-    kv.set_nkstot(1);
-    kv.kvec_c = {V(0., 0., 0.)};
-    berryphase phase(&pv);
-    auto& target = phase.lcao_method;
-    target.orbital_info_ = link.orbital_info_;
-    target.orb1_orb2_R = link.orb1_orb2_R;
-    target.psi_psi = link.psi_psi;
-    target.psi_r_psi = link.psi_r_psi;
-    target.psi_rr_psi = link.psi_rr_psi;
-    target.capture_cell_geometry(cell);
-    target.capture_integral_layout(pv);
-    target.set_endpoint_vector_potential(V(.02, -.03, .01));
-    const std::vector<int> ngk(1, pv.nrow);
-    psi::Psi<C> states(1, pv.ncol, pv.nrow, ngk, true);
-    for (int col = 0; col < pv.ncol; ++col)
-    {
-        const int band = pv.local2global_col(col);
-        for (int row = 0; row < pv.nrow; ++row)
-        {
-            const int basis = pv.local2global_row(row);
-            states(0, col, row) = C(0.2 + 0.03 * basis + 0.01 * band, 0.04 * basis);
-        }
-    }
-    // The production loop must reproduce three independent direction calls,
-    // including repeated output on one persistent Berry object after q changes.
-    for (int order : {1, 2})
-    {
-        target.link_order_ = order;
-        target.invalidate_overlap_cache();
-        std::ostringstream all;
-        phase.GDIR = 0;
-        phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, all);
-        const auto text = all.str();
-        EXPECT_NE(text.find("TOTAL CARTESIAN POLARIZATION"), std::string::npos);
-        EXPECT_EQ(text.find("nan"), std::string::npos);
-        std::size_t position = text.find(" VALUES OF POLARIZATION");
-        for (int direction = 1; direction <= 3; ++direction)
-        {
-            std::ostringstream single;
-            phase.GDIR = direction;
-            phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, single);
-            const auto one = single.str();
-            const auto begin = one.find(" VALUES OF POLARIZATION");
-            const auto block = one.substr(begin);
-            EXPECT_EQ(text.substr(position, block.size()), block);
-            position += block.size();
-            phase.set_kpoints(kv, direction);
-            const V reciprocal[3] = {V(1., 0., 0.), V(0., 1., 0.), V(0., 0., 1.)};
-            const auto determinant = target.det_berryphase(
-                cell, 0, 0, reciprocal[direction - 1], 1, pv, &states, kv);
-            const double expected = std::arg(determinant);
-            const double actual = phase.stringPhase(cell, 0, 1, 0, &states, nullptr, nullptr, kv);
-            EXPECT_NEAR(actual, expected, 1e-14);
-        }
-        std::ostringstream second;
-        phase.GDIR = 0;
-        phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, second);
-        EXPECT_EQ(second.str(), text);
-    }
+    input.nelec = nelec;
+    input.nbands = nbands;
+    body();
     input = saved;
+}
+
+void UnkOverlapLcaoTest::check_polarization_output()
+{
+    with_lcao_input(2.0, 2, [&]() {
+        cell.omega = 12.0;
+        cell.G = ModuleBase::Matrix3(1., 0., 0., 0., 1., 0., 0., 0., 1.);
+        cell.atoms[0].ncpp.zv = 2.0;
+        kv.nmp[0] = 1;
+        kv.nmp[1] = 1;
+        kv.nmp[2] = 1;
+        kv.set_nkstot(1);
+        kv.kvec_c = {V(0., 0., 0.)};
+        berryphase phase(&pv);
+        auto& target = phase.lcao_method;
+        target.orbital_info_ = link.orbital_info_;
+        target.orb1_orb2_R = link.orb1_orb2_R;
+        target.psi_psi = link.psi_psi;
+        target.psi_r_psi = link.psi_r_psi;
+        target.psi_rr_psi = link.psi_rr_psi;
+        target.capture_cell_geometry(cell);
+        target.capture_integral_layout(pv);
+        target.set_endpoint_vector_potential(V(.02, -.03, .01));
+        const std::vector<int> ngk(1, pv.nrow);
+        psi::Psi<C> states(1, pv.ncol, pv.nrow, ngk, true);
+        for (int col = 0; col < pv.ncol; ++col)
+        {
+            const int band = pv.local2global_col(col);
+            for (int row = 0; row < pv.nrow; ++row)
+            {
+                const int basis = pv.local2global_row(row);
+                states(0, col, row) = C(0.2 + 0.03 * basis + 0.01 * band, 0.04 * basis);
+            }
+        }
+        // The production loop must reproduce three independent direction calls,
+        // including repeated output on one persistent Berry object after q changes.
+        for (int order : {1, 2})
+        {
+            target.link_order_ = order;
+            target.invalidate_overlap_cache();
+            std::ostringstream all;
+            phase.GDIR = 0;
+            phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, all);
+            const auto text = all.str();
+            EXPECT_NE(text.find("TOTAL CARTESIAN POLARIZATION"), std::string::npos);
+            EXPECT_EQ(text.find("nan"), std::string::npos);
+            std::size_t position = text.find(" VALUES OF POLARIZATION");
+            for (int direction = 1; direction <= 3; ++direction)
+            {
+                std::ostringstream single;
+                phase.GDIR = direction;
+                phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, single);
+                const auto one = single.str();
+                const auto begin = one.find(" VALUES OF POLARIZATION");
+                const auto block = one.substr(begin);
+                EXPECT_EQ(text.substr(position, block.size()), block);
+                position += block.size();
+                phase.set_kpoints(kv, direction);
+                const V reciprocal[3] = {V(1., 0., 0.), V(0., 1., 0.), V(0., 0., 1.)};
+                const auto determinant = target.det_berryphase(
+                    cell, 0, 0, reciprocal[direction - 1], 1, pv, &states, kv);
+                const double expected = std::arg(determinant);
+                const double actual = phase.stringPhase(cell, 0, 1, 0, &states, nullptr, nullptr, kv);
+                EXPECT_NEAR(actual, expected, 1e-14);
+            }
+            std::ostringstream second;
+            phase.GDIR = 0;
+            phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, second);
+            EXPECT_EQ(second.str(), text);
+        }
+    });
 }
 
 TEST_F(UnkOverlapLcaoTest, AllDirectionOutputMatchesSingleCallsAndSingletonClosure)
 {
     check_polarization_output();
+}
+
+void UnkOverlapLcaoTest::check_distributed_string_phases()
+{
+    with_lcao_input(4.0, 4, [&]() {
+        unsetenv("ABACUS_BERRY_DISTRIBUTED");
+        // Oblique cell (inherited from SetUp: a1=(1,.2,0), a2=(-.1,.9,.2), a3=(.1,0,1.1))
+        // with matching oblique reciprocal lattice G = (A^{-1})^T.
+        const ModuleBase::Matrix3 lat(
+            cell.a1.x, cell.a1.y, cell.a1.z,
+            cell.a2.x, cell.a2.y, cell.a2.z,
+            cell.a3.x, cell.a3.y, cell.a3.z);
+        cell.G = lat.Inverse().Transpose();
+        cell.omega = std::abs(lat.Det()) * cell.lat0 * cell.lat0 * cell.lat0;
+        cell.atoms[0].ncpp.zv = 2.0;
+        const V b1(cell.G.e11, cell.G.e12, cell.G.e13);
+        const V b2(cell.G.e21, cell.G.e22, cell.G.e23);
+        const V b3(cell.G.e31, cell.G.e32, cell.G.e33);
+        kv.nmp[0] = 2;
+        kv.nmp[1] = 2;
+        kv.nmp[2] = 1;
+        kv.set_nks(4);
+        kv.set_nkstot(4);
+        kv.kvec_d = {V(0.0, 0.0, 0.0), V(0.5, 0.0, 0.0), V(0.0, 0.5, 0.0), V(0.5, 0.5, 0.0)};
+        kv.kvec_c = {V(0.0, 0.0, 0.0), b1 * 0.5, b2 * 0.5, (b1 + b2) * 0.5};
+        kv.isk.assign(4, 0);
+        kv.ngk.assign(4, pv.nrow);
+
+        berryphase phase(&pv);
+        auto& target = phase.lcao_method;
+        target.orbital_info_ = link.orbital_info_;
+        target.orb1_orb2_R = link.orb1_orb2_R;
+        target.psi_psi = link.psi_psi;
+        target.psi_r_psi = link.psi_r_psi;
+        target.psi_rr_psi = link.psi_rr_psi;
+        target.capture_cell_geometry(cell);
+        target.capture_integral_layout(pv);
+        target.set_endpoint_vector_potential(V(0.03, -0.02, 0.01));
+
+        const std::vector<int> ngk(4, pv.nrow);
+        psi::Psi<C> states(4, pv.ncol, pv.nrow, ngk, true);
+        for (int ik = 0; ik < 4; ++ik)
+        {
+            for (int col = 0; col < pv.ncol; ++col)
+            {
+                const int band = pv.local2global_col(col);
+                for (int row = 0; row < pv.nrow; ++row)
+                {
+                    const int basis = pv.local2global_row(row);
+                    const double diag = (basis == band) ? 1.0 : 0.0;
+                    states(ik, col, row) = C(diag + 0.07 * basis - 0.05 * band + 0.02 * ik,
+                                             0.03 * basis * (band + 1) - 0.04 * ik);
+                }
+            }
+        }
+
+        const V reciprocal[3] = {b1, b2, b3};
+        for (int order : {1, 2})
+        {
+            target.link_order_ = order;
+            target.invalidate_overlap_cache();
+            // Exercise all 3 directions: boundary-crossing strings (dir 1,2) and single-point closure (dir 3).
+            phase.GDIR = 0;
+            std::ostringstream fast_out;
+            phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, fast_out);
+
+            setenv("ABACUS_BERRY_DISTRIBUTED", "0", 1);
+            std::ostringstream ref_out;
+            phase.Macroscopic_polarization(cell, 0, &states, nullptr, nullptr, kv, ref_out);
+            unsetenv("ABACUS_BERRY_DISTRIBUTED");
+            EXPECT_NE(fast_out.str().find("TOTAL CARTESIAN POLARIZATION"), std::string::npos);
+            EXPECT_EQ(fast_out.str().find("nan"), std::string::npos);
+
+            for (int dir : {1, 2, 3})
+            {
+                std::vector<double> fast_phik;
+                phase.set_kpoints(kv, dir);
+                const V dk = phase.nppstr == 2
+                                 ? reciprocal[dir - 1]
+                                 : (kv.kvec_c[phase.k_index[0][1]] - kv.kvec_c[phase.k_index[0][0]]);
+                EXPECT_TRUE(target.compute_string_phases_lcao(
+                    cell, phase.k_index, phase.nppstr, dk, 2, pv, &states, kv, fast_phik));
+                ASSERT_EQ(static_cast<int>(fast_phik.size()), phase.total_string);
+                for (int s = 0; s < phase.total_string; ++s)
+                {
+                    const double ref_phase = phase.stringPhase(cell, s, 2, 0, &states, nullptr, nullptr, kv);
+                    EXPECT_NEAR(fast_phik[s], ref_phase, 1e-13);
+                }
+            }
+        }
+
+        // Singular wavefunction (all zeros) must reject cleanly without silently writing NaN.
+        psi::Psi<C> zero_states(4, pv.ncol, pv.nrow, ngk, true);
+        for (int ik = 0; ik < 4; ++ik)
+        {
+            for (int col = 0; col < pv.ncol; ++col)
+            {
+                for (int row = 0; row < pv.nrow; ++row)
+                {
+                    zero_states(ik, col, row) = C(0.0, 0.0);
+                }
+            }
+        }
+        phase.set_kpoints(kv, 1);
+        const V dk = kv.kvec_c[phase.k_index[0][1]] - kv.kvec_c[phase.k_index[0][0]];
+        std::vector<double> untouched = {42.0};
+        EXPECT_FALSE(target.compute_string_phases_lcao(
+            cell, phase.k_index, phase.nppstr, dk, 2, pv, &zero_states, kv, untouched));
+        EXPECT_EQ(untouched.size(), 1U);
+        EXPECT_DOUBLE_EQ(untouched[0], 42.0);
+        EXPECT_FALSE(target.compute_string_phases_lcao(
+            cell, phase.k_index, phase.nppstr, dk, 2, pv, nullptr, kv, untouched));
+    });
+}
+
+TEST_F(UnkOverlapLcaoTest, DistributedStringPhasesMatchScalapackPathAcrossOrders)
+{
+    check_distributed_string_phases();
 }
 
 int main(int argc,char** argv)

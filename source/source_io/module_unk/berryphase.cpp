@@ -383,17 +383,38 @@ void berryphase::Berry_Phase(const UnitCell& ucell,
     // electron polarization
 
     // get weight of every std::string
+    const auto& inp = PARAM.inp;
     for (int istring = 0; istring < total_string; istring++)
     {
         wistring[istring] = 1.0 / total_string;
-        if (PARAM.inp.nspin == 2) {
+        if (inp.nspin == 2) {
             wistring[istring] = wistring[istring] * 2;
         }
     }
 
+    bool computed_lcao = false;
+#ifdef __LCAO
+    if (inp.basis_type == "lcao" && this->paraV != nullptr && total_string > 0 && nppstr >= 2)
+    {
+        ModuleBase::Vector3<double> dk = kv.kvec_c[k_index[0][1]] - kv.kvec_c[k_index[0][0]];
+        if (nppstr == 2)
+        {
+            const ModuleBase::Vector3<double> reciprocal_vectors[3] = {
+                {ucell.G.e11, ucell.G.e12, ucell.G.e13},
+                {ucell.G.e21, ucell.G.e22, ucell.G.e23},
+                {ucell.G.e31, ucell.G.e32, ucell.G.e33}};
+            dk = reciprocal_vectors[direction - 1];
+        }
+        computed_lcao = lcao_method.compute_string_phases_lcao(
+            ucell, k_index, nppstr, dk, nbands, *this->paraV, psi_in, kv, phik);
+    }
+#endif
     for (int istring = 0; istring < total_string; istring++)
     {
-        phik[istring] = stringPhase(ucell,istring, nbands, npwx, psi_in, rhopw, wfcpw, kv);
+        if (!computed_lcao)
+        {
+            phik[istring] = stringPhase(ucell, istring, nbands, npwx, psi_in, rhopw, wfcpw, kv);
+        }
         // transfer phase to complex number
         cphik[istring] = std::complex<double>(cos(phik[istring]), sin(phik[istring]));
         cave = cave + std::complex<double>(wistring[istring], 0.0) * cphik[istring];

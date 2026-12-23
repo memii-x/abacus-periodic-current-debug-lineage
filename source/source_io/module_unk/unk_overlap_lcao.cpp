@@ -6,15 +6,22 @@
 #include "source_base/parallel_comm.h" // use POOL_WORLD, etc.
 #include "source_io/module_parameter/parameter.h"
 #include "ctime"
+#include "source_base/module_external/blas_connector.h"
+#include "source_base/module_external/lapack_connector.h"
 #include "source_base/module_external/scalapack_connector.h"
+#include "source_base/module_parallel/para_mpi_func.h"
+#include "source_base/module_parallel/para_world.h"
 #include "source_cell/module_neighbor/sltk_grid_driver.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <iomanip>
 #include <limits>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 #ifdef ABACUS_BERRY_DIAGNOSTICS
 #include "berryphase_diagnostics.h"
 #endif
@@ -2075,4 +2082,586 @@ std::complex<double> unkOverlap_lcao::det_berryphase(const UnitCell& ucell,
         return std::complex<double>(invalid, invalid);
     }
     return result;
+}
+
+bool unkOverlap_lcao::compute_string_phases_lcao(const UnitCell& ucell,
+                                                 const std::vector<std::vector<int>>& k_index,
+                                                 const int nppstr,
+                                                 const ModuleBase::Vector3<double>& dk,
+                                                 const int occ_bands,
+                                                 const Parallel_Orbitals& para_orb,
+                                                 const psi::Psi<std::complex<double>>* psi_in,
+                                                 const K_Vectors& kv,
+                                                 std::vector<double>& phik)
+{
+    int ranks = 1;
+    int me = 0;
+#ifdef __MPI
+    const MPI_Comm comm = para_orb.comm();
+    if (comm == MPI_COMM_NULL)
+    {
+        return false;
+    }
+    std::unique_ptr<Parallel::ParaWorld> world = Parallel::ParaWorld::make_mpi_ptr("berry_lcao", comm);
+    ranks = world->size();
+    me = world->rank();
+#endif
+
+    int eligible = 1;
+    const char* dist_env = std::getenv("ABACUS_BERRY_DISTRIBUTED");
+    if (dist_env != nullptr && (std::strcmp(dist_env, "0") == 0 || std::strcmp(dist_env, "off") == 0))
+    {
+        eligible = 0;
+    }
+#ifdef ABACUS_BERRY_DIAGNOSTICS
+    if (diagnostics_ != nullptr || prepare_compare_requested()
+        || link_order_compare_requested() || determinant_order_compare_requested())
+    {
+        eligible = 0;
+    }
+    const char* legacy_env = std::getenv("ABACUS_BERRY_PREPARE_LEGACY");
+    if (legacy_env != nullptr && legacy_env[0] == '1' && legacy_env[1] == '\0')
+    {
+        eligible = 0;
+    }
+#endif
+
+    const int total_string = static_cast<int>(k_index.size());
+    const int nlocal = para_orb.get_global_row_size();
+    const int nk = kv.get_nks();
+    const int npol = ucell.get_npol();
+    if (eligible
+        && (total_string <= 0 || nppstr < 2 || occ_bands <= 0 || nlocal <= 0 || nlocal > 1024
+            || psi_in == nullptr || ucell.atoms == nullptr || nk <= 0 || nk != kv.get_nkstot()
+            || static_cast<int>(kv.kvec_c.size()) < nk || psi_in->get_nk() < nk
+            || occ_bands > nlocal || npol <= 0 || nlocal % npol != 0))
+    {
+        eligible = 0;
+    }
+    if (eligible && orbital_info_.size() * static_cast<std::size_t>(npol) != static_cast<std::size_t>(nlocal))
+    {
+        this->build_orbital_index(ucell);
+    }
+    const std::size_t n_spatial_sz = orbital_info_.size();
+    if (eligible
+        && (n_spatial_sz * static_cast<std::size_t>(npol) != static_cast<std::size_t>(nlocal)
+            || orb1_orb2_R.size() != n_spatial_sz
+            || psi_psi.size() != n_spatial_sz
+            || psi_r_psi.size() != n_spatial_sz))
+    {
+        eligible = 0;
+    }
+    if (eligible)
+    {
+        for (std::size_t iw1 = 0; iw1 < n_spatial_sz && eligible; ++iw1)
+        {
+            if (orb1_orb2_R[iw1].size() != n_spatial_sz
+                || psi_psi[iw1].size() != n_spatial_sz
+                || psi_r_psi[iw1].size() != n_spatial_sz)
+            {
+                eligible = 0;
+                break;
+            }
+            for (std::size_t iw2 = 0; iw2 < n_spatial_sz; ++iw2)
+            {
+                const std::size_t nr = orb1_orb2_R[iw1][iw2].size();
+                if (psi_psi[iw1][iw2].size() != nr || psi_r_psi[iw1][iw2].size() != nr)
+                {
+                    eligible = 0;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Verify uniform dk and valid k indices across all strings.
+    if (eligible)
+    {
+        for (int s = 0; s < total_string; ++s)
+        {
+            if (static_cast<int>(k_index[s].size()) < nppstr)
+            {
+                eligible = 0;
+                break;
+            }
+            for (int p = 0; p < nppstr; ++p)
+            {
+                if (k_index[s][p] < 0 || k_index[s][p] >= nk)
+                {
+                    eligible = 0;
+                    break;
+                }
+            }
+            if (!eligible)
+            {
+                break;
+            }
+            if (nppstr > 2)
+            {
+                const ModuleBase::Vector3<double> str_dk = kv.kvec_c[k_index[s][1]] - kv.kvec_c[k_index[s][0]];
+                if ((str_dk - dk).norm2() > 1.0e-22)
+                {
+                    eligible = 0;
+                    break;
+                }
+            }
+        }
+    }
+
+    int local_cols = para_orb.ncol;
+    int global_bands = nlocal;
+#ifdef __MPI
+    if (eligible)
+    {
+        const bool has_wfc_desc = descriptor_is_initialized(para_orb.desc_wfc);
+        if (has_wfc_desc)
+        {
+            if (para_orb.desc_wfc[1] != para_orb.desc[1] || para_orb.desc_wfc[2] != nlocal
+                || para_orb.desc_wfc[4] != para_orb.desc[4] || para_orb.desc_wfc[5] != para_orb.desc[5]
+                || para_orb.desc_wfc[6] != 0 || para_orb.desc_wfc[7] != 0 || para_orb.desc_wfc[8] != para_orb.nrow)
+            {
+                eligible = 0;
+            }
+            else
+            {
+                local_cols = para_orb.ncol_bands;
+                global_bands = para_orb.desc_wfc[3];
+            }
+        }
+    }
+#endif
+    if (eligible
+        && (para_orb.nrow < 0 || local_cols < 0 || occ_bands > global_bands
+            || psi_in->get_nbands() < local_cols || psi_in->get_nbasis() < para_orb.nrow))
+    {
+        eligible = 0;
+    }
+
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm_in_place(&eligible, 1, MPI_MIN, comm);
+#endif
+    if (!eligible)
+    {
+        return false;
+    }
+
+    const int extent = nlocal * occ_bands;
+
+    // Build local-to-global mapping for occupied wavefunction columns [0, occ_bands).
+    std::vector<int> local_src_indices;
+    std::vector<int> local_dst_indices;
+    local_dst_indices.push_back(0);
+    for (int lc = 0; lc < local_cols; ++lc)
+    {
+        const int gcol = para_orb.local2global_col(lc);
+        if (gcol < 0 || gcol >= occ_bands)
+        {
+            continue;
+        }
+        for (int lr = 0; lr < para_orb.nrow; ++lr)
+        {
+            const int grow = para_orb.local2global_row(lr);
+            if (grow < 0 || grow >= nlocal)
+            {
+                continue;
+            }
+            local_src_indices.push_back(lc * para_orb.nrow + lr);
+            local_dst_indices.push_back(grow + nlocal * gcol);
+        }
+    }
+    const int active = static_cast<int>(local_src_indices.size());
+    local_dst_indices[0] = active;
+
+    // Partition strings across ranks and determine each rank's unique k-points.
+    std::vector<int> str_begin(ranks);
+    std::vector<int> str_end(ranks);
+    std::vector<std::vector<int>> rank_k(ranks);
+    for (int r = 0; r < ranks; ++r)
+    {
+        str_begin[r] = static_cast<int>(1LL * total_string * r / ranks);
+        str_end[r] = static_cast<int>(1LL * total_string * (r + 1) / ranks);
+        std::vector<int>& ks = rank_k[r];
+        for (int s = str_begin[r]; s < str_end[r]; ++s)
+        {
+            for (int p = 0; p < nppstr; ++p)
+            {
+                ks.push_back(k_index[s][p]);
+            }
+        }
+        std::sort(ks.begin(), ks.end());
+        ks.erase(std::unique(ks.begin(), ks.end()), ks.end());
+    }
+
+    // Exchange local occupied-column maps and verify exact global coverage.
+    std::vector<std::vector<int>> maps(ranks);
+    int coverage_ok = 1;
+    std::vector<int> seen(extent, 0);
+#ifdef __MPI
+    const std::vector<int> all_indices = Parallel_Reduce::allgather_comm(local_dst_indices, comm);
+    std::size_t cursor = 0;
+    for (int r = 0; r < ranks; ++r)
+    {
+        if (cursor >= all_indices.size())
+        {
+            coverage_ok = 0;
+            break;
+        }
+        const int length = all_indices[cursor++];
+        if (length < 0 || cursor + static_cast<std::size_t>(length) > all_indices.size())
+        {
+            coverage_ok = 0;
+            break;
+        }
+        maps[r].assign(all_indices.begin() + cursor, all_indices.begin() + cursor + length);
+        cursor += static_cast<std::size_t>(length);
+        for (int idx : maps[r])
+        {
+            if (idx < 0 || idx >= extent)
+            {
+                coverage_ok = 0;
+                break;
+            }
+            ++seen[idx];
+        }
+    }
+#else
+    maps[0].assign(local_dst_indices.begin() + 1, local_dst_indices.end());
+    for (int idx : maps[0])
+    {
+        if (idx < 0 || idx >= extent)
+        {
+            coverage_ok = 0;
+            break;
+        }
+        ++seen[idx];
+    }
+#endif
+    if (coverage_ok)
+    {
+        for (int count : seen)
+        {
+            if (count != 1)
+            {
+                coverage_ok = 0;
+                break;
+            }
+        }
+    }
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm_in_place(&coverage_ok, 1, MPI_MIN, comm);
+#endif
+    if (!coverage_ok)
+    {
+        return false;
+    }
+
+    // Gather occupied wavefunctions for this rank's owned strings in one alltoallv.
+    const std::vector<int>& my_k = rank_k[me];
+    const int my_k_count = static_cast<int>(my_k.size());
+    std::vector<int> k_to_owned(nk, -1);
+    for (int idx = 0; idx < my_k_count; ++idx)
+    {
+        k_to_owned[my_k[idx]] = idx;
+    }
+
+    std::vector<int> send_counts(ranks, 0);
+    std::vector<int> send_offsets(ranks, 0);
+    std::vector<int> recv_counts(ranks, 0);
+    std::vector<int> recv_offsets(ranks, 0);
+    long long total_send = 0;
+    long long total_recv = 0;
+    for (int r = 0; r < ranks; ++r)
+    {
+        const long long sc = static_cast<long long>(rank_k[r].size()) * static_cast<long long>(active);
+        const long long rc = static_cast<long long>(my_k_count) * static_cast<long long>(maps[r].size());
+        if (sc > std::numeric_limits<int>::max() || rc > std::numeric_limits<int>::max()
+            || total_send + sc > std::numeric_limits<int>::max()
+            || total_recv + rc > std::numeric_limits<int>::max())
+        {
+            coverage_ok = 0;
+            break;
+        }
+        send_counts[r] = static_cast<int>(sc);
+        send_offsets[r] = static_cast<int>(total_send);
+        recv_counts[r] = static_cast<int>(rc);
+        recv_offsets[r] = static_cast<int>(total_recv);
+        total_send += sc;
+        total_recv += rc;
+    }
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm_in_place(&coverage_ok, 1, MPI_MIN, comm);
+#endif
+    if (!coverage_ok)
+    {
+        return false;
+    }
+
+    std::vector<std::complex<double>> send_buf(static_cast<std::size_t>(total_send) + 1);
+    std::vector<std::complex<double>> recv_buf(static_cast<std::size_t>(total_recv) + 1);
+    if (active > 0)
+    {
+        const std::complex<double> empty(0.0, 0.0);
+        for (int r = 0; r < ranks; ++r)
+        {
+            std::complex<double>* dst_r = send_buf.data() + send_offsets[r];
+            const std::vector<int>& ks = rank_k[r];
+            const int nkr = static_cast<int>(ks.size());
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (nkr >= 16)
+#endif
+            for (int ik_idx = 0; ik_idx < nkr; ++ik_idx)
+            {
+                const std::complex<double>* src = berry_wavefunction_data(psi_in, ks[ik_idx], para_orb, empty);
+                std::complex<double>* dst = dst_r + static_cast<std::size_t>(ik_idx) * static_cast<std::size_t>(active);
+                for (int j = 0; j < active; ++j)
+                {
+                    dst[j] = src[local_src_indices[j]];
+                }
+            }
+        }
+    }
+#ifdef __MPI
+    Parallel::alltoallv_complex(send_buf.data(), send_counts.data(), send_offsets.data(),
+                                recv_buf.data(), recv_counts.data(), recv_offsets.data(), *world);
+#else
+    std::copy_n(send_buf.data(), total_send, recv_buf.data());
+#endif
+    std::vector<std::complex<double>>().swap(send_buf);
+
+    std::vector<std::complex<double>> owned_wfc(
+        static_cast<std::size_t>(my_k_count) * static_cast<std::size_t>(extent));
+    for (int r = 0; r < ranks; ++r)
+    {
+        const std::vector<int>& map_r = maps[r];
+        const int len_r = static_cast<int>(map_r.size());
+        if (len_r == 0 || my_k_count == 0)
+        {
+            continue;
+        }
+        const std::complex<double>* src_r = recv_buf.data() + recv_offsets[r];
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (my_k_count >= 16)
+#endif
+        for (int ik_idx = 0; ik_idx < my_k_count; ++ik_idx)
+        {
+            const std::complex<double>* src = src_r + static_cast<std::size_t>(ik_idx) * static_cast<std::size_t>(len_r);
+            std::complex<double>* dst = owned_wfc.data() + static_cast<std::size_t>(ik_idx) * static_cast<std::size_t>(extent);
+            for (int j = 0; j < len_r; ++j)
+            {
+                dst[map_r[j]] = src[j];
+            }
+        }
+    }
+    std::vector<std::complex<double>>().swap(recv_buf);
+
+    // Precompute the dk- and A-dependent static overlap coefficients once for all links.
+    struct StaticLinkTerm
+    {
+        int row;
+        int col;
+        int r_id;
+        std::complex<double> term;
+    };
+    std::vector<ModuleBase::Vector3<double>> unique_R;
+    std::map<std::tuple<double, double, double>, int> r_lookup;
+    std::vector<StaticLinkTerm> static_terms;
+    const int n_spatial = static_cast<int>(orbital_info_.size());
+    const ModuleBase::Vector3<double> q = dk * ucell.tpiba;
+    for (int iw_row = 0; iw_row < n_spatial; ++iw_row)
+    {
+        const ModuleBase::Vector3<double>& tau1
+            = ucell.atoms[orbital_info_[iw_row].atom_type].tau[orbital_info_[iw_row].atom_index];
+        const double tau_angle = -(dk * tau1) * ModuleBase::TWO_PI;
+        for (int iw_col = 0; iw_col < n_spatial; ++iw_col)
+        {
+            const std::vector<ModuleBase::Vector3<double>>& translations = orb1_orb2_R[iw_row][iw_col];
+            if (translations.empty())
+            {
+                continue;
+            }
+            const std::vector<double>& overlaps = psi_psi[iw_row][iw_col];
+            const std::vector<ModuleBase::Vector3<double>>& pos_overlaps = psi_r_psi[iw_row][iw_col];
+            const bool use_second = (this->link_order_ >= 2 && iw_row < static_cast<int>(psi_rr_psi.size())
+                                     && iw_col < static_cast<int>(psi_rr_psi[iw_row].size())
+                                     && psi_rr_psi[iw_row][iw_col].size() == translations.size());
+            for (std::size_t iR = 0; iR < translations.size(); ++iR)
+            {
+                const ModuleBase::Vector3<double>& R = translations[iR];
+                const std::tuple<double, double, double> key(R.x, R.y, R.z);
+                int r_id = 0;
+                const auto it = r_lookup.find(key);
+                if (it == r_lookup.end())
+                {
+                    r_id = static_cast<int>(unique_R.size());
+                    r_lookup.emplace(key, r_id);
+                    unique_R.push_back(R);
+                }
+                else
+                {
+                    r_id = it->second;
+                }
+                const double field_angle = endpoint_A_ha_ * R * ucell.lat0;
+                const std::complex<double> static_phase = berryphase_lcao::link_phase(tau_angle, field_angle);
+                double quadratic = 0.0;
+                if (use_second)
+                {
+                    quadratic = berryphase_lcao::second_position_contraction(q, psi_rr_psi[iw_row][iw_col][iR]);
+                }
+                const double linear = q * pos_overlaps[iR];
+                const std::complex<double> orb_ov = berryphase_lcao::taylor_link_overlap(overlaps[iR], linear, quadratic);
+                static_terms.push_back({iw_row, iw_col, r_id, static_phase * orb_ov});
+            }
+        }
+    }
+
+    // Evaluate owned Berry strings in parallel using local BLAS/LAPACK.
+    std::vector<double> local_phik(total_string, 0.0);
+    std::vector<int> string_ok(total_string, 1);
+    const int my_str_begin = str_begin[me];
+    const int my_str_end = str_end[me];
+    const int num_unique_r = static_cast<int>(unique_R.size());
+    const std::size_t num_terms = static_terms.size();
+    const double pi = std::acos(-1.0);
+    const std::complex<double> one_c(1.0, 0.0);
+    const std::complex<double> zero_c(0.0, 0.0);
+
+#ifdef _OPENMP
+#pragma omp parallel if (my_str_end - my_str_begin > 1)
+#endif
+    {
+        std::vector<std::complex<double>> k_phases(num_unique_r);
+        std::vector<std::complex<double>> midmatrix(static_cast<std::size_t>(nlocal) * static_cast<std::size_t>(nlocal));
+        std::vector<std::complex<double>> c_mat(static_cast<std::size_t>(occ_bands) * static_cast<std::size_t>(nlocal));
+        std::vector<std::complex<double>> out_mat(static_cast<std::size_t>(occ_bands) * static_cast<std::size_t>(occ_bands));
+        std::vector<int> ipiv(occ_bands);
+
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (int istring = my_str_begin; istring < my_str_end; ++istring)
+        {
+            std::complex<double> zeta(1.0, 0.0);
+            bool ok = true;
+            for (int k_start = 0; k_start < nppstr - 1; ++k_start)
+            {
+                const int ik_L = k_index[istring][k_start];
+                const int ik_R = k_index[istring][k_start + 1];
+                const ModuleBase::Vector3<double>& k_R = kv.kvec_c[ik_R];
+                for (int r_id = 0; r_id < num_unique_r; ++r_id)
+                {
+                    const double angle = (k_R * unique_R[r_id]) * ModuleBase::TWO_PI;
+                    k_phases[r_id] = std::complex<double>(std::cos(angle), std::sin(angle));
+                }
+                std::fill(midmatrix.begin(), midmatrix.end(), zero_c);
+                if (npol == 1)
+                {
+                    for (std::size_t t = 0; t < num_terms; ++t)
+                    {
+                        const StaticLinkTerm& st = static_terms[t];
+                        midmatrix[static_cast<std::size_t>(st.col) * static_cast<std::size_t>(nlocal) + st.row]
+                            += k_phases[st.r_id] * st.term;
+                    }
+                }
+                else
+                {
+                    for (std::size_t t = 0; t < num_terms; ++t)
+                    {
+                        const StaticLinkTerm& st = static_terms[t];
+                        const std::complex<double> val = k_phases[st.r_id] * st.term;
+                        const int base_row = npol * st.row;
+                        const int base_col = npol * st.col;
+                        for (int s = 0; s < npol; ++s)
+                        {
+                            midmatrix[static_cast<std::size_t>(base_col + s) * static_cast<std::size_t>(nlocal)
+                                      + (base_row + s)] += val;
+                        }
+                    }
+                }
+
+                const std::complex<double>* left_wfc
+                    = owned_wfc.data() + static_cast<std::size_t>(k_to_owned[ik_L]) * static_cast<std::size_t>(extent);
+                const std::complex<double>* right_wfc
+                    = owned_wfc.data() + static_cast<std::size_t>(k_to_owned[ik_R]) * static_cast<std::size_t>(extent);
+
+                BlasConnector::gemm_cm('C', 'N', occ_bands, nlocal, nlocal, one_c,
+                                       left_wfc, nlocal, midmatrix.data(), nlocal,
+                                       zero_c, c_mat.data(), occ_bands);
+                BlasConnector::gemm_cm('N', 'N', occ_bands, occ_bands, nlocal, one_c,
+                                       c_mat.data(), occ_bands, right_wfc, nlocal,
+                                       zero_c, out_mat.data(), occ_bands);
+
+                int info = 0;
+                zgetrf_(&occ_bands, &occ_bands, out_mat.data(), &occ_bands, ipiv.data(), &info);
+                berryphase_lcao::DeterminantPhase det_phase;
+                if (info != 0)
+                {
+                    ok = false;
+                    break;
+                }
+                for (int ib = 0; ib < occ_bands; ++ib)
+                {
+                    const std::complex<double> diag = out_mat[static_cast<std::size_t>(ib) * occ_bands + ib];
+                    const double mag = std::abs(diag);
+                    if (!berryphase_lcao::complex_is_finite(diag) || !std::isfinite(mag) || mag <= 0.0)
+                    {
+                        ok = false;
+                        break;
+                    }
+                    det_phase.phase += std::arg(diag);
+                    det_phase.log_abs += std::log(mag);
+                    if (ipiv[ib] != ib + 1)
+                    {
+                        det_phase.phase += pi;
+                    }
+                }
+                if (!ok)
+                {
+                    break;
+                }
+                const std::complex<double> link_det = berryphase_lcao::complex_from_determinant_phase(det_phase);
+                if (!berryphase_lcao::determinant_phase_is_defined(det_phase)
+                    || !berryphase_lcao::determinant_has_defined_phase(0, link_det))
+                {
+                    ok = false;
+                    break;
+                }
+                zeta *= link_det;
+            }
+            if (!ok || !berryphase_lcao::determinant_has_defined_phase(0, zeta))
+            {
+                string_ok[istring] = 0;
+                continue;
+            }
+            const double phase = std::log(zeta).imag();
+            if (!std::isfinite(phase))
+            {
+                string_ok[istring] = 0;
+                continue;
+            }
+            local_phik[istring] = phase;
+        }
+    }
+
+    int numeric_ok = 1;
+    for (int istring = my_str_begin; istring < my_str_end; ++istring)
+    {
+        if (!string_ok[istring])
+        {
+            numeric_ok = 0;
+            break;
+        }
+    }
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm_in_place(&numeric_ok, 1, MPI_MIN, comm);
+#endif
+    if (!numeric_ok)
+    {
+        return false;
+    }
+
+#ifdef __MPI
+    Parallel_Reduce::reduce_comm_in_place(local_phik.data(), total_string, MPI_SUM, comm);
+#endif
+    phik = std::move(local_phik);
+    return true;
 }
