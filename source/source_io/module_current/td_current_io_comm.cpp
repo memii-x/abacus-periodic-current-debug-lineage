@@ -658,12 +658,13 @@ void ModuleIO::strip_hybrid_potential_hr(const UnitCell& ucell,
             const int iat2 = pair.get_atom_j();
             const int rows = pair.get_row_size();
             const int cols = pair.get_col_size();
-            for (int iR = 0; iR < pair.get_R_size(); ++iR)
+            for (std::size_t iR = 0; iR < static_cast<std::size_t>(pair.get_R_size()); ++iR)
             {
-                const ModuleBase::Vector3<int> r_index = pair.get_R_index(iR);
+                const int r_idx = static_cast<int>(iR);
+                const ModuleBase::Vector3<int> r_index = pair.get_R_index(r_idx);
                 hamilt::BaseMatrix<std::complex<double>>* h_blk = hR.find_matrix(iat1, iat2, r_index);
-                const hamilt::BaseMatrix<double>* r_blk = pos.find_matrix(iat1, iat2, r_index);
-                if (h_blk == nullptr || r_blk == nullptr)
+                const double* r_ptr = pair.get_pointer(r_idx);
+                if (h_blk == nullptr || r_ptr == nullptr)
                 {
                     continue;
                 }
@@ -671,7 +672,7 @@ void ModuleIO::strip_hybrid_potential_hr(const UnitCell& ucell,
                 {
                     for (int c = 0; c < cols; ++c)
                     {
-                        const double value = r_blk->get_value(r, c);
+                        const double value = r_ptr[r * cols + c];
                         if (value != 0.0)
                         {
                             h_blk->add_element(r, c, std::complex<double>(-field_component * value, 0.0));
@@ -688,9 +689,10 @@ void ModuleIO::strip_hybrid_potential_hr(const UnitCell& ucell,
         const int iat2 = pair.get_atom_j();
         const int rows = pair.get_row_size();
         const int cols = pair.get_col_size();
-        for (int iR = 0; iR < pair.get_R_size(); ++iR)
+        for (std::size_t iR = 0; iR < static_cast<std::size_t>(pair.get_R_size()); ++iR)
         {
-            const ModuleBase::Vector3<int> r_index = pair.get_R_index(iR);
+            const int r_idx = static_cast<int>(iR);
+            const ModuleBase::Vector3<int> r_index = pair.get_R_index(r_idx);
             const ModuleBase::Vector3<double> direct(r_index.x, r_index.y, r_index.z);
             const ModuleBase::Vector3<double> cart = direct * ucell.latvec;
             const double e_dot_r = (cart * electric_field_ry) * ucell.lat0;
@@ -699,8 +701,8 @@ void ModuleIO::strip_hybrid_potential_hr(const UnitCell& ucell,
                 continue;
             }
             hamilt::BaseMatrix<std::complex<double>>* h_blk = hR.find_matrix(iat1, iat2, r_index);
-            const hamilt::BaseMatrix<TR>* s_blk = sR.find_matrix(iat1, iat2, r_index);
-            if (h_blk == nullptr || s_blk == nullptr)
+            const TR* s_ptr = pair.get_pointer(r_idx);
+            if (h_blk == nullptr || s_ptr == nullptr)
             {
                 continue;
             }
@@ -708,7 +710,7 @@ void ModuleIO::strip_hybrid_potential_hr(const UnitCell& ucell,
             {
                 for (int c = 0; c < cols; ++c)
                 {
-                    const std::complex<double> sval(s_blk->get_value(r, c));
+                    const std::complex<double> sval(s_ptr[r * cols + c]);
                     if (sval != std::complex<double>(0.0, 0.0))
                     {
                         h_blk->add_element(r, c, e_dot_r * sval);

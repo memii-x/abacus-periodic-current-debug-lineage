@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -194,10 +195,11 @@ void strip_hybrid_bank(CurrentBank& h_bank,
     {
         return;
     }
-    const auto pair_key = [](const int row, const int col) -> long long {
-        return (static_cast<long long>(row) << 32) | static_cast<unsigned int>(col);
+    const auto pair_key = [](const int row, const int col) -> std::uint64_t {
+        return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(row)) << 32)
+            | static_cast<std::uint64_t>(static_cast<std::uint32_t>(col));
     };
-    std::unordered_map<long long, std::size_t> h_index;
+    std::unordered_map<std::uint64_t, std::size_t> h_index;
     h_index.reserve(h_bank.pairs.size());
     for (std::size_t i = 0; i < h_bank.pairs.size(); ++i)
     {
@@ -448,7 +450,7 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
     const ZoneWave wave(endpoint.layout, endpoint.weights.nr, endpoint.weights.nc, frame.bands);
     gather_zone_frame(endpoint, wave, frame);
     const bool strip_hybrid = endpoint.electric_field_ry.norm2() > 0.0;
-    const bool preserve_h = strip_hybrid && endpoint.handoff && endpoint.handoff->active();
+    const bool preserve_h = strip_hybrid && endpoint.handoff && endpoint.handoff->fast();
     std::vector<ZoneScalar> raw_h;
     if (preserve_h)
     {

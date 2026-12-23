@@ -1,5 +1,6 @@
 #include "source_io/module_current/td_current_io.h"
 #include "source_lcao/module_rt/accepted.h"
+#include "source_lcao/module_rt/endpoint_banks.h"
 #include "source_lcao/module_rt/zone_readout.h"
 #include "source_lcao/module_rt/zone_current.h"
 #include "source_base/constants.h"
@@ -569,7 +570,7 @@ TEST(CurrentCommutator, HybridElectricFieldStrippedFromCommutatorCurrent)
     const int n = 4;
     const int bands = 2;
     Parallel_Orbitals pv;
-    ASSERT_EQ(pv.init(n, n, 2, MPI_COMM_WORLD), 0);
+    ASSERT_EQ(pv.init(n, n, 1, MPI_COMM_WORLD), 0);
     const int trace[] = {0};
     pv.set_atomic_trace(trace, 1, n);
     std::ofstream unused;
@@ -577,19 +578,23 @@ TEST(CurrentCommutator, HybridElectricFieldStrippedFromCommutatorCurrent)
     const int lld = pv.get_row_size();
     pv.set_desc_wfc_Eij(n, bands, lld);
 
+    // Use a non-orthogonal lattice and multi-axis translations (Rx, Ry, Rz)
+    // to exercise full E_Ry . R_bohr dot products across all three axes.
     UnitCell cell;
     cell.lat0 = 2.5;
     cell.omega = 15.625;
-    cell.latvec = ModuleBase::Matrix3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
-    cell.a1 = {1.0, 0.0, 0.0};
-    cell.a2 = {0.0, 1.0, 0.0};
-    cell.a3 = {0.0, 0.0, 1.0};
+    cell.latvec = ModuleBase::Matrix3(1.0, 0.2, 0.0, -0.15, 1.0, 0.1, 0.05, -0.1, 1.0);
+    cell.a1 = {1.0, 0.2, 0.0};
+    cell.a2 = {-0.15, 1.0, 0.1};
+    cell.a3 = {0.05, -0.1, 1.0};
 
+    const std::vector<ModuleBase::Vector3<int>> images = {
+        {0, 0, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
+    };
     hamilt::HContainer<C> h0(&pv);
     hamilt::HContainer<double> rx(&pv);
-    for (int r = -1; r <= 1; ++r)
+    for (const auto& vec : images)
     {
-        const ModuleBase::Vector3<int> vec(r, 0, 0);
         hamilt::AtomPair<C> cpair(0, 0, vec, &pv);
         h0.insert_pair(cpair);
         hamilt::AtomPair<double> dpair(0, 0, vec, &pv);
@@ -598,51 +603,70 @@ TEST(CurrentCommutator, HybridElectricFieldStrippedFromCommutatorCurrent)
     h0.allocate(nullptr, true);
     rx.allocate(nullptr, true);
     hamilt::HContainer<C> heff(h0);
+    hamilt::HContainer<C> h0_soc(h0);
+    hamilt::HContainer<C> heff_soc(h0);
     hamilt::HContainer<C> sc(h0);
     hamilt::HContainer<double> sr(rx);
+    hamilt::HContainer<double> heff_real(rx);
     hamilt::HContainer<double> ry(rx);
     hamilt::HContainer<double> rz(rx);
 
-    // Non-commuting 2x2 orbital blocks lifted into 4x4 spinor format (M0 tensor I2)
-    // so both scalar (collinear_readout) and spinor (zone_readout) paths are exercised.
     const double h_on[4] = {0.75, 0.18, 0.18, 1.35};
     const double h_hop[4] = {-0.14, 0.05, -0.03, -0.11};
     const double s_on[4] = {1.05, 0.09, 0.09, 1.15};
-    const double s_hop[4] = {0.08, 0.02, -0.01, 0.06};
+    const double s_hop[4] = {0.06, 0.015, -0.01, 0.04};
     const double rx_on[4] = {0.22, 0.11, 0.11, -0.17};
-    const double rx_hop[4] = {0.09, 0.04, -0.02, -0.05};
+    const double rx_hop[4] = {0.08, 0.03, -0.02, -0.04};
     const double ry_on[4] = {-0.15, 0.08, 0.08, 0.24};
-    const double ry_hop[4] = {0.03, -0.06, 0.05, 0.02};
+    const double ry_hop[4] = {0.03, -0.05, 0.04, 0.02};
     const double rz_on[4] = {0.05, -0.04, -0.04, 0.12};
     const double rz_hop[4] = {-0.02, 0.03, 0.01, -0.03};
     const ModuleBase::Vector3<double> e_ry(0.14, -0.09, 0.06);
 
-    for (int r = -1; r <= 1; ++r)
+    for (const auto& img : images)
     {
-        const double e_dot_r = e_ry.x * static_cast<double>(r) * cell.lat0;
+        const bool origin = img.x == 0 && img.y == 0 && img.z == 0;
+        const bool neg = (img.x + img.y + img.z) < 0;
+        const double axis_scale = img.x != 0 ? 1.0 : (img.y != 0 ? 0.7 : 0.5);
+        const ModuleBase::Vector3<double> direct(img.x, img.y, img.z);
+        const ModuleBase::Vector3<double> cart = direct * cell.latvec * cell.lat0;
+        const double e_dot_r = cart * e_ry;
         for (int row = 0; row < pv.get_row_size(); ++row)
         {
             for (int col = 0; col < pv.get_col_size(); ++col)
             {
                 const int gi = pv.local2global_row(row);
                 const int gj = pv.local2global_col(col);
-                if (gi % 2 != gj % 2) { continue; }
+                if (gi % 2 != gj % 2)
+                {
+                    // Complex spin-off-diagonal SOC coupling on the onsite block.
+                    if (origin)
+                    {
+                        const C soc_v = gi < gj ? C(0.03, -0.04) : C(0.03, 0.04);
+                        h0_soc.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = soc_v;
+                        heff_soc.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = soc_v;
+                    }
+                    continue;
+                }
                 const int oi = gi / 2;
                 const int oj = gj / 2;
-                const int idx = (r < 0) ? (oj * 2 + oi) : (oi * 2 + oj);
-                const double hval = (r == 0) ? h_on[idx] : h_hop[idx];
-                const double sval = (r == 0) ? s_on[idx] : s_hop[idx];
-                const double rxv = (r == 0) ? rx_on[idx] : (rx_hop[idx] + 0.5 * r * cell.lat0 * sval);
-                const double ryv = (r == 0) ? ry_on[idx] : ry_hop[idx];
-                const double rzv = (r == 0) ? rz_on[idx] : rz_hop[idx];
+                const int idx = neg ? (oj * 2 + oi) : (oi * 2 + oj);
+                const double hval = origin ? h_on[idx] : axis_scale * h_hop[idx];
+                const double sval = origin ? s_on[idx] : axis_scale * s_hop[idx];
+                const double rxv = origin ? rx_on[idx] : (axis_scale * rx_hop[idx] + 0.5 * cart.x * sval);
+                const double ryv = origin ? ry_on[idx] : (axis_scale * ry_hop[idx] + 0.5 * cart.y * sval);
+                const double rzv = origin ? rz_on[idx] : (axis_scale * rz_hop[idx] + 0.5 * cart.z * sval);
                 const double hyb = e_ry.x * rxv + e_ry.y * ryv + e_ry.z * rzv - e_dot_r * sval;
-                h0.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = C(hval, 0.0);
-                heff.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = C(hval + hyb, 0.0);
-                sc.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = C(sval, 0.0);
-                sr.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = sval;
-                rx.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = rxv;
-                ry.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = ryv;
-                rz.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = rzv;
+                h0.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = C(hval, 0.0);
+                heff.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = C(hval + hyb, 0.0);
+                h0_soc.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = C(hval, 0.0);
+                heff_soc.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = C(hval + hyb, 0.0);
+                heff_real.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = hval + hyb;
+                sc.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = C(sval, 0.0);
+                sr.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = sval;
+                rx.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = rxv;
+                ry.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = ryv;
+                rz.find_matrix(0, 0, img.x, img.y, img.z)->get_value(row, col) = rzv;
             }
         }
     }
@@ -650,13 +674,15 @@ TEST(CurrentCommutator, HybridElectricFieldStrippedFromCommutatorCurrent)
     const ModuleBase::Vector3<hamilt::HContainer<double>*> positions(&rx, &ry, &rz);
     K_Vectors kv;
     kv.set_nks(2);
-    kv.kvec_d = {{0.125, 0.0, 0.0}, {0.3125, 0.0, 0.0}};
+    kv.kvec_d = {{0.125, -0.0625, 0.1875}, {0.3125, 0.25, -0.125}};
     kv.isk = {0, 0};
-    const ModuleBase::Vector3<double> a_ha(0.11, 0.0, 0.0);
+    const ModuleBase::Vector3<double> a_ha(0.11, -0.05, 0.07);
     std::map<ModuleBase::Vector3<int>, C> phase;
-    for (int r = -1; r <= 1; ++r)
+    for (const auto& img : images)
     {
-        phase[ModuleBase::Vector3<int>(r, 0, 0)] = std::exp(C(0.0, a_ha.x * cell.lat0 * r));
+        const ModuleBase::Vector3<double> direct(img.x, img.y, img.z);
+        const ModuleBase::Vector3<double> cart = direct * cell.latvec * cell.lat0;
+        phase[img] = std::exp(C(0.0, a_ha * cart));
     }
 
     const C coeff[n * bands] = {
@@ -717,7 +743,6 @@ TEST(CurrentCommutator, HybridElectricFieldStrippedFromCommutatorCurrent)
             spurious_diff = std::max(spurious_diff, std::abs(j_heff_raw[k][d] - j_h0[k][d]));
         }
     }
-    // Confirm the raw H_eff = H_0 + H_hyb produces a substantial spurious current.
     ASSERT_GT(spurious_diff, 1e-3);
 
     // 1. Host strip_hybrid_potential_hr restores exact physical H_0 current.
@@ -732,7 +757,8 @@ TEST(CurrentCommutator, HybridElectricFieldStrippedFromCommutatorCurrent)
         }
     }
 
-    // 2. Collinear readout strips H_hyb and matches H_0.
+    // 2. Collinear readout strips H_hyb (both direct and EndpointBanks reuse)
+    // and leaves EndpointBanks::Kind::H storing unstripped H_eff.
     const std::vector<const hamilt::HContainer<C>*> eff_spins = {&heff};
     const module_rt::CollinearReadout<double> col_ep{
         pv, states, kv.kvec_d, weights, kv.isk, eff_spins, sr, positions, cell, a_ha, nullptr, e_ry};
@@ -745,38 +771,69 @@ TEST(CurrentCommutator, HybridElectricFieldStrippedFromCommutatorCurrent)
             EXPECT_NEAR(j_col[k][d], j_h0[k][d], 2e-13);
         }
     }
+    {
+        module_rt::EndpointBanks banks(true);
+        module_rt::ZoneLayout<double> h_scalar_map(heff_real, pv, module_rt::ZoneBasis::Scalar);
+        std::vector<module_rt::ZoneScalar> cached_h;
+        h_scalar_map.gather(heff_real, cached_h);
+        const auto expected_cached = cached_h;
+        banks.save(module_rt::EndpointBanks::Kind::H, h_scalar_map, cached_h, 1);
+        std::vector<module_rt::ZoneVector> j_col_cached;
+        module_rt::collinear_readout(col_ep, j_col_cached);
+        for (int k = 0; k < 2; ++k)
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                EXPECT_NEAR(j_col_cached[k][d], j_h0[k][d], 2e-13);
+            }
+        }
+        module_rt::CurrentBank check_h;
+        EXPECT_TRUE(module_rt::EndpointBanks::take(
+            module_rt::EndpointBanks::Kind::H, module_rt::EndpointBanks::Use::Force, heff_real, pv, check_h));
+        EXPECT_EQ(check_h.values, expected_cached);
+    }
 
-    // 3. Spinor zone_readout with Handoff::Fast strips H_hyb for current yet
-    // returns unstripped H_eff to handoff for the next CN propagation step.
+    // 3. Spinor zone_readout with complex SOC H_0 and Handoff::Fast strips H_hyb
+    // on both first call (axes_set=false) and second call (axes_set=true) while
+    // returning unstripped H_eff to handoff for the next CN propagation step.
+    const auto j_h0_soc = eval_ref(h0_soc);
     ac::Result handoff;
     module_rt::zone_sampling::Policy pol;
     pol.handoff = module_rt::zone_sampling::Handoff::Fast;
     pol.read_current = true;
-    handoff.start(1, pol, true);
-    handoff.accept();
     const module_rt::ZoneWave wave(pv, 2, bands, bands);
-    handoff.first = wave.first();
-    handoff.count = wave.count();
-    handoff.bands = bands;
-    handoff.c = wave.gather(states);
-    module_rt::ZoneLayout<C> hmap(heff, pv);
-    hmap.gather(heff, handoff.h.values);
-    handoff.h.pairs = hmap.graph().pairs();
-    const auto expected_heff_values = handoff.h.values;
+    module_rt::ZoneLayout<C> hmap(heff_soc, pv);
+    std::vector<C> heff_soc_values;
+    hmap.gather(heff_soc, heff_soc_values);
+    const auto expected_heff_values = heff_soc_values;
     module_rt::ZoneLayout<C> smap(sc, pv);
-    smap.gather(sc, handoff.s.values);
-    handoff.s.pairs = smap.graph().pairs();
-    const module_rt::ZoneReadout spinor_ep{
-        pv, states, kv.kvec_d, weights, heff, sc, positions, cell, a_ha, &handoff, e_ry};
-    std::vector<module_rt::ZoneVector> j_spinor;
-    module_rt::zone_readout(spinor_ep, j_spinor, nullptr);
-    for (int k = 0; k < 2; ++k)
+    std::vector<C> sc_values;
+    smap.gather(sc, sc_values);
+    for (int step = 1; step <= 2; ++step)
     {
-        for (int d = 0; d < 3; ++d)
+        handoff.start(step, pol, true);
+        handoff.accept();
+        handoff.first = wave.first();
+        handoff.count = wave.count();
+        handoff.bands = bands;
+        handoff.c = wave.gather(states);
+        handoff.h.values = expected_heff_values;
+        handoff.h.pairs = hmap.graph().pairs();
+        handoff.s.values = sc_values;
+        handoff.s.pairs = smap.graph().pairs();
+        if (step == 2) { ASSERT_TRUE(handoff.axes_set); }
+        const module_rt::ZoneReadout spinor_ep{
+            pv, states, kv.kvec_d, weights, heff_soc, sc, positions, cell, a_ha, &handoff, e_ry};
+        std::vector<module_rt::ZoneVector> j_spinor;
+        module_rt::zone_readout(spinor_ep, j_spinor, nullptr);
+        for (int k = 0; k < 2; ++k)
         {
-            EXPECT_NEAR(j_spinor[k][d], j_h0[k][d], 2e-13);
+            for (int d = 0; d < 3; ++d)
+            {
+                EXPECT_NEAR(j_spinor[k][d], j_h0_soc[k][d], 2e-13);
+            }
         }
+        EXPECT_EQ(handoff.h.values, expected_heff_values);
     }
-    EXPECT_EQ(handoff.h.values, expected_heff_values);
 }
 #endif
