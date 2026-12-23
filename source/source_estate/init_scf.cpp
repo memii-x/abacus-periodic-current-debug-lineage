@@ -74,13 +74,13 @@ void init_scf(const UnitCell& ucell,
                                && !XC_Functional::get_ked_flag()
                                && !XC_Functional::get_need_laplacian()
                                && (XC_Functional::get_func_type() == 1 || XC_Functional::get_func_type() == 2);
-        const bool grid_mode_ok = module_rt::zone_policy::ordinary_grid(inp)
-                                  || inp.td_kpoint_symmetry || inp.td_fixed_sewing_frame;
+        // Real-space XC grid scoping depends only on real-space semilocal
+        // operator properties, not on k-point symmetry or fixed-sewing-frame choices.
         const bool scalar = inp.esolver_type == "tddft" && inp.basis_type == "lcao"
                             && inp.calculation == "md" && inp.mdp.md_type == "nve"
                             && inp.device == "cpu" && inp.precision == "double"
                             && semilocal && inp.nspin == 1 && inp.gga_grad == 0
-                            && inp.td_stype == 2 && grid_mode_ok
+                            && inp.td_stype == 2
                             && !inp.shg_imag_time && !inp.cal_stress && !inp.dft_plus_u && !inp.deepks_scf
                             && !inp.imp_sol && inp.kpar == 1 && inp.bndpar == 1;
         int use = 0;

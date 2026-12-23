@@ -177,15 +177,15 @@ void pw::setup_pwrho(
     pw_rho->initparameters(false, 4.0 * inp.ecutwfc);
     pw_rho->fft_bundle.initfftmode(inp.fft_mode);
     {
+        // Real-space FFT line batching operates purely on the real-space grid
+        // and is independent of k-point symmetry or fixed-sewing-frame choices.
         const bool supported_spin = inp.nspin == 1 || inp.nspin == 2 || inp.nspin == 4;
-        const bool grid_mode_ok = module_rt::zone_policy::ordinary_grid(inp)
-            || inp.td_fixed_sewing_frame || inp.td_kpoint_symmetry;
         const bool batch_lines = !double_grid && module_rt::zone_policy::automatic()
             && inp.esolver_type == "tddft" && inp.basis_type == "lcao" && inp.calculation == "md"
             && inp.mdp.md_type == "nve" && supported_spin && inp.td_stype == 2 && inp.device == "cpu"
             && inp.precision == "double" && inp.gint_precision == "double"
             && module_rt::zone_policy::semilocal_functional(inp.dft_functional) && !inp.mixing_tau
-            && inp.kpar == 1 && inp.bndpar == 1 && !inp.shg_imag_time && grid_mode_ok
+            && inp.kpar == 1 && inp.bndpar == 1 && !inp.shg_imag_time
             && !inp.td_orthonormalize_diagnostics && !inp.td_sewing_diagnostics
             && !inp.dft_plus_u && !inp.deepks_scf && !inp.cal_stress && !inp.imp_sol;
         ModuleBase::SpatialKernelScope planning(batch_lines);

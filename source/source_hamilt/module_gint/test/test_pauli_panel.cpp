@@ -279,11 +279,11 @@ TEST(PauliPanel, WeightedPotentialUsesLocalMeshAndAccumulates)
 TEST(PauliPanel, SkipsInactiveAtomsAndReusesCachedKernelsAcrossCalls)
 {
     PanelTile t = tile();
-    t.potential.erase(
-        std::remove_if(t.potential.begin(), t.potential.end(), [](const ModuleGint::PanelPair& pair) {
-            return pair.right == 0;
-        }),
-        t.potential.end());
+    // tile() has two atoms (0 and 1) and one potential pair (left=0, right=1),
+    // leaving atom 0 inactive as a right-hand atom and row 0 inactive as a left row.
+    ASSERT_EQ(t.atoms.size(), 2U);
+    ASSERT_EQ(t.potential.size(), 1U);
+    ASSERT_EQ(t.potential[0].right, 1);
     const double a[] = {1.0, 5.0, 2.0};
     const double b[] = {-2.0, 0.0, 4.0};
     const double c[] = {3.0, 9.0, 0.5};

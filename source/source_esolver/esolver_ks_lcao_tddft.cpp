@@ -2640,7 +2640,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     if (ordinary_soc && estep_max < 2) { return; }
     const bool compatible = mobile_imag
         ? (this->inp_->nspin == 4 && ModuleRT::uses_onsite_u_endpoint(*this->inp_))
-        : (this->inp_->nspin == 4 && !this->inp_->berry_phase
+        : (this->inp_->nspin == 4 && !this->inp_->berry_phase && !this->inp_->out_mul
            && !module_rt::zone_policy::needs_matrix_output(*this->inp_)
            && module_rt::zone_policy::standard_grid_outputs(*this->inp_)
            && this->response_phase_ == ResponseWorkerPhase::Unprepared);
@@ -2676,17 +2676,29 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
                  && !use_tensor && !use_lapack && (!use_td_moving_gauge || local)
                  && this->kv.get_nks() == this->kv.get_nkstot()
                  && std::is_same<TR, std::complex<double>>::value;
-    if (automatic && facts.zone)
+    if (facts.zone)
     {
         const auto& input = *this->inp_;
         const bool exact_exchange = this->exx_info_.info_global.cal_exx;
         const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
-        facts.zone = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(input.ks_solver)
+        const bool k_owner_set = execution_->k_owner.get() != nullptr;
+        const bool fold_set = execution_->fold.get() != nullptr;
+        const bool structural = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(input.ks_solver)
             && this->td_p && TD_info::td_vel_op == this->td_p
             && this->pelec->wg.nr == this->kv.get_nks()
-            && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk,
-                                                      module_rt::ZoneStep::Readout::Electronic, *execution_,
-                                                      exact_exchange, tau_operator);
+            && !exact_exchange && !tau_operator && !(k_owner_set && fold_set)
+            && module_rt::ZoneStep::permits_handoff(this->pelec->wg, this->pv);
+        if (automatic)
+        {
+            facts.zone = structural
+                && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk,
+                                                          module_rt::ZoneStep::Readout::Electronic, *execution_,
+                                                          exact_exchange, tau_operator);
+        }
+        else
+        {
+            facts.zone = structural;
+        }
     }
     // A disabled observable has no BLACS or position-bank dependency.
     if (TD_info::out_current == 0) { facts.current = sampling::Current::None; }
@@ -2733,7 +2745,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     {
         const char* requested = request ? request : "off";
         std::cout << "RT_INTERVAL_POLICY first=" << this->totstep + 1
-                  << " polynomial=" << (history && facts.joint) << " micro=" << interval.micro
+                  << " polynomial=" << (history && (facts.joint || ordinary_soc)) << " micro=" << interval.micro
                   << " handoff=" << static_cast<int>(interval.handoff)
                   << " requested=" << requested << " reason=" << interval.reason
                   << " current=" << interval.read_current << std::endl;
@@ -3252,7 +3264,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
         const bool discard_dmk = ordinary && readers.skip_host_dmk;
-        const bool owner_dmk = ordinary && !discard_dmk && this->zone_->representative_dmk(
+        const bool will_defer_dmk = ordinary && route.fast() && route.reads_current() && route.save_next
+            && readers.transient() && !input.out_mul;
+        const bool owner_dmk = ordinary && !discard_dmk && !will_defer_dmk && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
         const bool next = !readers.final_substep && !input.init_vecpot_file;
         const bool current = input.nspin == 1 && TD_info::out_current == 2;
@@ -3264,8 +3278,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         {
 
             // Only a planned column reader can replace the interior host DMK.
-            // Replay, final endpoints and saves always materialize it.
-            route.deferred = route.fast() && route.pending_current() && route.save_next && readers.transient();
+            // Replay, final endpoints, Mulliken output, and saves always materialize it.
+            route.deferred = route.fast() && route.pending_current() && route.save_next
+                && readers.transient() && !input.out_mul;
             if (discard_dmk)
             {
                 log << "RT_DENSITY step=" << istep << " host_dmk=unused next=overwrite" << '\n';

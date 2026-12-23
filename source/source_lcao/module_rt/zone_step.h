@@ -95,6 +95,7 @@ class ZoneStep
     void begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
                const hamilt::HContainer<ZoneScalar>& old_h, const hamilt::HContainer<ZoneScalar>& old_s);
     static bool collinear_layout(int spins, const std::vector<int>& isk, const ModuleBase::matrix& weights);
+    static bool permits_handoff(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
     void propose_collinear(const ZoneSetup& setup, int iteration,
                            const CollinearBanks& banks, Density& target,
                            const Wave& previous, Wave& wave, ModuleBase::matrix& energies);
@@ -116,7 +117,6 @@ class ZoneStep
     static bool automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                   const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer,
                                   bool automatic, bool conflict, bool exact_exchange, bool tau);
-    static bool permits_handoff(const ModuleBase::matrix& weights, const Parallel_Orbitals& layout);
     static int prefix(const ModuleBase::matrix& weights, int first, int nk);
     static Reuse interval_mode(const ExecutionOptions& options);
     void report(const State& channel, int iteration, double dd, std::ostream& log) const;

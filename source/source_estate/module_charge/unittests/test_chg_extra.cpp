@@ -403,6 +403,9 @@ TEST_F(ChargeExtraTest, FixedGeometryReusesAtomicRhoAndInvalidatesOnMove)
     mock_atomic_rho_fill = true;
     charge.rhopw->npw = 4;
     sf.strucFac.create(ucell->ntype, charge.rhopw->npw);
+    sf.eigts1.create(ucell->nat, 2 * charge.rhopw->nx + 1);
+    sf.eigts2.create(ucell->nat, 2 * charge.rhopw->ny + 1);
+    sf.eigts3.create(ucell->nat, 2 * charge.rhopw->nz + 1);
     ucell->omega = 2.0;
     std::ofstream running;
     std::ofstream warning;
@@ -411,27 +414,34 @@ TEST_F(ChargeExtraTest, FixedGeometryReusesAtomicRhoAndInvalidatesOnMove)
     CE.Init_CE(nspin, ucell->nat, charge.rhopw->nrxx, "second-order");
     CE.set_fixed_atomic_cache(true);
 
+    // update_delta_rho populates rho_atom, but never claims sf->setup() was run.
     CE.update_delta_rho(*ucell, &charge, *charge.rhopw, &sf, cfg);
     EXPECT_EQ(mock_atomic_rho_calls, 1);
 
+    // First extrapolate_charge must still run sf->setup() once to validate sf.
     CE.update_all_dis(*ucell);
     CE.extrapolate_charge(&grid, *ucell, &charge, *charge.rhopw, &sf, running, warning, cfg, false);
-    EXPECT_EQ(mock_atomic_rho_calls, 1);
-    EXPECT_EQ(mock_sf_setup_calls, 0);
+    EXPECT_EQ(mock_sf_setup_calls, 1);
+    EXPECT_EQ(mock_atomic_rho_calls, 2);
 
+    // Subsequent update_delta_rho and extrapolate_charge on unchanged geometry reuse both.
     CE.update_delta_rho(*ucell, &charge, *charge.rhopw, &sf, cfg);
-    EXPECT_EQ(mock_atomic_rho_calls, 1);
+    EXPECT_EQ(mock_atomic_rho_calls, 2);
+    CE.update_all_dis(*ucell);
+    CE.extrapolate_charge(&grid, *ucell, &charge, *charge.rhopw, &sf, running, warning, cfg, false);
+    EXPECT_EQ(mock_sf_setup_calls, 1);
+    EXPECT_EQ(mock_atomic_rho_calls, 2);
 
     // Changing local magnetization or moving an atom must invalidate the cache.
     ucell->atoms[0].m_loc_[0].z += 0.25;
     CE.update_delta_rho(*ucell, &charge, *charge.rhopw, &sf, cfg);
-    EXPECT_EQ(mock_atomic_rho_calls, 2);
+    EXPECT_EQ(mock_atomic_rho_calls, 3);
 
     ucell->atoms[0].tau[0].x += 0.1;
     CE.update_all_dis(*ucell);
     CE.extrapolate_charge(&grid, *ucell, &charge, *charge.rhopw, &sf, running, warning, cfg, false);
-    EXPECT_EQ(mock_atomic_rho_calls, 3);
-    EXPECT_EQ(mock_sf_setup_calls, 1);
+    EXPECT_EQ(mock_atomic_rho_calls, 4);
+    EXPECT_EQ(mock_sf_setup_calls, 2);
     CE.set_fixed_atomic_cache(false);
     mock_atomic_rho_fill = false;
 }

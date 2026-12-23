@@ -54,8 +54,9 @@ struct PauliPanel
 {
     struct KernelSlot
     {
+        using KernelFn = void (*)();
         std::uint64_t key = 0;
-        void* fn = nullptr;
+        KernelFn fn = nullptr;
     };
     static constexpr std::size_t kernel_cache_size = 256;
     std::array<KernelSlot, kernel_cache_size> kernel_cache{};

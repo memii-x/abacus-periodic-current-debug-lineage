@@ -213,7 +213,7 @@ bool multiply(bool transpose,
             const libxsmm_bitfield flags = transpose ? LIBXSMM_GEMM_FLAG_TRANS_B : LIBXSMM_GEMM_FLAG_NONE;
             fn = libxsmm_dispatch_gemm(shape, flags, LIBXSMM_GEMM_PREFETCH_NONE);
             slot.key = key;
-            slot.fn = reinterpret_cast<void*>(fn);
+            slot.fn = reinterpret_cast<PauliPanel::KernelSlot::KernelFn>(fn);
         }
         if (fn)
         {

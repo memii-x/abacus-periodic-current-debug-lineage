@@ -49,6 +49,7 @@ struct Result {
     bool active() const { return mode_ != zone_sampling::Handoff::Off; }
     bool fast() const { return mode_ == zone_sampling::Handoff::Fast || compare_grid(); }
     bool accepted() const { return phase_ != Phase::Trial; }
+    bool reads_current() const { return read_current_; }
     bool pending_current() const { return read_current_ && phase_ == Phase::Accepted; }
     void accept() { phase_ = Phase::Accepted; }
     int q=0,first=0,count=0,bands=0;

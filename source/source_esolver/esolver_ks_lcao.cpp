@@ -190,13 +190,11 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     const bool semilocal_op = module_rt::zone_policy::semilocal_functional(slab.dft_functional)
         && !this->exx_info_.info_global.cal_exx
         && !XC_Functional::get_ked_flag() && !XC_Functional::get_need_laplacian();
-    const bool grid_mode_supported = module_rt::zone_policy::ordinary_grid(slab)
-        || slab.td_kpoint_symmetry || slab.td_fixed_sewing_frame;
     const bool supported_spin = slab.nspin == 1 || slab.nspin == 2 || slab.nspin == 4;
     if (slab.esolver_type == "tddft" && slab.calculation == "md" && slab.device == "cpu"
         && slab.precision == "double" && slab.gint_precision == "double"
         && supported_spin && slab.kpar == 1 && slab.bndpar == 1 && semilocal_op
-        && !slab.mixing_tau && !slab.shg_imag_time && grid_mode_supported
+        && !slab.mixing_tau && !slab.shg_imag_time
         && !slab.td_orthonormalize_diagnostics && !slab.td_sewing_diagnostics
         && !slab.cal_stress && !slab.deepks_scf && !slab.deepks_out_labels && !slab.out_elf[0]
         && module_rt::zone_policy::standard_grid_outputs(slab))
@@ -205,7 +203,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
             && !std::getenv("ABACUS_RT_GRID");
         if (auto_balance)
         {
-            if (slab.nspin == 1 && grid_mode_supported)
+            if (slab.nspin == 1)
             {
                 const int recovered = this->pw_big->recovered_ranks();
                 gint_info_->enable_scalar_planning(recovered);

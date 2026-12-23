@@ -171,6 +171,8 @@ class Charge_Extra
         if (!enable)
         {
             rho_atom_cache_valid_ = false;
+            sf_setup_valid_ = false;
+            cached_rho_atom_.clear();
         }
     }
 
@@ -193,6 +195,7 @@ class Charge_Extra
 
     bool allow_fixed_atomic_cache_ = false;
     bool rho_atom_cache_valid_ = false;
+    bool sf_setup_valid_ = false;
     int cached_nspin_ = 0;
     int cached_nrxx_ = 0;
     int cached_nx_ = 0;
@@ -203,7 +206,10 @@ class Charge_Extra
     int cached_ntype_ = 0;
     int cached_nat_ = 0;
     int cached_npw_ = 0;
+    int cached_ngg_ = 0;
+    int cached_nbspline_ = 0;
     double cached_omega_ = 0.0;
+    double cached_tpiba_ = 0.0;
     double cached_nelec_ = 0.0;
     int cached_test_charge_ = 0;
     bool cached_domag_ = false;
@@ -212,7 +218,10 @@ class Charge_Extra
     const UnitCell* cached_ucell_ = nullptr;
     const ModulePW::PW_Basis* cached_rhopw_ = nullptr;
     const Structure_Factor* cached_sf_ = nullptr;
+    const Parallel_Grid* cached_pgrid_ = nullptr;
     ModuleBase::Matrix3 cached_latvec_{};
+    ModuleBase::Matrix3 cached_G_{};
+    std::vector<int> cached_na_;
     std::vector<ModuleBase::Vector3<double>> cached_positions_;
     std::vector<double> cached_mag_state_;
     std::vector<std::vector<double>> cached_rho_atom_;
@@ -221,12 +230,15 @@ class Charge_Extra
                               const ModulePW::PW_Basis& rhopw,
                               const Structure_Factor* sf,
                               const AtomicRhoCfg& atomic_rho_cfg,
-                              bool check_float_flag,
+                              bool check_sf_setup,
+                              const Parallel_Grid* pgrid,
                               bool has_float_data) const;
     void populate_atomic_cache(const UnitCell& ucell,
                                const ModulePW::PW_Basis& rhopw,
                                const Structure_Factor* sf,
                                const AtomicRhoCfg& atomic_rho_cfg,
+                               bool mark_sf_setup_valid,
+                               const Parallel_Grid* pgrid,
                                bool has_float_data);
 
     /**
