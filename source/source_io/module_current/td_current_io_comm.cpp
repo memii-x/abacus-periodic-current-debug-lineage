@@ -629,6 +629,96 @@ void compare_currents(std::ostringstream& out, const char* label, const AxisCurr
 }
 }
 
+// In sHG (td_stype=2), p_hamilt->getHR() stores H_eff(R) = H_0(R) + H_hyb(R),
+// where TD_pot_hybrid adds H_hyb(R) = E_Ry . (r(R) - R_bohr S(R)).
+// Subtract H_hyb(R) so the periodic commutator acts solely on physical H_0(R).
+template <typename TR>
+void ModuleIO::strip_hybrid_potential_hr(const UnitCell& ucell,
+                                         const hamilt::HContainer<TR>& sR,
+                                         const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,
+                                         const ModuleBase::Vector3<double>& electric_field_ry,
+                                         hamilt::HContainer<std::complex<double>>& hR)
+{
+    if (electric_field_ry.norm2() == 0.0)
+    {
+        return;
+    }
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const double field_component = electric_field_ry[axis];
+        if (field_component == 0.0 || rR[axis] == nullptr)
+        {
+            continue;
+        }
+        const auto& pos = *rR[axis];
+        for (int ipair = 0; ipair < pos.size_atom_pairs(); ++ipair)
+        {
+            const auto& pair = pos.get_atom_pair(ipair);
+            const int iat1 = pair.get_atom_i();
+            const int iat2 = pair.get_atom_j();
+            const int rows = pair.get_row_size();
+            const int cols = pair.get_col_size();
+            for (int iR = 0; iR < pair.get_R_size(); ++iR)
+            {
+                const ModuleBase::Vector3<int> r_index = pair.get_R_index(iR);
+                hamilt::BaseMatrix<std::complex<double>>* h_blk = hR.find_matrix(iat1, iat2, r_index);
+                const hamilt::BaseMatrix<double>* r_blk = pos.find_matrix(iat1, iat2, r_index);
+                if (h_blk == nullptr || r_blk == nullptr)
+                {
+                    continue;
+                }
+                for (int r = 0; r < rows; ++r)
+                {
+                    for (int c = 0; c < cols; ++c)
+                    {
+                        const double value = r_blk->get_value(r, c);
+                        if (value != 0.0)
+                        {
+                            h_blk->add_element(r, c, std::complex<double>(-field_component * value, 0.0));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (int ipair = 0; ipair < sR.size_atom_pairs(); ++ipair)
+    {
+        const auto& pair = sR.get_atom_pair(ipair);
+        const int iat1 = pair.get_atom_i();
+        const int iat2 = pair.get_atom_j();
+        const int rows = pair.get_row_size();
+        const int cols = pair.get_col_size();
+        for (int iR = 0; iR < pair.get_R_size(); ++iR)
+        {
+            const ModuleBase::Vector3<int> r_index = pair.get_R_index(iR);
+            const ModuleBase::Vector3<double> direct(r_index.x, r_index.y, r_index.z);
+            const ModuleBase::Vector3<double> cart = direct * ucell.latvec;
+            const double e_dot_r = (cart * electric_field_ry) * ucell.lat0;
+            if (e_dot_r == 0.0)
+            {
+                continue;
+            }
+            hamilt::BaseMatrix<std::complex<double>>* h_blk = hR.find_matrix(iat1, iat2, r_index);
+            const hamilt::BaseMatrix<TR>* s_blk = sR.find_matrix(iat1, iat2, r_index);
+            if (h_blk == nullptr || s_blk == nullptr)
+            {
+                continue;
+            }
+            for (int r = 0; r < rows; ++r)
+            {
+                for (int c = 0; c < cols; ++c)
+                {
+                    const std::complex<double> sval(s_blk->get_value(r, c));
+                    if (sval != std::complex<double>(0.0, 0.0))
+                    {
+                        h_blk->add_element(r, c, e_dot_r * sval);
+                    }
+                }
+            }
+        }
+    }
+}
+
 template <typename TR>
 static void evaluate_velocity(const UnitCell& ucell, const Parallel_Orbitals* pv,
     const K_Vectors& kv, const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,
@@ -756,10 +846,16 @@ static void evaluate_velocity(const UnitCell& ucell, const Parallel_Orbitals* pv
             const std::size_t offset = ik * pv->nloc;
             for (int i = 0; i < pv->nloc; ++i)
             {
-                const double dh = std::abs(hk[i] - audit->h[offset + i]);
-                const double ds = std::abs(sk[i] - audit->s[offset + i]);
-                update_probe_error(audit->h_error, dh);
-                update_probe_error(audit->s_error, ds);
+                if (audit->h != nullptr)
+                {
+                    const double dh = std::abs(hk[i] - audit->h[offset + i]);
+                    update_probe_error(audit->h_error, dh);
+                }
+                if (audit->s != nullptr)
+                {
+                    const double ds = std::abs(sk[i] - audit->s[offset + i]);
+                    update_probe_error(audit->s_error, ds);
+                }
             }
         }
 
@@ -1162,14 +1258,40 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     {
         set_rR_from_hR(ucell, GridD, orb, pv, td_p->r_calculator, spin_hr.front(), rR);
     }
+    const bool hybrid_gauge = elecstate::H_TDDFT_pw::stype == 2;
+    const ModuleBase::Vector3<double> electric_field_ry = hybrid_gauge
+        ? elecstate::H_TDDFT_pw::efield_ha * 2.0
+        : ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+    const bool strip_hybrid = hybrid_gauge && electric_field_ry.norm2() > 0.0;
+    const bool use_dmk_or_columns = !collinear && (accepted_dmk || by_columns);
+    const bool need_host_velocity = (use_dmk_or_columns && (!probe || probe->mode != Probe::Mode::Zone))
+        || (!use_dmk_or_columns && !direct);
+    std::vector<std::unique_ptr<hamilt::HContainer<std::complex<double>>>> physical_owners;
+    std::vector<const hamilt::HContainer<std::complex<double>>*> physical_spin_hr;
+    if (strip_hybrid && need_host_velocity)
+    {
+        physical_owners.reserve(spin_hr.size());
+        physical_spin_hr.reserve(spin_hr.size());
+        for (const auto* matrix : spin_hr)
+        {
+            std::unique_ptr<hamilt::HContainer<std::complex<double>>> stripped(
+                new hamilt::HContainer<std::complex<double>>(pv));
+            init_from_hR(matrix, stripped.get());
+            add_HR(matrix, stripped.get());
+            strip_hybrid_potential_hr(ucell, sR, rR, electric_field_ry, *stripped);
+            physical_spin_hr.push_back(stripped.get());
+            physical_owners.push_back(std::move(stripped));
+        }
+    }
+    const auto& host_spin_hr = (strip_hybrid && need_host_velocity) ? physical_spin_hr : spin_hr;
     // set velocity_basis_k
-    if (!collinear && (accepted_dmk || by_columns))
+    if (use_dmk_or_columns)
     {
 #ifdef __MPI
         if (!probe || probe->mode != Probe::Mode::Zone)
 #endif
         {
-            evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, elecstate::H_TDDFT_pw::stype == 2,
+            evaluate_velocity(ucell, pv, kv, rR, sR, host_spin_hr, hybrid_gauge,
                               TD_info::A_prop_ha, td_p->get_phase_hybrid(), nullptr, accepted_dmk, &current_k, nullptr);
         }
 #ifdef __MPI
@@ -1181,7 +1303,8 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
                 throw std::invalid_argument("Zone current requires one complex accepted spinor endpoint");
             }
             const module_rt::ZoneReadout endpoint{*pv, *psi, kv.kvec_d, weights, *spin_hr.front(),
-                                                  *overlap, rR, ucell, TD_info::A_prop_ha, probe->handoff};
+                                                  *overlap, rR, ucell, TD_info::A_prop_ha, probe->handoff,
+                                                  electric_field_ry};
             const bool check = probe->mode == Probe::Mode::ZoneCheck;
             const char* flag = std::getenv("ABACUS_RT_CURRENT_SAMPLE");
             const bool sample = check && probe->source == 1 && flag && std::string(flag) == "1";
@@ -1203,7 +1326,7 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
     }
     else if (!direct)
     {
-        cal_velocity_basis_k(ucell, td_p, orb, pv, kv, rR, sR, spin_hr, velocity_basis_k);
+        cal_velocity_basis_k(ucell, td_p, orb, pv, kv, rR, sR, host_spin_hr, velocity_basis_k);
         cal_velocity_matrix(psi, pv, kv, velocity_basis_k, velocity_k);
         contract_current_comm_weights(weights, velocity_k, current_k);
         if (probe && probe->mode == Probe::Mode::Check)
@@ -1236,7 +1359,11 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
             AxisCurrents b(current_k.size());
             AxisCurrents c(current_k.size());
             contract_current_comm_density(dmk, velocity_basis_k, b);
-            evaluate_velocity(ucell, pv, kv, rR, sR, spin_hr, true, a, map, nullptr, &dmk, &c, probe);
+            ModuleIO::CurrentDmkProbe velocity_audit = *probe;
+            if (strip_hybrid) { velocity_audit.h = nullptr; }
+            evaluate_velocity(ucell, pv, kv, rR, sR, host_spin_hr, true, a, map, nullptr, &dmk, &c, &velocity_audit);
+            probe->h_error = velocity_audit.h_error;
+            probe->s_error = velocity_audit.s_error;
             Parallel_Reduce::reduce_max(probe->dmk_error);
             Parallel_Reduce::reduce_max(probe->phase_error);
             Parallel_Reduce::reduce_max(probe->h_error);
@@ -1268,7 +1395,8 @@ void ModuleIO::cal_current_comm_k_with_weights(const UnitCell& ucell,
             && hand->columns[0].step == td_p->get_istep() && hand->q == hand->columns[0].step;
         const auto* accepted = same_endpoint ? &hand->columns[0] : nullptr;
         const module_rt::CollinearReadout<TR> endpoint{*pv, *psi, kv.kvec_d, weights, kv.isk,
-                                                       spin_hr, sR, rR, ucell, TD_info::A_prop_ha, accepted};
+                                                       spin_hr, sR, rR, ucell, TD_info::A_prop_ha, accepted,
+                                                       electric_field_ry};
         AxisCurrents candidate;
         probe->comparison = module_rt::collinear_readout(endpoint, candidate);
         if (direct)
@@ -1650,6 +1778,14 @@ template void ModuleIO::init_from_hR<std::complex<double>, std::complex<double>>
     const hamilt::HContainer<std::complex<double>>*, hamilt::HContainer<std::complex<double>>*);
 template void ModuleIO::add_HR<double, std::complex<double>>(
     const hamilt::HContainer<double>*, hamilt::HContainer<std::complex<double>>*);
+template void ModuleIO::strip_hybrid_potential_hr<double>(
+    const UnitCell&, const hamilt::HContainer<double>&,
+    const ModuleBase::Vector3<hamilt::HContainer<double>*>&,
+    const ModuleBase::Vector3<double>&, hamilt::HContainer<std::complex<double>>&);
+template void ModuleIO::strip_hybrid_potential_hr<std::complex<double>>(
+    const UnitCell&, const hamilt::HContainer<std::complex<double>>&,
+    const ModuleBase::Vector3<hamilt::HContainer<double>*>&,
+    const ModuleBase::Vector3<double>&, hamilt::HContainer<std::complex<double>>&);
 
 template void ModuleIO::write_current_comm_with_weights<double>(const UnitCell&, const Grid_Driver&,
     const int, const psi::Psi<std::complex<double>>*, const ModuleBase::matrix&, const K_Vectors&,

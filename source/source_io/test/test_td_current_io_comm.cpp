@@ -1,4 +1,5 @@
 #include "source_io/module_current/td_current_io.h"
+#include "source_lcao/module_rt/accepted.h"
 #include "source_lcao/module_rt/zone_readout.h"
 #include "source_lcao/module_rt/zone_current.h"
 #include "source_base/constants.h"
@@ -560,5 +561,222 @@ TEST(CurrentCommutator, TeamOwnsEachFileAndPropagatesRemoteFailure)
         if (k != bad) { EXPECT_EQ(std::remove(filename(k).c_str()), 0); }
     }
     EXPECT_EQ(rmdir(folder), 0);
+}
+
+TEST(CurrentCommutator, HybridElectricFieldStrippedFromCommutatorCurrent)
+{
+    using C = std::complex<double>;
+    const int n = 4;
+    const int bands = 2;
+    Parallel_Orbitals pv;
+    ASSERT_EQ(pv.init(n, n, 2, MPI_COMM_WORLD), 0);
+    const int trace[] = {0};
+    pv.set_atomic_trace(trace, 1, n);
+    std::ofstream unused;
+    ASSERT_EQ(pv.set_nloc_wfc_Eij(bands, unused, unused), 0);
+    const int lld = pv.get_row_size();
+    pv.set_desc_wfc_Eij(n, bands, lld);
+
+    UnitCell cell;
+    cell.lat0 = 2.5;
+    cell.omega = 15.625;
+    cell.latvec = ModuleBase::Matrix3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+    cell.a1 = {1.0, 0.0, 0.0};
+    cell.a2 = {0.0, 1.0, 0.0};
+    cell.a3 = {0.0, 0.0, 1.0};
+
+    hamilt::HContainer<C> h0(&pv);
+    hamilt::HContainer<double> rx(&pv);
+    for (int r = -1; r <= 1; ++r)
+    {
+        const ModuleBase::Vector3<int> vec(r, 0, 0);
+        hamilt::AtomPair<C> cpair(0, 0, vec, &pv);
+        h0.insert_pair(cpair);
+        hamilt::AtomPair<double> dpair(0, 0, vec, &pv);
+        rx.insert_pair(dpair);
+    }
+    h0.allocate(nullptr, true);
+    rx.allocate(nullptr, true);
+    hamilt::HContainer<C> heff(h0);
+    hamilt::HContainer<C> sc(h0);
+    hamilt::HContainer<double> sr(rx);
+    hamilt::HContainer<double> ry(rx);
+    hamilt::HContainer<double> rz(rx);
+
+    // Non-commuting 2x2 orbital blocks lifted into 4x4 spinor format (M0 tensor I2)
+    // so both scalar (collinear_readout) and spinor (zone_readout) paths are exercised.
+    const double h_on[4] = {0.75, 0.18, 0.18, 1.35};
+    const double h_hop[4] = {-0.14, 0.05, -0.03, -0.11};
+    const double s_on[4] = {1.05, 0.09, 0.09, 1.15};
+    const double s_hop[4] = {0.08, 0.02, -0.01, 0.06};
+    const double rx_on[4] = {0.22, 0.11, 0.11, -0.17};
+    const double rx_hop[4] = {0.09, 0.04, -0.02, -0.05};
+    const double ry_on[4] = {-0.15, 0.08, 0.08, 0.24};
+    const double ry_hop[4] = {0.03, -0.06, 0.05, 0.02};
+    const double rz_on[4] = {0.05, -0.04, -0.04, 0.12};
+    const double rz_hop[4] = {-0.02, 0.03, 0.01, -0.03};
+    const ModuleBase::Vector3<double> e_ry(0.14, -0.09, 0.06);
+
+    for (int r = -1; r <= 1; ++r)
+    {
+        const double e_dot_r = e_ry.x * static_cast<double>(r) * cell.lat0;
+        for (int row = 0; row < pv.get_row_size(); ++row)
+        {
+            for (int col = 0; col < pv.get_col_size(); ++col)
+            {
+                const int gi = pv.local2global_row(row);
+                const int gj = pv.local2global_col(col);
+                if (gi % 2 != gj % 2) { continue; }
+                const int oi = gi / 2;
+                const int oj = gj / 2;
+                const int idx = (r < 0) ? (oj * 2 + oi) : (oi * 2 + oj);
+                const double hval = (r == 0) ? h_on[idx] : h_hop[idx];
+                const double sval = (r == 0) ? s_on[idx] : s_hop[idx];
+                const double rxv = (r == 0) ? rx_on[idx] : (rx_hop[idx] + 0.5 * r * cell.lat0 * sval);
+                const double ryv = (r == 0) ? ry_on[idx] : ry_hop[idx];
+                const double rzv = (r == 0) ? rz_on[idx] : rz_hop[idx];
+                const double hyb = e_ry.x * rxv + e_ry.y * ryv + e_ry.z * rzv - e_dot_r * sval;
+                h0.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = C(hval, 0.0);
+                heff.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = C(hval + hyb, 0.0);
+                sc.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = C(sval, 0.0);
+                sr.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = sval;
+                rx.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = rxv;
+                ry.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = ryv;
+                rz.find_matrix(0, 0, r, 0, 0)->get_value(row, col) = rzv;
+            }
+        }
+    }
+
+    const ModuleBase::Vector3<hamilt::HContainer<double>*> positions(&rx, &ry, &rz);
+    K_Vectors kv;
+    kv.set_nks(2);
+    kv.kvec_d = {{0.125, 0.0, 0.0}, {0.3125, 0.0, 0.0}};
+    kv.isk = {0, 0};
+    const ModuleBase::Vector3<double> a_ha(0.11, 0.0, 0.0);
+    std::map<ModuleBase::Vector3<int>, C> phase;
+    for (int r = -1; r <= 1; ++r)
+    {
+        phase[ModuleBase::Vector3<int>(r, 0, 0)] = std::exp(C(0.0, a_ha.x * cell.lat0 * r));
+    }
+
+    const C coeff[n * bands] = {
+        C(0.85, 0.12), C(-0.15, 0.30), C(0.25, -0.40), C(0.10, 0.22),
+        C(-0.20, 0.35), C(0.75, -0.18), C(-0.12, 0.16), C(0.32, -0.28)
+    };
+    psi::Psi<C> states(2, pv.ncol_bands, pv.nrow, pv.nrow, true);
+    for (int k = 0; k < 2; ++k)
+    {
+        states.fix_k(k);
+        for (int col = 0; col < pv.ncol_bands; ++col)
+        {
+            const int band = pv.local2global_col(col);
+            for (int row = 0; row < pv.nrow; ++row)
+            {
+                const int gi = pv.local2global_row(row);
+                states.get_pointer()[row + col * pv.nrow] = coeff[band * n + gi] * std::polar(1.0, 0.17 * k * gi);
+            }
+        }
+    }
+    ModuleBase::matrix weights(2, bands);
+    weights(0, 0) = 0.6;
+    weights(0, 1) = 0.4;
+    weights(1, 0) = 0.5;
+    weights(1, 1) = 0.5;
+
+    const auto eval_ref = [&](const hamilt::HContainer<C>& hmat) {
+        std::vector<std::array<std::vector<C>, 3>> vbuf(2);
+        std::vector<ModuleBase::Vector3<C*>> vptr(2);
+        for (int k = 0; k < 2; ++k)
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                vbuf[k][d].resize(pv.get_local_size());
+                vptr[k][d] = vbuf[k][d].data();
+            }
+        }
+        const std::vector<const hamilt::HContainer<C>*> spins = {&hmat};
+        ModuleIO::cal_velocity_basis_k_with_phase(cell, &pv, kv, positions, sc, spins, true, a_ha, phase, vptr);
+        std::vector<std::array<ModuleBase::ComplexMatrix, 3>> band_v(2);
+        for (auto& m : band_v)
+        {
+            for (auto& d : m) { d.create(bands, bands); }
+        }
+        ModuleIO::cal_velocity_matrix(&states, &pv, kv, vptr, band_v);
+        std::vector<ModuleBase::Vector3<double>> cur(2);
+        ModuleIO::contract_current_comm_weights(weights, band_v, cur);
+        return cur;
+    };
+
+    const auto j_h0 = eval_ref(h0);
+    const auto j_heff_raw = eval_ref(heff);
+    double spurious_diff = 0.0;
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            spurious_diff = std::max(spurious_diff, std::abs(j_heff_raw[k][d] - j_h0[k][d]));
+        }
+    }
+    // Confirm the raw H_eff = H_0 + H_hyb produces a substantial spurious current.
+    ASSERT_GT(spurious_diff, 1e-3);
+
+    // 1. Host strip_hybrid_potential_hr restores exact physical H_0 current.
+    hamilt::HContainer<C> stripped(heff);
+    ModuleIO::strip_hybrid_potential_hr(cell, sc, positions, e_ry, stripped);
+    const auto j_stripped = eval_ref(stripped);
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            EXPECT_NEAR(j_stripped[k][d], j_h0[k][d], 2e-13);
+        }
+    }
+
+    // 2. Collinear readout strips H_hyb and matches H_0.
+    const std::vector<const hamilt::HContainer<C>*> eff_spins = {&heff};
+    const module_rt::CollinearReadout<double> col_ep{
+        pv, states, kv.kvec_d, weights, kv.isk, eff_spins, sr, positions, cell, a_ha, nullptr, e_ry};
+    std::vector<module_rt::ZoneVector> j_col;
+    module_rt::collinear_readout(col_ep, j_col);
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            EXPECT_NEAR(j_col[k][d], j_h0[k][d], 2e-13);
+        }
+    }
+
+    // 3. Spinor zone_readout with Handoff::Fast strips H_hyb for current yet
+    // returns unstripped H_eff to handoff for the next CN propagation step.
+    ac::Result handoff;
+    module_rt::zone_sampling::Policy pol;
+    pol.handoff = module_rt::zone_sampling::Handoff::Fast;
+    pol.read_current = true;
+    handoff.start(1, pol, true);
+    handoff.accept();
+    const module_rt::ZoneWave wave(pv, 2, bands, bands);
+    handoff.first = wave.first();
+    handoff.count = wave.count();
+    handoff.bands = bands;
+    handoff.c = wave.gather(states);
+    module_rt::ZoneLayout<C> hmap(heff, pv);
+    hmap.gather(heff, handoff.h.values);
+    handoff.h.pairs = hmap.graph().pairs();
+    const auto expected_heff_values = handoff.h.values;
+    module_rt::ZoneLayout<C> smap(sc, pv);
+    smap.gather(sc, handoff.s.values);
+    handoff.s.pairs = smap.graph().pairs();
+    const module_rt::ZoneReadout spinor_ep{
+        pv, states, kv.kvec_d, weights, heff, sc, positions, cell, a_ha, &handoff, e_ry};
+    std::vector<module_rt::ZoneVector> j_spinor;
+    module_rt::zone_readout(spinor_ep, j_spinor, nullptr);
+    for (int k = 0; k < 2; ++k)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            EXPECT_NEAR(j_spinor[k][d], j_h0[k][d], 2e-13);
+        }
+    }
+    EXPECT_EQ(handoff.h.values, expected_heff_values);
 }
 #endif

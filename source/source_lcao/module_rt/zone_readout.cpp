@@ -19,6 +19,7 @@
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 #include <utility>
 
 namespace module_rt
@@ -178,6 +179,97 @@ void import_scalar(const hamilt::HContainer<T>& local, const Parallel_Orbitals& 
     mapping.gather(local, bank.values);
     bank.pairs = mapping.graph().pairs();
 }
+
+// In sHG (td_stype=2), H(R) carries the non-periodic evolution generator
+// H_hyb(R) = E_Ry . (<r> - R_bohr S). Remove H_hyb so the periodic-operator
+// velocity commutator acts solely on the physical lattice-periodic H_0(R).
+void strip_hybrid_bank(CurrentBank& h_bank,
+                       const CurrentBank& s_bank,
+                       const std::array<const CurrentBank*, 3>& r_banks,
+                       const std::array<ZoneVector, 3>& lattice,
+                       const double lat0,
+                       const ZoneVector& electric_field_ry)
+{
+    if (electric_field_ry.norm2() == 0.0)
+    {
+        return;
+    }
+    const auto pair_key = [](const int row, const int col) -> long long {
+        return (static_cast<long long>(row) << 32) | static_cast<unsigned int>(col);
+    };
+    std::unordered_map<long long, std::size_t> h_index;
+    h_index.reserve(h_bank.pairs.size());
+    for (std::size_t i = 0; i < h_bank.pairs.size(); ++i)
+    {
+        h_index.emplace(pair_key(h_bank.pairs[i].row, h_bank.pairs[i].col), i);
+    }
+    const auto find_image = [](const ZonePair& target, const std::size_t hint,
+                               const ModuleBase::Vector3<int>& image) -> std::size_t {
+        if (hint < target.images.size() && target.images[hint].x == image.x
+            && target.images[hint].y == image.y && target.images[hint].z == image.z)
+        {
+            return hint;
+        }
+        for (std::size_t i = 0; i < target.images.size(); ++i)
+        {
+            if (target.images[i].x == image.x && target.images[i].y == image.y && target.images[i].z == image.z)
+            {
+                return i;
+            }
+        }
+        return target.images.size();
+    };
+    const auto accumulate = [&](const CurrentBank& source, const double scale, const bool use_lattice_dot) {
+        for (const auto& sp : source.pairs)
+        {
+            const auto found = h_index.find(pair_key(sp.row, sp.col));
+            if (found == h_index.end())
+            {
+                continue;
+            }
+            const auto& hp = h_bank.pairs[found->second];
+            if (hp.rows != sp.rows || hp.cols != sp.cols)
+            {
+                continue;
+            }
+            const std::size_t area = static_cast<std::size_t>(sp.rows) * static_cast<std::size_t>(sp.cols);
+            for (std::size_t ir = 0; ir < sp.images.size(); ++ir)
+            {
+                const auto& image = sp.images[ir];
+                double factor = scale;
+                if (use_lattice_dot)
+                {
+                    const ZoneVector cart = double(image.x) * lattice[0]
+                        + double(image.y) * lattice[1] + double(image.z) * lattice[2];
+                    factor = (electric_field_ry * cart) * lat0;
+                }
+                if (factor == 0.0)
+                {
+                    continue;
+                }
+                const std::size_t hir = find_image(hp, ir, image);
+                if (hir == hp.images.size())
+                {
+                    continue;
+                }
+                ZoneScalar* dst = h_bank.values.data() + hp.offset + hir * area;
+                const ZoneScalar* src = source.values.data() + sp.offset + ir * area;
+                for (std::size_t idx = 0; idx < area; ++idx)
+                {
+                    dst[idx] += factor * src[idx];
+                }
+            }
+        }
+    };
+    for (int d = 0; d < 3; ++d)
+    {
+        if (electric_field_ry[d] != 0.0 && r_banks[d] != nullptr)
+        {
+            accumulate(*r_banks[d], -electric_field_ry[d], false);
+        }
+    }
+    accumulate(s_bank, 0.0, true);
+}
 } // namespace
 
 void gather_scalar_bank(const hamilt::HContainer<double>& local, const Parallel_Orbitals& layout, CurrentBank& bank)
@@ -251,9 +343,12 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
     CurrentTimes timing;
     std::vector<ZoneVector> mine(wave.count());
     int failed = 0;
+    const bool strip_hybrid = endpoint.electric_field_ry.norm2() > 0.0;
+    const bool keep_cached_h = reuse_h && strip_hybrid;
     try
     {
         const std::size_t extent = std::size_t(frame.n) * frame.bands;
+        const std::array<const CurrentBank*, 3> r_banks = {&frame.banks[2], &frame.banks[3], &frame.banks[4]};
         for (int s = 0; s < static_cast<int>(h.size()); ++s)
         {
             std::vector<int> rows;
@@ -278,7 +373,19 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
                 }
             }
             if (rows.empty()) { continue; }
-            frame.banks[0] = std::move(h[s]);
+            if (keep_cached_h)
+            {
+                frame.banks[0] = h[s];
+            }
+            else
+            {
+                frame.banks[0] = std::move(h[s]);
+            }
+            if (strip_hybrid)
+            {
+                strip_hybrid_bank(frame.banks[0], frame.banks[1], r_banks,
+                                  frame.lattice, frame.lat0, endpoint.electric_field_ry);
+            }
             if (static_cast<int>(rows.size()) == wave.count())
             {
                 frame.coefficients = std::move(columns);
@@ -312,7 +419,8 @@ std::string collinear_readout(const CollinearReadout<T>& endpoint, std::vector<Z
     if (reuse_s) { EndpointBanks::restore(EndpointBanks::Kind::S, frame.banks[1]); }
     if (reuse_h)
     {
-        EndpointBanks::restore(EndpointBanks::Kind::H, wave.count() ? frame.banks[0] : h.front());
+        EndpointBanks::restore(EndpointBanks::Kind::H,
+                               (keep_cached_h || wave.count() == 0) ? h.front() : frame.banks[0]);
     }
     const auto ready = Clock::now();
     publish(layout, wave, mine, result);
@@ -339,6 +447,19 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
     frame.bands = zone_occupied_count(endpoint.weights, endpoint.layout);
     const ZoneWave wave(endpoint.layout, endpoint.weights.nr, endpoint.weights.nc, frame.bands);
     gather_zone_frame(endpoint, wave, frame);
+    const bool strip_hybrid = endpoint.electric_field_ry.norm2() > 0.0;
+    const bool preserve_h = strip_hybrid && endpoint.handoff && endpoint.handoff->active();
+    std::vector<ZoneScalar> raw_h;
+    if (preserve_h)
+    {
+        raw_h = frame.banks[0].values;
+    }
+    if (strip_hybrid)
+    {
+        const std::array<const CurrentBank*, 3> r_banks = {&frame.banks[2], &frame.banks[3], &frame.banks[4]};
+        strip_hybrid_bank(frame.banks[0], frame.banks[1], r_banks,
+                          frame.lattice, frame.lat0, endpoint.electric_field_ry);
+    }
     const auto assembled = Clock::now();
     CurrentTimes timing;
     std::vector<ZoneVector> mine;
@@ -386,6 +507,10 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
         Parallel_Reduce::reduce_all(missing);
     }
     auto* owner = endpoint.handoff;
+    if (preserve_h)
+    {
+        frame.banks[0].values.swap(raw_h);
+    }
     if (owner && owner->active()) { owner->return_current(frame); }
     std::ostringstream log;
     log << std::scientific << std::setprecision(8) << " bands=" << frame.bands

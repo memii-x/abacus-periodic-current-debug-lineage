@@ -128,6 +128,13 @@ void sum_HR(
 template <typename Tadd, typename Tfull>
 void add_HR(const hamilt::HContainer<Tadd>* hR, hamilt::HContainer<Tfull>* full_hR);
 
+template <typename TR>
+void strip_hybrid_potential_hr(const UnitCell& ucell,
+                               const hamilt::HContainer<TR>& sR,
+                               const ModuleBase::Vector3<hamilt::HContainer<double>*>& rR,
+                               const ModuleBase::Vector3<double>& electric_field_ry,
+                               hamilt::HContainer<std::complex<double>>& hR);
+
 void init_from_adj(const UnitCell& ucell,
                    const Grid_Driver& GridD,
                    const LCAO_Orbitals& orb,

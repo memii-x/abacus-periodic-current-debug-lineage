@@ -23,6 +23,7 @@ struct ZoneReadout
     const UnitCell& cell;
     ZoneVector field;
     ac::Result* handoff;
+    ZoneVector electric_field_ry = ZoneVector(0.0, 0.0, 0.0);
 };
 
 struct EndpointColumns;
@@ -41,6 +42,7 @@ template<class T> struct CollinearReadout
     const UnitCell& cell;
     ZoneVector field;
     const EndpointColumns* accepted;
+    ZoneVector electric_field_ry = ZoneVector(0.0, 0.0, 0.0);
 };
 
 template<class T>
