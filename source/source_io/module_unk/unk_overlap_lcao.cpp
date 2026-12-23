@@ -2153,11 +2153,17 @@ bool unkOverlap_lcao::compute_string_phases_lcao(const UnitCell& ucell,
     }
     if (eligible)
     {
+        const bool require_second = this->link_order_ >= 2;
+        if (require_second && psi_rr_psi.size() != n_spatial_sz)
+        {
+            eligible = 0;
+        }
         for (std::size_t iw1 = 0; iw1 < n_spatial_sz && eligible; ++iw1)
         {
             if (orb1_orb2_R[iw1].size() != n_spatial_sz
                 || psi_psi[iw1].size() != n_spatial_sz
-                || psi_r_psi[iw1].size() != n_spatial_sz)
+                || psi_r_psi[iw1].size() != n_spatial_sz
+                || (require_second && psi_rr_psi[iw1].size() != n_spatial_sz))
             {
                 eligible = 0;
                 break;
@@ -2165,7 +2171,8 @@ bool unkOverlap_lcao::compute_string_phases_lcao(const UnitCell& ucell,
             for (std::size_t iw2 = 0; iw2 < n_spatial_sz; ++iw2)
             {
                 const std::size_t nr = orb1_orb2_R[iw1][iw2].size();
-                if (psi_psi[iw1][iw2].size() != nr || psi_r_psi[iw1][iw2].size() != nr)
+                if (psi_psi[iw1][iw2].size() != nr || psi_r_psi[iw1][iw2].size() != nr
+                    || (require_second && psi_rr_psi[iw1][iw2].size() != nr))
                 {
                     eligible = 0;
                     break;
@@ -2231,8 +2238,9 @@ bool unkOverlap_lcao::compute_string_phases_lcao(const UnitCell& ucell,
     }
 #endif
     if (eligible
-        && (para_orb.nrow < 0 || local_cols < 0 || occ_bands > global_bands
-            || psi_in->get_nbands() < local_cols || psi_in->get_nbasis() < para_orb.nrow))
+        && (para_orb.nrow < 0 || local_cols < 0 || local_cols > para_orb.ncol
+            || occ_bands > global_bands || !psi_in->get_k_first()
+            || psi_in->get_nbands() < local_cols || psi_in->get_nbasis() != para_orb.nrow))
     {
         eligible = 0;
     }

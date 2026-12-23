@@ -2681,12 +2681,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
         const auto& input = *this->inp_;
         const bool exact_exchange = this->exx_info_.info_global.cal_exx;
         const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
-        const bool k_owner_set = execution_->k_owner.get() != nullptr;
-        const bool fold_set = execution_->fold.get() != nullptr;
+        const auto option_active = [](const module_rt::RunOption& opt) {
+            return opt.get() && !opt.is("") && !opt.is("off");
+        };
+        const bool conflict = input.td_print_eij >= 0.0
+            || option_active(execution_->k_owner) || option_active(execution_->fold);
         const bool structural = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(input.ks_solver)
             && this->td_p && TD_info::td_vel_op == this->td_p
             && this->pelec->wg.nr == this->kv.get_nks()
-            && !exact_exchange && !tau_operator && !(k_owner_set && fold_set)
+            && !exact_exchange && !tau_operator && !conflict
+            && !input.deepks_out_labels && !input.mixing_tau && !input.td_orthonormalize_diagnostics
             && module_rt::ZoneStep::permits_handoff(this->pelec->wg, this->pv);
         if (automatic)
         {
