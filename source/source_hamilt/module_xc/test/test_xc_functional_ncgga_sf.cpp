@@ -308,7 +308,7 @@ TEST_P(ThreadedPwNcgga, LocalPbeTermsKeepTheirPointAndSpinOrder)
     }
 }
 
-TEST_F(ThreadedPwNcgga, PbesolAndVacuumSlabMatchSerialEvaluation)
+TEST_P(ThreadedPwNcgga, PbesolAndVacuumSlabMatchSerialEvaluation)
 {
     XC_Functional::set_xc_type("PBESOL");
     const int half = pw.nrxx / 2;
@@ -363,18 +363,24 @@ TEST_P(RealPwNcggaPbesol, PbesolMatchesVariationalDerivative)
     const ModuleBase::matrix& potential = std::get<2>(reference);
     EXPECT_NEAR(std::get<1>(reference), inner(potential, false), 2e-12 * std::max(1.0, std::abs(std::get<1>(reference))));
     const double analytic = inner(potential, true);
-    const double epsilon = 1e-4;
+    const double epsilon = std::get<1>(GetParam()) == Radial ? 1e-6 : 1e-4;
     double energies[2];
-    const std::vector<double> original = density[0];
+    const std::array<std::vector<double>, 4> original = density;
     for (int sign = 0; sign < 2; ++sign)
     {
-        for (int ir = 0; ir < pw.nrxx; ++ir)
+        for (int c = 0; c < noncollinear_spin; ++c)
         {
-            density[0][ir] = original[ir] + (sign == 0 ? epsilon : -epsilon) * direction[0][ir];
+            for (int ir = 0; ir < pw.nrxx; ++ir)
+            {
+                density[c][ir] = original[c][ir] + (sign == 0 ? epsilon : -epsilon) * direction[c][ir];
+            }
         }
         energies[sign] = std::get<0>(evaluate());
     }
-    std::copy(original.begin(), original.end(), density[0].begin());
+    for (int c = 0; c < noncollinear_spin; ++c)
+    {
+        std::copy(original[c].begin(), original[c].end(), density[c].begin());
+    }
     const double fd = (energies[0] - energies[1]) / (2.0 * epsilon);
     EXPECT_NEAR(fd, analytic, 5e-7 * std::max(1.0, std::abs(analytic)));
 }
