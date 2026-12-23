@@ -4,6 +4,7 @@
 #ifdef __MPI
 #include "band_energy.h"
 #include "native_restart_contract.h"
+#include "spinor_policy.h"
 #include "zone_policy.h"
 #include "source_base/matrix.h"
 #include "source_base/parallel_reduce.h"
@@ -142,7 +143,17 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     }
     if (input.nspin == 4)
     {
-        return (ModuleRT::ordinary_soc_layout(input)
+        const bool magnetized = spinor_policy::magnetized_spinor(input.nspin, input.lspinorb, input.noncolin);
+        const bool ordinary_full_bz = !input.shg_imag_time && input.symmetry == "-1";
+        const bool cpu_double = input.precision == "double" && input.gint_precision == "double";
+        const bool shg_cn_ortho = input.basis_type == "lcao" && input.calculation == "md"
+            && input.td_orthonormalize && input.td_orthonormalize_every == 1;
+        const bool fixed_occupations = input.smearing_method == "fixed" && !input.ocp;
+        const bool semilocal_closed = !input.dft_plus_u && !input.sc_mag_switch && !input.imp_sol
+            && zone_policy::semilocal_functional(input.dft_functional);
+        const bool ordinary_spinor = spinor_policy::zone_propagation(
+            magnetized, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
+        return (ordinary_spinor
                 || (ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)))
             && permits_handoff(weights, layout);
     }
@@ -209,8 +220,19 @@ bool available(const Request& facts, Frame frame)
     const bool local = facts.local_k == facts.weights.nr;
     if (!facts.scalar)
     {
-        return facts.options.native_soc
-            || (facts.options.ordinary_soc && facts.cpu && facts.orthonormalize && local);
+        const bool magnetized = spinor_policy::magnetized_spinor(in.nspin, in.lspinorb, in.noncolin);
+        const bool ordinary_full_bz = facts.options.ordinary && !in.shg_imag_time && !in.gamma_only
+            && in.symmetry == "-1" && in.kpar == 1 && in.bndpar == 1;
+        const bool cpu_double = facts.cpu && in.precision == "double" && in.gint_precision == "double";
+        const bool shg_cn_ortho = in.basis_type == "lcao" && in.esolver_type == "tddft"
+            && in.calculation == "md" && in.td_stype == 2 && in.propagator == 3
+            && facts.orthonormalize && in.td_orthonormalize_every == 1 && !in.td_sewing_diagnostics;
+        const bool fixed_occupations = !in.ocp && in.smearing_method == "fixed";
+        const bool semilocal_closed = !in.dft_plus_u && !in.deepks_scf && !in.sc_mag_switch
+            && !in.cal_stress && !in.imp_sol && zone_policy::semilocal_functional(in.dft_functional);
+        const bool ordinary_spinor = spinor_policy::zone_propagation(
+            magnetized, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
+        return facts.options.native_soc || (ordinary_spinor && local);
     }
     const bool fixed = frame != Frame::None && (!facts.options.automatic || zone_policy::automatic_frame(in));
     return facts.cpu && local && in.propagator == 3 && facts.orthonormalize

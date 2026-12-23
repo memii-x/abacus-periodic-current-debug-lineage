@@ -4,6 +4,7 @@
 #include "source_hamilt/module_gint/gint.h"
 #include "source_lcao/module_rt/zone_sampling.h"
 #include "source_lcao/module_rt/accepted.h"
+#include "source_lcao/module_rt/spinor_policy.h"
 #include "source_lcao/module_rt/trial_plan.h"
 #include "source_lcao/module_rt/dual.h"
 #include "source_lcao/module_rt/secant.h"
@@ -1211,8 +1212,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
             initial_file_density_.resize(density_size);
         }
     }
-    if (options.automatic && options.ordinary_soc
-        && !this->exx_info_.info_global.cal_exx && !options.grid)
+    const bool magnetized_spinor = module_rt::spinor_policy::magnetized_spinor(
+        input.nspin, input.lspinorb, input.noncolin);
+    const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
+    const bool cpu_double = input.device == "cpu" && input.precision == "double"
+        && input.gint_precision == "double";
+    if (module_rt::spinor_policy::pauli_grid(options.automatic, options.grid, magnetized_spinor,
+            cpu_double, input.gamma_only, this->exx_info_.info_global.cal_exx,
+            tau_operator || input.mixing_tau))
     {
         // Prepare on the current geometry only. Both the panel and ordinary
         // integrators gather the same packed spin block before local work.
@@ -1221,10 +1228,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
 #endif
     const char* position_mode = options.position.get();
     const bool scalar_positions = input.nspin == 1 && !input.shg_imag_time && std::is_same<TR, double>::value;
-    const bool spinor_positions = input.nspin == 4 && std::is_same<TR, std::complex<double>>::value
-        && !position_mode && options.automatic && this->pv.get_block_size() % 2 == 0
-        && (options.ordinary_soc
-            || options.native_soc);
+    const bool spinor_positions = module_rt::spinor_policy::position_sharing(
+        options.automatic, position_mode != nullptr,
+        module_rt::spinor_policy::magnetized_spinor(input.nspin, input.lspinorb, input.noncolin),
+        std::is_same<TR, std::complex<double>>::value, this->pv.get_block_size() % 2 == 0,
+        input.gamma_only, this->exx_info_.info_global.cal_exx);
     const bool current_geometry = moving
         || (scalar_positions && use_td_moving_gauge && istep > 0 && input.estep_per_md == 1);
     work.share_positions = ordinary && (scalar_positions || spinor_positions)
@@ -1253,9 +1261,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
     work.checks.step = this->totstep;
     // The sampled spinor path retains precedence. An ordinary SCF seed
     // requires neither an onsite projection nor a static bias.
+    const bool ordinary_spinor_drift = !input.shg_imag_time
+        && module_rt::spinor_policy::magnetized_spinor(input.nspin, input.lspinorb, input.noncolin)
+        && !input.dft_plus_u && !input.mixing_dmr && !input.gamma_only && input.symmetry == "-1"
+        && !input.cal_stress && !input.td_orthonormalize_diagnostics;
     const bool spinor_drift = prepared_drift && !work.sample_grid && input.nspin == 4
         && ((options.native_soc && ModuleRT::uses_onsite_u_endpoint(input) && !input.td_orthonormalize_diagnostics)
-            || (options.ordinary_soc && !input.mixing_dmr));
+            || ordinary_spinor_drift);
     const bool spatial_fit_layout = !input.shg_imag_time && !input.dft_plus_u && !input.mixing_dmr
         && (input.nspin == 1 || (input.nspin == 2 && prepared_drift));
     const bool frozen_drift = work.moving_basis && ordinary
@@ -2640,16 +2652,37 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     auto& history = state.predictor;
     interval = sampling::Policy{};
     if (istep <= 0) { return; }
-    const bool mobile_imag = ModuleRT::mobile_imaginary_rt(*this->inp_);
-    const bool ordinary_soc = ModuleRT::ordinary_soc_layout(*this->inp_);
-    if (!mobile_imag && !ordinary_soc) { return; }
+    const auto& input = *this->inp_;
+    const bool mobile_imag = ModuleRT::mobile_imaginary_rt(input);
+    const bool magnetized = module_rt::spinor_policy::magnetized_spinor(
+        input.nspin, input.lspinorb, input.noncolin);
+    if (!mobile_imag && (!magnetized || input.shg_imag_time)) { return; }
     if (mobile_imag && estep_max < 4) { return; }
-    if (ordinary_soc && estep_max < 2) { return; }
+    const bool exact_exchange = this->exx_info_.info_global.cal_exx;
+    const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
+    const bool ordinary_full_bz = execution_->ordinary && !input.shg_imag_time && !input.gamma_only
+        && input.symmetry == "-1" && input.kpar == 1 && input.bndpar == 1;
+    const bool cpu_double = input.device == "cpu" && input.precision == "double"
+        && input.gint_precision == "double";
+    const bool shg_cn_ortho = input.esolver_type == "tddft" && input.basis_type == "lcao"
+        && input.calculation == "md" && input.td_stype == 2 && input.propagator == 3
+        && input.td_orthonormalize && input.td_orthonormalize_every == 1
+        && !input.td_orthonormalize_diagnostics && !input.td_sewing_diagnostics;
+    const bool fixed_occupations = !input.ocp && input.smearing_method == "fixed";
+    const bool semilocal_closed = !exact_exchange && !tau_operator && !input.mixing_tau
+        && module_rt::zone_policy::semilocal_functional(input.dft_functional)
+        && !input.dft_plus_u && !input.deepks_scf && !input.sc_mag_switch
+        && !input.imp_sol && !input.rdmft && !input.cal_stress;
+    const bool ordinary_zone_eligible = !mobile_imag && estep_max >= 2
+        && module_rt::spinor_policy::zone_propagation(
+            magnetized, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
+    // Handoff::Fast drops dense Hk/Sk history but exports accepted Psi and
+    // materializes host DMK on due steps, so Berry, Mulliken, DMK, DMR, WFC,
+    // and forces remain orthogonal to fast handoff and DensityPredictor.
     const bool compatible = mobile_imag
-        ? (this->inp_->nspin == 4 && ModuleRT::uses_onsite_u_endpoint(*this->inp_))
-        : (this->inp_->nspin == 4 && !this->inp_->berry_phase && !this->inp_->out_mul
-           && !module_rt::zone_policy::needs_matrix_output(*this->inp_)
-           && module_rt::zone_policy::standard_grid_outputs(*this->inp_)
+        ? (input.nspin == 4 && ModuleRT::uses_onsite_u_endpoint(input))
+        : (ordinary_zone_eligible && !input.out_hsk[0] && !input.out_hsr[0]
+           && module_rt::zone_policy::standard_grid_outputs(input)
            && this->response_phase_ == ResponseWorkerPhase::Unprepared);
     const char* zone = execution_->zone.get();
     const bool automatic = (mobile_imag ? split : (split || !use_td_moving_gauge)) && execution_->automatic;
@@ -2663,8 +2696,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
         }
         else
         {
-            const bool predict_compatible = compatible && estep_max >= 4
-                && !this->inp_->scf_os_stop && this->inp_->out_chg[0] != 2 && this->inp_->out_pot[0] != 3;
+            const bool closed_scf_state = ordinary_full_bz && cpu_double && shg_cn_ortho
+                && fixed_occupations && semilocal_closed
+                && this->response_phase_ == ResponseWorkerPhase::Unprepared;
+            const bool predict_compatible = module_rt::spinor_policy::density_predictor(
+                magnetized, estep_max, split, closed_scf_state,
+                input.scf_os_stop, input.out_chg[0], input.out_pot[0]);
             history = module_rt::DensityPredictor::request_auto(predict_compatible, automatic);
         }
     }
@@ -2675,19 +2712,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     const auto reuse = module_rt::zone_policy::interval_request(setting, automatic);
     const bool panel_grid = execution_->grid_mode.is("xsmm") || execution_->grid_mode.is("panel")
         || (!execution_->grid && automatic);
-    const bool spinor_layout = mobile_imag ? ModuleRT::imaginary_rt_layout(*this->inp_) : ordinary_soc;
+    const bool spinor_layout = mobile_imag ? ModuleRT::imaginary_rt_layout(input) : ordinary_zone_eligible;
     sampling::Support facts;
     facts.zone = compatible && (automatic || (zone && std::string(zone) == "feedback"))
-                 && this->inp_->td_stype == 2 && this->inp_->device == "cpu"
-                 && spinor_layout && !this->exx_info_.info_global.cal_exx
+                 && input.td_stype == 2 && input.device == "cpu"
+                 && spinor_layout && !exact_exchange
                  && !use_tensor && !use_lapack && (!use_td_moving_gauge || local)
                  && this->kv.get_nks() == this->kv.get_nkstot()
                  && std::is_same<TR, std::complex<double>>::value;
     if (facts.zone)
     {
-        const auto& input = *this->inp_;
-        const bool exact_exchange = this->exx_info_.info_global.cal_exx;
-        const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
         const auto option_active = [](const module_rt::RunOption& opt) {
             return opt.get() && !opt.is("") && !opt.is("off");
         };
@@ -2752,11 +2786,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     Parallel_Reduce::reduce_all(votes.count, sampling::Votes::Count);
     interval = votes.decision();
     if (interval.micro) { interval.sample = std::move(sample); }
-    if (request || facts.zone)
+    if (request || facts.zone || history)
     {
         const char* requested = request ? request : "off";
         std::cout << "RT_INTERVAL_POLICY first=" << this->totstep + 1
-                  << " polynomial=" << (history && (facts.joint || ordinary_soc)) << " micro=" << interval.micro
+                  << " polynomial=" << (history && (facts.joint || !mobile_imag)) << " micro=" << interval.micro
                   << " handoff=" << static_cast<int>(interval.handoff)
                   << " requested=" << requested << " reason=" << interval.reason
                   << " current=" << interval.read_current << std::endl;
@@ -3268,7 +3302,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         const bool spatial = (input.nspin == 1 || input.nspin == 2) && !input.dft_plus_u;
         const bool spinor = input.nspin == 4
             && ((route.fast() && mobile && use_td_moving_gauge)
-                || ModuleRT::ordinary_soc_layout(input));
+                || (!input.shg_imag_time
+                    && module_rt::spinor_policy::magnetized_spinor(input.nspin, input.lspinorb, input.noncolin)
+                    && !input.dft_plus_u));
         // Keep the file-backed owner export separate from trial eligibility.
         const bool frozen = input.init_wfc == "file"
             && module_rt::zone_policy::frozen_gaussian(input.smearing_method, input.nspin,
@@ -3276,14 +3312,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         const bool ordinary = conv_esolver && this->zone_->provides_density() && (spatial || spinor)
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
-        const bool ctrl_scf_due = (input.out_freq_td == 0) || readers.periodic;
-        const bool host_dmk_due = (ctrl_scf_due && (input.out_mul || input.out_dmk[0] != 0))
-            || input.deepks_out_labels || input.restart_save || !readers.transient()
-            || readers.final_substep;
+        const bool host_dmk_due = module_rt::spinor_policy::host_dmk_due(
+            input.out_freq_td, readers.periodic, input.out_mul, input.out_dmk[0] != 0,
+            input.deepks_out_labels, input.restart_save, readers.transient(), readers.final_substep);
         const bool discard_dmk = ordinary && readers.skip_host_dmk && !host_dmk_due;
         const bool allow_defer = route.reads_current() || TD_info::out_current == 0;
-        const bool will_defer_dmk = ordinary && route.fast() && allow_defer && route.save_next
-            && !host_dmk_due;
+        const bool will_defer_dmk = module_rt::spinor_policy::defer_host_dmk(
+            ordinary, route.fast(), route.save_next, allow_defer, host_dmk_due);
         const bool owner_dmk = ordinary && !discard_dmk && !will_defer_dmk && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
         const bool next = !readers.final_substep && !input.init_vecpot_file;
@@ -3299,8 +3334,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
             // Replay, final endpoints, due Mulliken/DMK outputs, and saves always materialize it.
             const bool allow_deferred_state = route.pending_current()
                 || (!route.reads_current() && TD_info::out_current == 0);
-            route.deferred = ordinary && route.fast() && allow_deferred_state && route.save_next
-                && !host_dmk_due;
+            route.deferred = module_rt::spinor_policy::defer_host_dmk(
+                ordinary, route.fast(), route.save_next, allow_deferred_state, host_dmk_due);
             if (discard_dmk)
             {
                 host_dmk_ready = false;
@@ -4040,10 +4075,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                 && this->accepted_source_version_ != 0;
             bool zone = false;
 #ifdef __MPI
-            zone = (mode == "zone" || mode == "zone_check") && std::is_same<TR, std::complex<double>>::value
-                && (ModuleRT::ordinary_soc_layout(*this->inp_) || (ModuleRT::mobile_imaginary_rt(*this->inp_)
-                    && ModuleRT::imaginary_rt_layout(*this->inp_)))
-                && ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
+            const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
+            const bool ordinary_full_bz = !this->inp_->shg_imag_time && !this->inp_->td_fixed_sewing_frame
+                && !this->inp_->td_kpoint_symmetry && !this->inp_->gamma_only && this->inp_->symmetry == "-1";
+            const bool ordinary_spinor_readout = module_rt::spinor_policy::zone_readout(
+                module_rt::spinor_policy::magnetized_spinor(
+                    this->inp_->nspin, this->inp_->lspinorb, this->inp_->noncolin),
+                std::is_same<TR, std::complex<double>>::value, column_major,
+                ordinary_full_bz, !this->inp_->dft_plus_u);
+            zone = (mode == "zone" || mode == "zone_check")
+                && (ordinary_spinor_readout
+                    || (std::is_same<TR, std::complex<double>>::value && column_major
+                        && ModuleRT::mobile_imaginary_rt(*this->inp_)
+                        && ModuleRT::imaginary_rt_layout(*this->inp_)));
             if (eligible && (mode == "zone" || mode == "zone_check")
                 && std::is_same<TR, double>::value && (this->inp_->nspin == 1 || this->inp_->nspin == 2)
                 && !this->inp_->td_fixed_sewing_frame && !this->inp_->td_kpoint_symmetry

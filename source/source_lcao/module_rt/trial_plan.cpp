@@ -24,7 +24,6 @@ ExecutionOptions::ExecutionOptions(const Input_para& input)
 {
     ordinary = zone_policy::ordinary_grid(input);
     spatial = zone_policy::spatial_input(input);
-    ordinary_soc = ModuleRT::ordinary_soc_layout(input);
     native_soc = ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input);
     const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;
     const bool semilocal = zone_policy::semilocal_functional(input.dft_functional);

@@ -1,5 +1,7 @@
 #include "source_io/module_parameter/read_input.h"
+#include "source_io/module_restart/td_generation.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
+#include "source_lcao/module_rt/spinor_policy.h"
 #include <gtest/gtest.h>
 #include <string>
 
@@ -43,26 +45,26 @@ static Input_para full_zone_spinor_input()
     return input;
 }
 
-TEST(ReadInpTDDFT, OrdinarySpinorIsIndependentOfBias)
+TEST(ReadInpTDDFT, OrdinarySpinorRestartIsIndependentOfBias)
 {
     auto input = full_zone_spinor_input();
     input.smearing_method = "fixed";
     input.td_ttype = {5};
     input.td_heavi_t0.clear();
-    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(input));
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(input));
     input.shg_imag_time = false;
-    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(input));
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(input));
     input.dft_plus_u = 0;
-    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(input));
+    EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(input));
     input.init_chg = "file";
     input.mdp.md_restart = true;
-    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(input));
+    EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(input));
     EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
     input.td_orthonormalize = false;
-    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(input));
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(input));
     input.td_orthonormalize = true;
     input.ocp = true;
-    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(input));
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(input));
 }
 
 TEST(ReadInpTDDFT, MobileSeedUsesAbsoluteClockAndAlignedCheckpoints)
@@ -692,26 +694,26 @@ TEST(ReadInpTDDFT, SpinorAndFixedFrameLayoutsCoverPbesolAndRejectExxAndTau)
     spinor.shg_imag_time = false;
     spinor.dft_plus_u = 0;
     spinor.dft_functional = "PBEsol";
-    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(spinor));
-    // Noncollinear spinor without SOC shares the same 4-component fast path.
+    EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(spinor));
+    // Noncollinear spinor without SOC shares the same 4-component archival contract.
     spinor.lspinorb = false;
     spinor.noncolin = true;
-    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(spinor));
+    EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(spinor));
     // Collinear-z spinor without SOC/noncolin stays excluded.
     spinor.noncolin = false;
-    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(spinor));
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(spinor));
     // SOC without noncolin remains enabled.
     spinor.lspinorb = true;
-    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(spinor));
-    // Onsite +U stays excluded from ordinary spinor fast path.
+    EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(spinor));
+    // Onsite +U stays excluded from ordinary spinor archival contract.
     spinor.dft_plus_u = 1;
-    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(spinor));
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(spinor));
     spinor.dft_plus_u = 0;
     spinor.mixing_tau = true;
-    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(spinor));
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(spinor));
     spinor.mixing_tau = false;
     spinor.dft_functional = "hse";
-    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(spinor));
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(spinor));
 
     Input_para fixed;
     fixed.device = "cpu";

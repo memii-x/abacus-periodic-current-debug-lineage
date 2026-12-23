@@ -65,7 +65,6 @@ struct ExecutionOptions
     bool replace_dmr;
     bool ordinary;
     bool spatial;
-    bool ordinary_soc;
     bool native_soc;
     bool mixing_supported;
     bool local_field_supported;
