@@ -141,6 +141,9 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     {
         return false;
     }
+    const bool supported_u = !input.dft_plus_u
+        || zone_policy::static_onsite_u(input.dft_plus_u, input.yukawa_potential,
+                                        input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
     if (input.nspin == 4)
     {
         const bool spinor_basis = spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin);
@@ -149,7 +152,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
         const bool shg_cn_ortho = input.basis_type == "lcao" && input.calculation == "md"
             && input.td_orthonormalize && input.td_orthonormalize_every == 1;
         const bool fixed_occupations = input.smearing_method == "fixed" && !input.ocp;
-        const bool semilocal_closed = !input.dft_plus_u && !input.sc_mag_switch && !input.imp_sol
+        const bool semilocal_closed = supported_u && !input.sc_mag_switch && !input.imp_sol
             && !input.rdmft && semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
             spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
@@ -157,7 +160,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
                 || (ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)))
             && permits_handoff(weights, layout);
     }
-    if (input.dft_plus_u || !supported_extent(layout))
+    if (!supported_u || !supported_extent(layout))
     {
         return false;
     }
@@ -218,6 +221,9 @@ bool available(const Request& facts, Frame frame)
         return false;
     }
     const bool local = facts.local_k == facts.weights.nr;
+    const bool supported_u = !in.dft_plus_u
+        || zone_policy::static_onsite_u(in.dft_plus_u, in.yukawa_potential,
+                                        in.uramping_eV, in.occ_mat_ctrl, in.mixing_dftu);
     if (!facts.scalar)
     {
         const bool spinor_basis = spinor_policy::spinor_wavefunction(in.nspin, in.lspinorb, in.noncolin);
@@ -228,7 +234,7 @@ bool available(const Request& facts, Frame frame)
             && in.calculation == "md" && in.td_stype == 2 && in.propagator == 3
             && facts.orthonormalize && in.td_orthonormalize_every == 1 && !in.td_sewing_diagnostics;
         const bool fixed_occupations = !in.ocp && in.smearing_method == "fixed";
-        const bool semilocal_closed = !in.dft_plus_u && !in.deepks_scf && !in.sc_mag_switch
+        const bool semilocal_closed = supported_u && !in.deepks_scf && !in.sc_mag_switch
             && !in.cal_stress && !in.imp_sol && !in.rdmft
             && facts.semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
@@ -236,7 +242,7 @@ bool available(const Request& facts, Frame frame)
         return facts.options.native_soc || (ordinary_spinor && local);
     }
     const bool fixed = frame != Frame::None && (!facts.options.automatic || zone_policy::automatic_frame(in));
-    return facts.cpu && local && in.propagator == 3 && facts.orthonormalize
+    return facts.cpu && local && supported_u && in.propagator == 3 && facts.orthonormalize
         && (facts.options.ordinary || fixed)
         && (weighted_solver(facts) || ZoneStep::collinear_layout(in.nspin, facts.spin, facts.weights));
 }
@@ -264,7 +270,10 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     const bool automatic = options.automatic;
 
     // In check mode the host already constructs DMK on every trial.
-    const bool unsupported_u = input.dft_plus_u && !needs_trial_dmk
+    const bool supported_u = !input.dft_plus_u
+        || policy::static_onsite_u(input.dft_plus_u, input.yukawa_potential,
+                                   input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
+    const bool unsupported_u = input.dft_plus_u && !needs_trial_dmk && !supported_u
         && (facts.scalar || !ModuleRT::uses_onsite_u_endpoint(input));
     const bool operator_unsupported = facts.exchange || facts.tau || input.mixing_tau
         || unsupported_u || (!facts.scalar && !facts.semilocal_xc);

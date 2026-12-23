@@ -63,10 +63,11 @@ inline bool zone_propagation(bool spinor_basis, bool ordinary_full_bz, bool cpu_
 
 // Spinor commutator current readout (out_current=2 via zone_readout).
 // Independent of functional names, Berry phase, out_mul, out_dmk, and MD thermostat.
+// Requires any Hubbard term to reside in real-space H(R) (no legacy dft_plus_u==2).
 inline bool zone_readout(bool spinor_basis, bool complex_tr, bool column_major,
-                         bool ordinary_full_bz, bool no_hubbard)
+                         bool ordinary_full_bz, bool hubbard_in_hr)
 {
-    return spinor_basis && complex_tr && column_major && ordinary_full_bz && no_hubbard;
+    return spinor_basis && complex_tr && column_major && ordinary_full_bz && hubbard_in_hr;
 }
 
 // Per-step host DMK demand: only due output steps (out_freq_td==0 or periodic_due),

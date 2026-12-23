@@ -187,6 +187,9 @@ void pw::setup_pwrho(
         const bool semilocal_xc = module_rt::zone_policy::semilocal_operator(
             XC_Functional::get_func_type(), false, XC_Functional::get_ked_flag(),
             XC_Functional::get_need_laplacian(), inp.mixing_tau);
+        const bool supported_u = !inp.dft_plus_u
+            || module_rt::zone_policy::static_onsite_u(inp.dft_plus_u, inp.yukawa_potential,
+                                                       inp.uramping_eV, inp.occ_mat_ctrl, inp.mixing_dftu);
         const bool batch_lines = !double_grid && module_rt::zone_policy::automatic()
             && inp.esolver_type == "tddft" && inp.basis_type == "lcao" && inp.calculation == "md"
             && inp.mdp.md_type == "nve" && supported_spin && inp.td_stype == 2 && inp.device == "cpu"
@@ -194,7 +197,7 @@ void pw::setup_pwrho(
             && semilocal_xc
             && inp.kpar == 1 && inp.bndpar == 1 && !inp.shg_imag_time
             && !inp.td_orthonormalize_diagnostics && !inp.td_sewing_diagnostics
-            && !inp.dft_plus_u && !inp.deepks_scf && !inp.cal_stress && !inp.imp_sol;
+            && supported_u && !inp.deepks_scf && !inp.cal_stress && !inp.imp_sol;
         ModuleBase::SpatialKernelScope planning(batch_lines);
         pw_rho->setuptransform();
     }

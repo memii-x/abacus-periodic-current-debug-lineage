@@ -77,12 +77,15 @@ void init_scf(const UnitCell& ucell,
             inp.mixing_tau);
         // Real-space XC grid scoping depends only on real-space semilocal
         // operator properties, not on k-point symmetry or fixed-sewing-frame choices.
+        const bool supported_u = !inp.dft_plus_u
+            || module_rt::zone_policy::static_onsite_u(inp.dft_plus_u, inp.yukawa_potential,
+                                                       inp.uramping_eV, inp.occ_mat_ctrl, inp.mixing_dftu);
         const bool scalar = inp.esolver_type == "tddft" && inp.basis_type == "lcao"
                             && inp.calculation == "md" && inp.mdp.md_type == "nve"
                             && inp.device == "cpu" && inp.precision == "double"
                             && semilocal && inp.nspin == 1 && inp.gga_grad == 0
                             && inp.td_stype == 2
-                            && !inp.shg_imag_time && !inp.cal_stress && !inp.dft_plus_u && !inp.deepks_scf
+                            && !inp.shg_imag_time && !inp.cal_stress && supported_u && !inp.deepks_scf
                             && !inp.imp_sol && inp.kpar == 1 && inp.bndpar == 1;
         int use = 0;
         if (scalar)

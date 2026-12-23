@@ -2678,12 +2678,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
         && input.td_orthonormalize && input.td_orthonormalize_every == 1
         && !input.td_orthonormalize_diagnostics && !input.td_sewing_diagnostics;
     const bool fixed_occupations = !input.ocp && input.smearing_method == "fixed";
-    const bool semilocal_closed = semilocal_xc
-        && !input.dft_plus_u && !input.deepks_scf && !input.sc_mag_switch
+    const bool supported_u = !input.dft_plus_u
+        || module_rt::zone_policy::static_onsite_u(input.dft_plus_u, input.yukawa_potential,
+                                                   input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
+    const bool semilocal_zone = semilocal_xc && supported_u
+        && !input.deepks_scf && !input.sc_mag_switch
         && !input.imp_sol && !input.rdmft && !input.cal_stress;
+    // Ordinary static onsite +U keeps dmr_is_full_bz=false (saved occ_mat on
+    // iter 1), so DensityPredictor remains restricted to closed !dft_plus_u.
+    const bool semilocal_closed = semilocal_zone && !input.dft_plus_u;
     const bool ordinary_zone_eligible = !mobile_imag && estep_max >= 2
         && module_rt::spinor_policy::zone_propagation(
-            spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
+            spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_zone);
     // Handoff::Fast drops dense Hk/Sk history but exports accepted Psi and
     // materializes host DMK on due steps, so Berry, Mulliken, DMK, DMR, WFC,
     // and forces remain orthogonal to fast handoff and DensityPredictor.
@@ -3312,12 +3318,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         // At acceptance the k owners still have their physical columns. finish()
         // exports to the host before lending storage to the endpoint readers.
         const auto& input = *this->inp_;
-        const bool spatial = (input.nspin == 1 || input.nspin == 2) && !input.dft_plus_u;
+        const bool supported_u = !input.dft_plus_u
+            || module_rt::zone_policy::static_onsite_u(input.dft_plus_u, input.yukawa_potential,
+                                                       input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
+        const bool spatial = (input.nspin == 1 || input.nspin == 2) && supported_u;
         const bool spinor = input.nspin == 4
             && ((route.fast() && mobile && use_td_moving_gauge)
                 || (!input.shg_imag_time
                     && module_rt::spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin)
-                    && !input.dft_plus_u));
+                    && supported_u));
         // Keep the file-backed owner export separate from trial eligibility.
         const bool frozen = input.init_wfc == "file"
             && module_rt::zone_policy::frozen_gaussian(input.smearing_method, input.nspin,
@@ -4095,11 +4104,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
             const bool ordinary_full_bz = !this->inp_->shg_imag_time && !this->inp_->td_fixed_sewing_frame
                 && !this->inp_->td_kpoint_symmetry && !this->inp_->gamma_only && this->inp_->symmetry == "-1";
+            const bool supported_u = !this->inp_->dft_plus_u
+                || module_rt::zone_policy::static_onsite_u(this->inp_->dft_plus_u, this->inp_->yukawa_potential,
+                    this->inp_->uramping_eV, this->inp_->occ_mat_ctrl, this->inp_->mixing_dftu);
             const bool ordinary_spinor_readout = module_rt::spinor_policy::zone_readout(
                 module_rt::spinor_policy::spinor_wavefunction(
                     this->inp_->nspin, this->inp_->lspinorb, this->inp_->noncolin),
                 std::is_same<TR, std::complex<double>>::value, column_major,
-                ordinary_full_bz, !this->inp_->dft_plus_u);
+                ordinary_full_bz, supported_u);
             zone = (mode == "zone" || mode == "zone_check")
                 && (ordinary_spinor_readout
                     || (std::is_same<TR, std::complex<double>>::value && column_major

@@ -58,6 +58,17 @@ inline bool semilocal_operator(int func_type, bool exact_exchange, bool ked,
         && !ked && !need_laplacian && !mixing_tau;
 }
 
+// Static onsite DFT+U (dft_plus_u==1) projects DMR directly inside
+// DFTU_onsite::contributeHR and never reads trial DMK in SCF or
+// finish_dftu_lcao. Legacy dft_plus_u==2, occupation mixing, occ_mat_ctrl!=0,
+// Yukawa screening, and U-ramping remain strictly excluded.
+inline bool static_onsite_u(int dft_plus_u, bool yukawa, double uramping_eV,
+                            int occ_mat_ctrl, bool mixing_dftu)
+{
+    return dft_plus_u == 1 && !yukawa && uramping_eV <= 0.0
+        && occ_mat_ctrl == 0 && !mixing_dftu;
+}
+
 Decision select(const int (&votes)[Count]);
 inline bool automatic()
 {
