@@ -749,9 +749,9 @@ TEST(ReadInpTDDFT, SmearingMethodValidationMatchesOccupyAliasesAndRejectsMp3)
 {
     ModuleIO::ReadInput reader(0);
     Parameter parameters;
-    Input_para& input = parameters.input;
+    auto& input = const_cast<Input_para&>(parameters.inp);
     bool checked = false;
-    for (const auto& entry : reader.get_read_items())
+    for (const auto& entry : reader.get_input_lists())
     {
         if (entry.first != "smearing_method")
         {
