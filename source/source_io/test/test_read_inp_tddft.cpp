@@ -785,3 +785,67 @@ TEST(ReadInpTDDFT, SmearingMethodValidationMatchesOccupyAliasesAndRejectsMp3)
     }
     EXPECT_TRUE(checked);
 }
+
+TEST(ReadInpTDDFT, SpinorPolicyDecouplesMechanismsAcrossObservables)
+{
+    namespace sp = module_rt::spinor_policy;
+    for (const bool lspinorb : {false, true})
+    {
+        for (const bool noncolin : {false, true})
+        {
+            const bool magnetized = sp::magnetized_spinor(4, lspinorb, noncolin);
+            EXPECT_EQ(magnetized, lspinorb || noncolin);
+            // PauliGrid, DensityPredictor, ZoneStep, zone_readout, and position sharing
+            // must all activate for both SOC and non-SOC noncollinear spinors, and reject
+            // collinear-z nspin=4 (lspinorb=false, noncolin=false).
+            EXPECT_EQ(sp::pauli_grid(true, false, magnetized, true, false, false, false), magnetized);
+            EXPECT_EQ(sp::position_sharing(true, false, magnetized, true, true, false, false), magnetized);
+            EXPECT_EQ(sp::density_predictor(magnetized, 20, false, true, false, 0, 0), magnetized);
+            EXPECT_EQ(sp::zone_propagation(magnetized, true, true, true, true, true), magnetized);
+            EXPECT_EQ(sp::zone_readout(magnetized, true, true, true, true), magnetized);
+        }
+    }
+
+    // Orthogonal observable and output switches only govern per-step host DMK demand,
+    // never killing PauliGrid, DensityPredictor, ZoneStep, or Handoff::Fast.
+    for (const bool out_mul : {false, true})
+    {
+        for (const bool out_dmk : {false, true})
+        {
+            for (const int out_freq_td : {0, 5})
+            {
+                for (const bool periodic_due : {false, true})
+                {
+                    for (const bool final_substep : {false, true})
+                    {
+                        const bool due = sp::host_dmk_due(
+                            out_freq_td, periodic_due, out_mul, out_dmk,
+                            false, false, true, final_substep);
+                        const bool ctrl_due = (out_freq_td == 0) || periodic_due;
+                        const bool expected_due = final_substep || (ctrl_due && (out_mul || out_dmk));
+                        EXPECT_EQ(due, expected_due);
+
+                        for (const int out_current : {0, 1, 2})
+                        {
+                            const bool fast = out_current != 1;
+                            const bool reads_or_absent = (out_current == 2) || (out_current == 0);
+                            const bool deferred = sp::defer_host_dmk(
+                                true, fast, !final_substep, reads_or_absent, due);
+                            EXPECT_EQ(deferred, fast && !final_substep && !expected_due);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Negative boundaries remain strictly guarded.
+    EXPECT_FALSE(sp::pauli_grid(true, false, true, true, false, true, false));   // EXX
+    EXPECT_FALSE(sp::pauli_grid(true, false, true, true, false, false, true));   // tau
+    EXPECT_FALSE(sp::density_predictor(true, 20, true, true, false, 0, 0));      // split / moving
+    EXPECT_FALSE(sp::density_predictor(true, 3, false, true, false, 0, 0));      // estep_max < 4
+    EXPECT_FALSE(sp::density_predictor(true, 20, false, false, false, 0, 0));    // open SCF state (+U/EXX/tau)
+    EXPECT_FALSE(sp::zone_propagation(true, true, true, true, false, true));     // non-fixed occupations / ocp
+    EXPECT_FALSE(sp::zone_propagation(true, true, true, true, true, false));     // +U / EXX / tau / deepks
+    EXPECT_FALSE(sp::zone_readout(true, true, true, true, false));               // +U
+}

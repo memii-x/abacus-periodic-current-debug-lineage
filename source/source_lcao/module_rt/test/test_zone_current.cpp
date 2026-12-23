@@ -181,6 +181,60 @@ TEST(ZoneCurrent, PhysicalSliceOutlivesTheObserverButNotASkippedStep)
     }
 }
 
+TEST(ZoneCurrent, AcceptedArtifactsEnforceVersionFreshnessAndSingleBorrow)
+{
+    ac::Result hand;
+    module_rt::zone_sampling::Policy off_plan;
+    hand.start(1, off_plan, false);
+    {
+        ac::OperatorScope scope(hand);
+        ac::OperatorScope::record_pauli_call();
+        ac::OperatorScope::record_pauli_call();
+    }
+    EXPECT_EQ(hand.counters.pauli_calls, 2u);
+
+    hand.artifacts.publish(1, 10, true, false, true);
+    EXPECT_TRUE(hand.artifacts.psi_matches(1, 10, true));
+    EXPECT_FALSE(hand.artifacts.psi_matches(1, 9, true));
+    EXPECT_FALSE(hand.artifacts.psi_matches(2, 10, true));
+    EXPECT_FALSE(hand.artifacts.psi_matches(1, 0, true));
+    EXPECT_TRUE(hand.artifacts.psi_matches(1, 0, false));
+    EXPECT_FALSE(hand.artifacts.dmk_matches(1, 10, true));
+
+    hand.artifacts.publish(1, 10, true, true, true);
+    EXPECT_TRUE(hand.artifacts.dmk_matches(1, 10, true));
+
+    // Counters and last accepted artifacts survive interval/geometry transitions,
+    // while step 2 cannot read step 1's artifacts before step 2 publishes.
+    hand.begin(2);
+    EXPECT_EQ(hand.counters.pauli_calls, 2u);
+    module_rt::zone_sampling::Policy fast_plan;
+    fast_plan.handoff = module_rt::zone_sampling::Handoff::Fast;
+    fast_plan.read_current = true;
+    hand.start(2, fast_plan, true);
+    EXPECT_FALSE(hand.artifacts.psi_matches(2, 11, true));
+    EXPECT_FALSE(hand.artifacts.dmk_matches(2, 11, true));
+
+    hand.source = 11;
+    hand.c = {2.0};
+    hand.h.values = {3.0};
+    hand.s.values = {4.0};
+    hand.accept();
+    hand.mark_current_borrowed();
+    EXPECT_THROW(hand.mark_current_borrowed(), std::logic_error);
+    EXPECT_THROW(hand.commit(MPI_COMM_WORLD), std::runtime_error);
+    module_rt::CurrentFrame frame;
+    frame.coefficients = std::move(hand.c);
+    frame.banks[0] = std::move(hand.h);
+    frame.banks[1] = std::move(hand.s);
+    hand.return_current(frame);
+    EXPECT_FALSE(hand.artifacts.current_borrowed);
+    EXPECT_TRUE(hand.artifacts.current_done);
+    hand.commit(MPI_COMM_WORLD);
+    hand.change_geometry();
+    EXPECT_EQ(hand.counters.pauli_calls, 2u);
+}
+
 TEST(ZoneCurrent, AcceptedSlicesReproduceFullSpinorCurrentAcrossOwnerBoundary)
 {
     int size = 0;
