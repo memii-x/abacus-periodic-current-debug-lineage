@@ -529,7 +529,7 @@ Mode 2 also uses this local map for the LDA contribution. Other spin configurati
             const std::vector<std::string> methods = {"gauss", "gaussian",
                                                       "fd", "fermi-dirac",
                                                       "fixed",
-                                                      "mp", "mp2", "mp3"
+                                                      "mp", "methfessel-paxton", "mp2",
                                                       "marzari-vanderbilt", "cold", "mv"};
             if (std::find(methods.begin(), methods.end(), para.input.smearing_method) == methods.end())
             {

@@ -744,3 +744,42 @@ TEST(ReadInpTDDFT, SpinorAndFixedFrameLayoutsCoverPbesolAndRejectExxAndTau)
     fixed.cal_force = true;
     EXPECT_FALSE(ModuleRT::native_fixed_frame_io_supported(fixed));
 }
+
+TEST(ReadInpTDDFT, SmearingMethodValidationMatchesOccupyAliasesAndRejectsMp3)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    Input_para& input = parameters.input;
+    bool checked = false;
+    for (const auto& entry : reader.get_read_items())
+    {
+        if (entry.first != "smearing_method")
+        {
+            continue;
+        }
+        checked = true;
+        const auto& item = entry.second;
+        const std::vector<std::string> accepted = {"gauss",
+                                                   "gaussian",
+                                                   "fd",
+                                                   "fermi-dirac",
+                                                   "fixed",
+                                                   "mp",
+                                                   "methfessel-paxton",
+                                                   "mp2",
+                                                   "marzari-vanderbilt",
+                                                   "cold",
+                                                   "mv"};
+        for (const auto& method : accepted)
+        {
+            input.smearing_method = method;
+            item.check_value(item, parameters);
+        }
+        for (const std::string& rejected : {"mp3", "mp3marzari-vanderbilt", "unknown"})
+        {
+            input.smearing_method = rejected;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+        }
+    }
+    EXPECT_TRUE(checked);
+}
