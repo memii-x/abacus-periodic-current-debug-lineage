@@ -46,12 +46,70 @@ inline void check(bool local,MPI_Comm comm,const char* label){
     if(failed)throw std::runtime_error(label);
 }
 struct Result {
+    struct AcceptedArtifacts
+    {
+        int step = -1;
+        unsigned long long source_version = 0;
+        bool host_psi_ready = false;
+        bool host_dmk_ready = false;
+        bool h_eff_ready = false;
+        bool current_borrowed = false;
+        bool current_done = false;
+        bool berry_done = false;
+
+        void reset_step()
+        {
+            current_borrowed = false;
+            current_done = false;
+            berry_done = false;
+            h_eff_ready = false;
+        }
+
+        void publish(int accepted_step, unsigned long long version,
+                     bool psi_ready, bool dmk_ready, bool heff_ready)
+        {
+            step = accepted_step;
+            source_version = version;
+            host_psi_ready = psi_ready;
+            host_dmk_ready = dmk_ready;
+            h_eff_ready = heff_ready;
+        }
+
+        bool psi_matches(int expected_step, unsigned long long expected_version, bool check_version) const
+        {
+            if (!host_psi_ready || step != expected_step) { return false; }
+            return !check_version || (expected_version != 0 && source_version == expected_version);
+        }
+
+        bool dmk_matches(int expected_step, unsigned long long expected_version, bool check_version) const
+        {
+            if (!host_dmk_ready || step != expected_step) { return false; }
+            return !check_version || (expected_version != 0 && source_version == expected_version);
+        }
+    };
+
+    struct RuntimeCounters
+    {
+        unsigned long long psi_exports = 0;
+        unsigned long long dmk_owner = 0;
+        unsigned long long dmk_fallback = 0;
+        unsigned long long dmk_deferred = 0;
+        unsigned long long dmk_discarded = 0;
+        unsigned long long wave_gather = 0;
+        unsigned long long bank_copies = 0;
+        unsigned long long pauli_calls = 0;
+        unsigned long long pred_used = 0;
+        unsigned long long berry_checks = 0;
+    };
+
     bool active() const { return mode_ != zone_sampling::Handoff::Off; }
     bool fast() const { return mode_ == zone_sampling::Handoff::Fast || compare_grid(); }
     bool accepted() const { return phase_ != Phase::Trial; }
     bool reads_current() const { return read_current_; }
     bool pending_current() const { return read_current_ && phase_ == Phase::Accepted; }
     void accept() { phase_ = Phase::Accepted; }
+    AcceptedArtifacts artifacts;
+    RuntimeCounters counters;
     int q=0,first=0,count=0,bands=0;
     unsigned long long source=0;
     double stamp[22]={},old_energy=0.,new_energy=0.,error=0.,prep=0.,sparse_time=0.,check_time=0.;
@@ -110,19 +168,27 @@ struct Result {
     }
     void begin(int first){
         const int next=interval+1;
+        const auto kept_artifacts = artifacts;
+        const auto kept_counters = counters;
         *this=Result{};
+        artifacts = kept_artifacts;
+        counters = kept_counters;
         interval=next;origin=first;
     }
     void change_geometry()
     {
         const int epoch = interval;
         const int first = origin;
+        const auto kept_artifacts = artifacts;
+        const auto kept_counters = counters;
         auto previous = std::move(columns);
         auto history_h = std::move(previous_h);
         auto history_s = std::move(previous_s);
         VC storage;
         storage.swap(column_workspace);
         *this = Result{};
+        artifacts = kept_artifacts;
+        counters = kept_counters;
         storage.swap(column_workspace);
         columns = std::move(previous);
         previous_h = std::move(history_h);
@@ -136,6 +202,7 @@ struct Result {
         {
             if (slice.step != step - 1) { slice = EndpointColumns{}; }
         }
+        artifacts.reset_step();
         mode_ = plan.handoff;
         read_current_ = plan.read_current;
         phase_ = Phase::Trial;
@@ -146,8 +213,17 @@ struct Result {
         stamp[0]=now();
     }
 
-    // The observer borrows the accepted banks through the last snapshot.
-    // Only the endpoint owner can advance the history generation.
+    // The observer borrows the accepted banks (with h strictly holding H_eff)
+    // through the last snapshot. Only the endpoint owner advances history.
+    void mark_current_borrowed()
+    {
+        if (!pending_current() || artifacts.current_borrowed)
+        {
+            throw std::logic_error("Unexpected or duplicate accepted current borrow");
+        }
+        artifacts.current_borrowed = true;
+    }
+
     void return_current(CurrentFrame& frame)
     {
         if (!pending_current()) { throw std::logic_error("Unexpected accepted current"); }
@@ -162,12 +238,15 @@ struct Result {
             h = std::move(frame.banks[0]);
             s = std::move(frame.banks[1]);
         }
+        artifacts.current_borrowed = false;
+        artifacts.current_done = true;
         phase_ = Phase::Observed;
     }
 
     void commit(MPI_Comm comm)
     {
-        const bool complete = accepted() && !pending_current() && source && origin > 0 && q >= origin;
+        const bool complete = accepted() && !pending_current() && !artifacts.current_borrowed
+            && source && origin > 0 && q >= origin;
         check(complete, comm, "missed transfer");
         if (save_next)
         {
@@ -227,6 +306,22 @@ struct Result {
            <<" compare="<<check_time<<" sparse="<<sparse_time<<" import="<<obs;
         std::cout<<row.str()<<std::endl;
     }
+    void report_counters(int step) const
+    {
+        std::ostringstream row;
+        row << "RT_ACCEPT_COUNTERS q=" << step
+            << " psi_exports=" << counters.psi_exports
+            << " dmk_owner=" << counters.dmk_owner
+            << " dmk_fallback=" << counters.dmk_fallback
+            << " dmk_deferred=" << counters.dmk_deferred
+            << " dmk_discarded=" << counters.dmk_discarded
+            << " wave_gather=" << counters.wave_gather
+            << " bank_copies=" << counters.bank_copies
+            << " pauli_calls=" << counters.pauli_calls
+            << " pred_used=" << counters.pred_used
+            << " berry_checks=" << counters.berry_checks;
+        std::cout << row.str() << std::endl;
+    }
 
   private:
     enum class Phase { Trial, Accepted, Observed };
@@ -258,6 +353,12 @@ class OperatorScope
     {
         Result* owner = slot();
         return owner && owner->fast() ? owner : nullptr;
+    }
+
+    static void record_pauli_call()
+    {
+        Result* owner = slot();
+        if (owner) { ++owner->counters.pauli_calls; }
     }
 
   private:

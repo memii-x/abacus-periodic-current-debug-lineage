@@ -66,8 +66,16 @@ void gather_zone_frame(const ZoneReadout& endpoint, const ZoneWave& wave, Curren
         ac::check(a->pending_current() && a->count==wave.count()&&a->first==wave.first()&&a->bands==frame.bands,
             comm,"unbound accepted columns");
     }
-    if(transfer)frame.coefficients=std::move(a->c);
-    else frame.coefficients = wave.gather(endpoint.wave);
+    if(transfer)
+    {
+        a->mark_current_borrowed();
+        frame.coefficients=std::move(a->c);
+    }
+    else
+    {
+        frame.coefficients = wave.gather(endpoint.wave);
+        if (a) { ++a->counters.wave_gather; }
+    }
     for (int i = 0; i < wave.count(); ++i)
     {
         const int k = wave.first() + i;
@@ -449,12 +457,16 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
     frame.bands = zone_occupied_count(endpoint.weights, endpoint.layout);
     const ZoneWave wave(endpoint.layout, endpoint.weights.nr, endpoint.weights.nc, frame.bands);
     gather_zone_frame(endpoint, wave, frame);
+    // ac::Result::h strictly owns H_eff for propagation/force history.
+    // Strip H_hyb into frame.banks[0] (H_phys) for commutator velocity only,
+    // and restore H_eff before returning the borrowed bank to the owner.
     const bool strip_hybrid = endpoint.electric_field_ry.norm2() > 0.0;
-    const bool preserve_h = strip_hybrid && endpoint.handoff && endpoint.handoff->fast();
-    std::vector<ZoneScalar> raw_h;
-    if (preserve_h)
+    const bool preserve_h_eff = strip_hybrid && endpoint.handoff && endpoint.handoff->fast();
+    std::vector<ZoneScalar> h_eff_values;
+    if (preserve_h_eff)
     {
-        raw_h = frame.banks[0].values;
+        h_eff_values = frame.banks[0].values;
+        ++endpoint.handoff->counters.bank_copies;
     }
     if (strip_hybrid)
     {
@@ -509,9 +521,9 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
         Parallel_Reduce::reduce_all(missing);
     }
     auto* owner = endpoint.handoff;
-    if (preserve_h)
+    if (preserve_h_eff)
     {
-        frame.banks[0].values.swap(raw_h);
+        frame.banks[0].values.swap(h_eff_values);
     }
     if (owner && owner->active()) { owner->return_current(frame); }
     std::ostringstream log;

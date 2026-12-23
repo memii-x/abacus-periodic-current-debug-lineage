@@ -294,6 +294,7 @@ bool PauliGrid::prepare(GintInfo& info)
 void PauliGrid::density(Bank& local, double** rho) const
 {
     ModuleBase::timer::start("PauliGrid", "density");
+    ac::OperatorScope::record_pauli_call();
     // Only the disposable gathered copy is modified, never the host DMR.
     for (const auto& block : diagonals_)
     {
@@ -359,6 +360,7 @@ void PauliGrid::merge(const std::vector<std::vector<double>>& partial, std::vect
 void PauliGrid::potential(const std::vector<const double*>& v, double dr3, std::vector<Bank>& parts) const
 {
     ModuleBase::timer::start("PauliGrid", "potential");
+    ac::OperatorScope::record_pauli_call();
 
     auto* sample = ac::OperatorScope::sample();
     const bool capture = sample && sample->capture;

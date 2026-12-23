@@ -2150,6 +2150,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::deliver_rt_endpoint(
                 this->inp_->onsite_radius, this->pelec->f_en.etot).occupation;
         }
         predictor->report(totstep, work.predicted, accepted_u);
+        if (work.predicted) { ++route.counters.pred_used; }
         if (!readers.final_substep)
         {
             auto* dm = this->dmat.dm->get_dmr_ptr(1);
@@ -2182,6 +2183,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::deliver_rt_endpoint(
     }
     route.mark(19);
     if (route.active()) { route.finish(this->pv.comm()); }
+    if (execution_->automatic && GlobalV::MY_RANK == 0) { route.report_counters(this->totstep); }
     // A Broyden rescue does not invalidate the measured F(x) pairs before
     // the switch. No proposed density or post-switch pair is exported.
     if (schedule.adaptive)
@@ -2548,6 +2550,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::import_response_ground_state(
         }
         // Publish the same t=0 observables once, without repeating base SCF
         // finalization or constructing another electronic ground state.
+        if (handoff_)
+        {
+            handoff_->artifacts.publish(0, this->accepted_source_version_,
+                                        this->psi != nullptr, this->dmat.dm != nullptr, false);
+        }
         this->observe_rt_accepted_state(ucell, 0, true);
         this->response_sequence_step_ = 1;
         this->response_phase_ = ResponseWorkerPhase::Accepted;
@@ -3250,6 +3257,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     const bool detail = execution_->final_trace && conv_esolver;
     const double accepted_at = detail ? ac::now() : 0.0;
 
+    bool host_psi_ready = this->psi != nullptr;
+    bool host_dmk_ready = this->dmat.dm != nullptr;
 #ifdef __MPI
     if (this->zone_)
     {
@@ -3267,9 +3276,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         const bool ordinary = conv_esolver && this->zone_->provides_density() && (spatial || spinor)
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
-        const bool discard_dmk = ordinary && readers.skip_host_dmk;
-        const bool will_defer_dmk = ordinary && route.fast() && route.reads_current() && route.save_next
-            && readers.transient() && !input.out_mul;
+        const bool ctrl_scf_due = (input.out_freq_td == 0) || readers.periodic;
+        const bool host_dmk_due = (ctrl_scf_due && (input.out_mul || input.out_dmk[0] != 0))
+            || input.deepks_out_labels || input.restart_save || !readers.transient()
+            || readers.final_substep;
+        const bool discard_dmk = ordinary && readers.skip_host_dmk && !host_dmk_due;
+        const bool allow_defer = route.reads_current() || TD_info::out_current == 0;
+        const bool will_defer_dmk = ordinary && route.fast() && allow_defer && route.save_next
+            && !host_dmk_due;
         const bool owner_dmk = ordinary && !discard_dmk && !will_defer_dmk && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
         const bool next = !readers.final_substep && !input.init_vecpot_file;
@@ -3280,18 +3294,34 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         route.mark(4);
         if (conv_esolver && this->zone_->provides_density())
         {
-
-            // Only a planned column reader can replace the interior host DMK.
-            // Replay, final endpoints, Mulliken output, and saves always materialize it.
-            route.deferred = route.fast() && route.pending_current() && route.save_next
-                && readers.transient() && !input.out_mul;
+            host_psi_ready = this->psi != nullptr;
+            // Only an interior step without host DMK consumers can defer DMK.
+            // Replay, final endpoints, due Mulliken/DMK outputs, and saves always materialize it.
+            const bool allow_deferred_state = route.pending_current()
+                || (!route.reads_current() && TD_info::out_current == 0);
+            route.deferred = ordinary && route.fast() && allow_deferred_state && route.save_next
+                && !host_dmk_due;
             if (discard_dmk)
             {
+                host_dmk_ready = false;
+                ++route.counters.dmk_discarded;
                 log << "RT_DENSITY step=" << istep << " host_dmk=unused next=overwrite" << '\n';
             }
-            else if (!route.deferred && !owner_dmk)
+            else if (route.deferred)
+            {
+                host_dmk_ready = false;
+                ++route.counters.dmk_deferred;
+            }
+            else if (owner_dmk)
+            {
+                host_dmk_ready = true;
+                ++route.counters.dmk_owner;
+            }
+            else
             {
                 module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+                host_dmk_ready = true;
+                ++route.counters.dmk_fallback;
             }
         }
     }
@@ -3299,13 +3329,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
 
     // This is the only path to the next TD left endpoint. The host has
     // finished its iteration readers, including the EXX outer-loop update.
-    if (conv_esolver) { commit_rt_endpoint(ucell, istep, iter, readers, scc_view, accepted_at, io); }
+    if (conv_esolver)
+    {
+        commit_rt_endpoint(ucell, istep, iter, readers, scc_view, accepted_at, io,
+                           host_psi_ready, host_dmk_ready);
+    }
 }
 
 template <typename TR, typename Device>
 void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
     UnitCell& ucell, int istep, int iter, const module_rt::EndpointReaders& readers,
-    module_rt::NativeEndpointSccView& before, double accepted_at, const StepIO& io)
+    module_rt::NativeEndpointSccView& before, double accepted_at, const StepIO& io,
+    const bool host_psi_ready, const bool host_dmk_ready)
 {
     auto& route = *handoff_;
     auto& log = io.log;
@@ -3504,6 +3539,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
             energy.etot_old = energy.etot;
         }
     }
+    const bool heff_ready = this->inp_->td_stype == 2 && route.fast() && !route.h.values.empty();
+    route.artifacts.publish(istep, this->accepted_source_version_, host_psi_ready, host_dmk_ready, heff_ready);
 
     // cal_converged() has already produced the natural vnew = V(new)-V(old)
     // used by force_scc().  Capture that exact buffer after the accepted
@@ -3805,6 +3842,34 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::after_scf(UnitCell& ucell, const int ist
         // Observables consume the arriving coefficient frame. The next
         // arrival restores the independently held propagation-stage A.
         td_p->set_A_prop(istep, td_field_manager_->A_state_ha());
+    }
+
+    if (conv_esolver && !this->inp_->td_kpoint_symmetry && !this->inp_->td_fixed_sewing_frame && handoff_)
+    {
+        const bool check_version = this->inp_->td_stype == 2;
+        const bool ctrl_scf_due = (this->inp_->out_freq_td == 0)
+            || ModuleIO::td_output_due(istep, this->inp_->out_freq_td);
+        if (ctrl_scf_due && (this->inp_->out_mul || this->inp_->out_dmk[0] != 0))
+        {
+            int missing_dmk = !handoff_->artifacts.dmk_matches(
+                istep, this->accepted_source_version_, check_version);
+            Parallel_Reduce::reduce_max(missing_dmk);
+            if (missing_dmk)
+            {
+                throw std::logic_error("Ordinary Mulliken/DMK output requires synchronized accepted host DMK");
+            }
+        }
+        if (ctrl_scf_due && (elecstate::ElecStateLCAO<std::complex<double>>::out_wfc_lcao != 0
+                             || this->inp_->out_dos != 0))
+        {
+            int missing_psi = !this->psi || !handoff_->artifacts.psi_matches(
+                istep, this->accepted_source_version_, check_version);
+            Parallel_Reduce::reduce_max(missing_psi);
+            if (missing_psi)
+            {
+                throw std::logic_error("Ordinary WFC/DOS output requires synchronized accepted host Psi");
+            }
+        }
     }
 
     const auto begin_host = std::chrono::steady_clock::now();
@@ -4123,11 +4188,30 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
         }
         else
         {
+            const psi::Psi<std::complex<double>>* berry_psi = this->accepted_ordinary_psi(istep);
             this->rt_berry_->Macroscopic_polarization(ucell, this->pw_wfc->npwk_max,
-                this->psi, this->pw_rho, this->pw_wfc, this->kv, rt_berry_output_);
+                berry_psi, this->pw_rho, this->pw_wfc, this->kv, rt_berry_output_);
         }
     }
 
+}
+
+template <typename TR, typename Device>
+const psi::Psi<std::complex<double>>* ESolver_KS_LCAO_TDDFT<TR, Device>::accepted_ordinary_psi(
+    const int electronic_step) const
+{
+    const bool check_version = this->inp_->td_stype == 2;
+    int missing = !this->psi || !handoff_
+        || !handoff_->artifacts.psi_matches(electronic_step, this->accepted_source_version_, check_version);
+    Parallel_Reduce::reduce_max(missing);
+    if (missing)
+    {
+        throw std::logic_error(
+            "Ordinary Berry requires a synchronized accepted wavefunction at the current source version");
+    }
+    handoff_->artifacts.berry_done = true;
+    ++handoff_->counters.berry_checks;
+    return this->psi;
 }
 
 template <typename TR, typename Device>
@@ -4797,6 +4881,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     }
     if (!this->inp_->td_kpoint_symmetry && !this->inp_->td_fixed_sewing_frame)
     {
+        if (this->inp_->cal_force && this->inp_->td_stype == 2 && this->totstep >= 0 && handoff_)
+        {
+            int missing_force_state = !handoff_->artifacts.dmk_matches(
+                this->totstep, this->accepted_source_version_, true)
+                || (!skip_edm && (!this->psi || !handoff_->artifacts.psi_matches(
+                    this->totstep, this->accepted_source_version_, true)));
+            Parallel_Reduce::reduce_max(missing_force_state);
+            if (missing_force_state)
+            {
+                throw std::logic_error(
+                    "Ordinary TD force requires synchronized accepted DMK/Psi at the current source version");
+            }
+        }
         // The ordinary CalEDM fallback calls dm_from_psi, leaving the cursor on the last k.
         if (skip_edm && (this->inp_->cal_force || this->inp_->cal_stress)
             && this->dmat.dm->edmk.empty() && this->psi->get_nk() > 0)

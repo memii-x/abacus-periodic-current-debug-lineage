@@ -158,7 +158,9 @@ class ESolver_KS_LCAO_TDDFT : public ESolver_KS_LCAO<std::complex<double>, TR>
     void deliver_rt_endpoint(UnitCell& cell, const module_rt::EndpointReaders& readers, TrialWorkspace& work,
                              module_rt::DensityPredictor* predictor);
     void commit_rt_endpoint(UnitCell& cell, int step, int iter, const module_rt::EndpointReaders& readers,
-                            module_rt::NativeEndpointSccView& before, double accepted_at, const StepIO& io);
+                            module_rt::NativeEndpointSccView& before, double accepted_at, const StepIO& io,
+                            bool host_psi_ready, bool host_dmk_ready);
+    const psi::Psi<std::complex<double>>* accepted_ordinary_psi(int electronic_step) const;
     void prepare_trial_input(UnitCell& ucell, int ionic_step, int sequence_step, TrialWorkspace& work,
                              module_rt::DensityPredictor* predictor, std::ostream& scf_log);
     void configure_trials(UnitCell& ucell, TrialWorkspace& work, std::ostream& scf_log);

@@ -1110,6 +1110,7 @@ void ZoneStep::finish_channel(State& t, int iteration, bool accepted, Wave& wave
             t.wave->return_shared(t.accepted_columns, wave);
             if (!t.real_h && owner_.fast()) { t.accepted_columns.swap(owner_.column_workspace); }
         }
+        ++owner_.counters.psi_exports;
         if (t.real_h && channels_.size() == 1 && EndpointBanks::active())
         {
             auto& banks = *EndpointBanks::active();
