@@ -387,6 +387,47 @@ TEST_P(RealPwNcggaPbesol, PbesolMatchesVariationalDerivative)
 
 INSTANTIATE_TEST_SUITE_P(PbesolBranches, RealPwNcggaPbesol,
                         testing::Combine(testing::Bool(), testing::Values(Smooth, Radial)));
+
+class RealPwNcggaLda : public RealPwNcgga
+{
+  protected:
+    void SetUp() override
+    {
+        initialize(24, 10, 9);
+        XC_Functional::set_xc_type("PZ");
+    }
+};
+
+TEST_P(RealPwNcggaLda, LdaSkipsGradientPassesAndMatchesVariationalDerivative)
+{
+    const VxcResult reference = evaluate();
+    const ModuleBase::matrix& potential = std::get<2>(reference);
+    EXPECT_NEAR(std::get<1>(reference), inner(potential, false), 2e-12 * std::max(1.0, std::abs(std::get<1>(reference))));
+    const double analytic = inner(potential, true);
+    const double epsilon = 1e-6;
+    double energies[2];
+    const std::array<std::vector<double>, 4> original = density;
+    for (int sign = 0; sign < 2; ++sign)
+    {
+        for (int c = 0; c < noncollinear_spin; ++c)
+        {
+            for (int ir = 0; ir < pw.nrxx; ++ir)
+            {
+                density[c][ir] = original[c][ir] + (sign == 0 ? epsilon : -epsilon) * direction[c][ir];
+            }
+        }
+        energies[sign] = std::get<0>(evaluate());
+    }
+    for (int c = 0; c < noncollinear_spin; ++c)
+    {
+        std::copy(original[c].begin(), original[c].end(), density[c].begin());
+    }
+    const double fd = (energies[0] - energies[1]) / (2.0 * epsilon);
+    EXPECT_NEAR(fd, analytic, 5e-7 * std::max(1.0, std::abs(analytic)));
+}
+
+INSTANTIATE_TEST_SUITE_P(LdaBranches, RealPwNcggaLda,
+                        testing::Combine(testing::Values(false), testing::Values(Smooth, Radial)));
 } // namespace
 
 int main(int argc, char** argv)
