@@ -733,6 +733,8 @@ TEST(ReadInpTDDFT, SpinorAndFixedFrameLayoutsCoverPbesolAndRejectExxAndTau)
     fixed.td_fixed_sewing_frame = true;
     fixed.symmetry = "1";
     fixed.ks_solver = "scalapack_gvx";
+    // Match the MD default after ReadInput resolves chg_extrap.
+    fixed.chg_extrap = "second-order";
     fixed.dft_functional = "PBEsol";
     EXPECT_TRUE(ModuleRT::native_fixed_frame_io_supported(fixed));
     fixed.mixing_tau = true;
