@@ -60,10 +60,11 @@ class ZoneStep
     enum class Readout { Electronic, Force };
     static bool automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                   const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer,
-                                  bool exact_exchange, bool tau);
+                                  bool exact_exchange, bool tau, bool semilocal_xc);
     static bool automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                   const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer,
-                                  const ExecutionOptions& options, bool exact_exchange, bool tau);
+                                  const ExecutionOptions& options, bool exact_exchange, bool tau,
+                                  bool semilocal_xc);
     struct Request
     {
         const Input_para& input;
@@ -79,6 +80,7 @@ class ZoneStep
         bool moving;
         bool exchange;
         bool tau;
+        bool semilocal_xc;
         bool dense_solver;
         bool field_ready;
         bool frozen;
@@ -116,7 +118,8 @@ class ZoneStep
                      Density& target, bool compare, std::ostream& log) const;
     static bool automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                   const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer,
-                                  bool automatic, bool conflict, bool exact_exchange, bool tau);
+                                  bool automatic, bool conflict, bool exact_exchange, bool tau,
+                                  bool semilocal_xc);
     static int prefix(const ModuleBase::matrix& weights, int first, int nk);
     static Reuse interval_mode(const ExecutionOptions& options);
     void report(const State& channel, int iteration, double dd, std::ostream& log) const;

@@ -187,9 +187,12 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     // The scalar grid interface maps local potentials, density increments
     // and Pulay forces. Wavefunction plots and dH/dR use separate grid APIs.
     const auto& slab = *this->inp_;
-    const bool semilocal_op = module_rt::zone_policy::semilocal_functional(slab.dft_functional)
-        && !this->exx_info_.info_global.cal_exx
-        && !XC_Functional::get_ked_flag() && !XC_Functional::get_need_laplacian();
+    const bool semilocal_op = module_rt::zone_policy::semilocal_operator(
+        XC_Functional::get_func_type(),
+        this->exx_info_.info_global.cal_exx,
+        XC_Functional::get_ked_flag(),
+        XC_Functional::get_need_laplacian(),
+        slab.mixing_tau);
     const bool supported_spin = slab.nspin == 1 || slab.nspin == 2 || slab.nspin == 4;
     if (slab.esolver_type == "tddft" && slab.calculation == "md" && slab.device == "cpu"
         && slab.precision == "double" && slab.gint_precision == "double"
@@ -375,10 +378,14 @@ void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBas
     if (this->inp_->esolver_type == "tddft" && !overlap_observer)
     {
         const bool exact_exchange = this->exx_info_.info_global.cal_exx;
-        const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
+        const bool ked = XC_Functional::get_ked_flag();
+        const bool laplacian = XC_Functional::get_need_laplacian();
+        const bool tau_operator = ked || laplacian;
+        const bool semilocal_xc = module_rt::zone_policy::semilocal_operator(
+            XC_Functional::get_func_type(), exact_exchange, ked, laplacian, this->inp_->mixing_tau);
         allow_zone_readout = module_rt::ZoneStep::automatic_readout(
             *this->inp_, this->pelec->wg, this->pv, points.isk,
-            module_rt::ZoneStep::Readout::Force, exact_exchange, tau_operator);
+            module_rt::ZoneStep::Readout::Force, exact_exchange, tau_operator, semilocal_xc);
     }
 #endif
     const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h,

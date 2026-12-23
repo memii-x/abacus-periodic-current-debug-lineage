@@ -46,6 +46,18 @@ inline bool semilocal_functional(const std::string& dft_functional)
         || functional == "pz" || functional == "pwlda";
 }
 
+// Live semilocal operator capability reported by XC_Functional (1=LDA, 2=GGA)
+// without exact exchange, kinetic energy density (tau), density Laplacian, or
+// tau mixing. Used by generic compute/grid/propagation/readout gates so
+// equivalent XC names (e.g. PBE vs SLAPWPBXPBC or UPF-resolved defaults) take
+// the same path while untagged checkpoints and PBE-specific formulas stay separate.
+inline bool semilocal_operator(int func_type, bool exact_exchange, bool ked,
+                               bool need_laplacian, bool mixing_tau)
+{
+    return (func_type == 1 || func_type == 2) && !exact_exchange
+        && !ked && !need_laplacian && !mixing_tau;
+}
+
 Decision select(const int (&votes)[Count]);
 inline bool automatic()
 {

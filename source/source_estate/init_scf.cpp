@@ -69,11 +69,12 @@ void init_scf(const UnitCell& ucell,
     auto* grid = module_charge::XCGridScope::current();
     if (grid)
     {
-        const bool semilocal = module_rt::zone_policy::semilocal_functional(inp.dft_functional)
-                               && !inp.mixing_tau
-                               && !XC_Functional::get_ked_flag()
-                               && !XC_Functional::get_need_laplacian()
-                               && (XC_Functional::get_func_type() == 1 || XC_Functional::get_func_type() == 2);
+        const bool semilocal = module_rt::zone_policy::semilocal_operator(
+            XC_Functional::get_func_type(),
+            false,
+            XC_Functional::get_ked_flag(),
+            XC_Functional::get_need_laplacian(),
+            inp.mixing_tau);
         // Real-space XC grid scoping depends only on real-space semilocal
         // operator properties, not on k-point symmetry or fixed-sewing-frame choices.
         const bool scalar = inp.esolver_type == "tddft" && inp.basis_type == "lcao"

@@ -2664,7 +2664,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     if (!mobile_imag && (!spinor_basis || input.shg_imag_time)) { return; }
     if (mobile_imag && estep_max < 4) { return; }
     const bool exact_exchange = this->exx_info_.info_global.cal_exx;
-    const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
+    const bool ked = XC_Functional::get_ked_flag();
+    const bool laplacian = XC_Functional::get_need_laplacian();
+    const bool tau_operator = ked || laplacian;
+    const bool semilocal_xc = module_rt::zone_policy::semilocal_operator(
+        XC_Functional::get_func_type(), exact_exchange, ked, laplacian, input.mixing_tau);
     const bool ordinary_full_bz = execution_->ordinary && !input.shg_imag_time && !input.gamma_only
         && input.symmetry == "-1" && input.kpar == 1 && input.bndpar == 1;
     const bool cpu_double = input.device == "cpu" && input.precision == "double"
@@ -2674,8 +2678,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
         && input.td_orthonormalize && input.td_orthonormalize_every == 1
         && !input.td_orthonormalize_diagnostics && !input.td_sewing_diagnostics;
     const bool fixed_occupations = !input.ocp && input.smearing_method == "fixed";
-    const bool semilocal_closed = !exact_exchange && !tau_operator && !input.mixing_tau
-        && module_rt::zone_policy::semilocal_functional(input.dft_functional)
+    const bool semilocal_closed = semilocal_xc
         && !input.dft_plus_u && !input.deepks_scf && !input.sc_mag_switch
         && !input.imp_sol && !input.rdmft && !input.cal_stress;
     const bool ordinary_zone_eligible = !mobile_imag && estep_max >= 2
@@ -2743,7 +2746,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
             facts.zone = structural
                 && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk,
                                                           module_rt::ZoneStep::Readout::Electronic, *execution_,
-                                                          exact_exchange, tau_operator);
+                                                          exact_exchange, tau_operator, semilocal_xc);
         }
         else
         {
@@ -3018,10 +3021,15 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const bool stars = this->kv.kstars.size() == static_cast<std::size_t>(this->kv.get_nks());
         const bool field_ready = this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep;
         const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
-        const bool tau = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
+        const bool ked = XC_Functional::get_ked_flag();
+        const bool laplacian = XC_Functional::get_need_laplacian();
+        const bool tau = ked || laplacian;
+        const bool exact_exchange = this->exx_info_.info_global.cal_exx;
+        const bool semilocal_xc = module_rt::zone_policy::semilocal_operator(
+            XC_Functional::get_func_type(), exact_exchange, ked, laplacian, this->inp_->mixing_tau);
         const module_rt::ZoneStep::Request request{*this->inp_, *execution_, this->pelec->wg, this->pv,
             this->kv.isk, this->kv.get_nks(), this->kv.get_nkstot(), scalar, cpu, apply_orthonormalization,
-            use_td_moving_gauge, this->exx_info_.info_global.cal_exx, tau, use_tensor || use_lapack,
+            use_td_moving_gauge, exact_exchange, tau, semilocal_xc, use_tensor || use_lapack,
             field_ready, this->fixed_occupied_set_.ready(), this->rt_identity_full_bz_, stars, column_major};
         this->zone_ = module_rt::ZoneStep::request(*handoff_, istep, request, last_zone_route_);
         if (!this->zone_ || !this->zone_->feedback())
@@ -4054,10 +4062,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
         if (!request && TD_info::out_current == 2)
         {
             const bool exact_exchange = this->exx_info_.info_global.cal_exx;
-            const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
+            const bool ked = XC_Functional::get_ked_flag();
+            const bool laplacian = XC_Functional::get_need_laplacian();
+            const bool tau_operator = ked || laplacian;
+            const bool semilocal_xc = module_rt::zone_policy::semilocal_operator(
+                XC_Functional::get_func_type(), exact_exchange, ked, laplacian, this->inp_->mixing_tau);
             if (module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg, this->pv, this->kv.isk,
                                                        module_rt::ZoneStep::Readout::Electronic, *execution_,
-                                                       exact_exchange, tau_operator))
+                                                       exact_exchange, tau_operator, semilocal_xc))
             {
                 request = "zone";
             }

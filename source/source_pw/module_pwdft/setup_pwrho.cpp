@@ -3,6 +3,7 @@
 #include "source_base/parallel_comm.h" // use POOL_WORLD
 #include "rt_grid_setup.h"
 #include "rt_spatial_tiles.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_lcao/module_rt/zone_policy.h"
 #include "source_base/spatial_kernel_scope.h"
 #include "source_base/parallel_reduce.h"
@@ -18,11 +19,14 @@ void select_spatial_tiles(ModulePW::PW_Basis_Big& grid, const UnitCell& cell,
     const bool supported_spin = in.nspin == 1 || in.nspin == 2 || in.nspin == 4;
     const bool explicit_rt_symmetry = (in.td_fixed_sewing_frame || in.td_kpoint_symmetry) && in.symmetry == "1";
     const bool symmetry_ok = in.symmetry == "-1" || explicit_rt_symmetry;
+    const bool semilocal_xc = module_rt::zone_policy::semilocal_operator(
+        XC_Functional::get_func_type(), false, XC_Functional::get_ked_flag(),
+        XC_Functional::get_need_laplacian(), in.mixing_tau);
     if (in.esolver_type != "tddft" || in.basis_type != "lcao" || in.calculation != "md"
         || in.td_stype != 2 || !supported_spin || !symmetry_ok || in.mdp.md_type != "nve"
         || in.device != "cpu" || in.precision != "double" || in.gint_precision != "double"
-        || !module_rt::zone_policy::semilocal_functional(in.dft_functional) || in.kpar != 1
-        || in.bndpar != 1 || in.mixing_tau || in.cal_stress || in.deepks_scf || in.imp_sol
+        || !semilocal_xc || in.kpar != 1
+        || in.bndpar != 1 || in.cal_stress || in.deepks_scf || in.imp_sol
         || in.td_orthonormalize_diagnostics || in.td_sewing_diagnostics
         || in.shg_imag_time || in.bx || in.by || in.bz || cell.ntype <= 0) { return; }
 
@@ -180,11 +184,14 @@ void pw::setup_pwrho(
         // Real-space FFT line batching operates purely on the real-space grid
         // and is independent of k-point symmetry or fixed-sewing-frame choices.
         const bool supported_spin = inp.nspin == 1 || inp.nspin == 2 || inp.nspin == 4;
+        const bool semilocal_xc = module_rt::zone_policy::semilocal_operator(
+            XC_Functional::get_func_type(), false, XC_Functional::get_ked_flag(),
+            XC_Functional::get_need_laplacian(), inp.mixing_tau);
         const bool batch_lines = !double_grid && module_rt::zone_policy::automatic()
             && inp.esolver_type == "tddft" && inp.basis_type == "lcao" && inp.calculation == "md"
             && inp.mdp.md_type == "nve" && supported_spin && inp.td_stype == 2 && inp.device == "cpu"
             && inp.precision == "double" && inp.gint_precision == "double"
-            && module_rt::zone_policy::semilocal_functional(inp.dft_functional) && !inp.mixing_tau
+            && semilocal_xc
             && inp.kpar == 1 && inp.bndpar == 1 && !inp.shg_imag_time
             && !inp.td_orthonormalize_diagnostics && !inp.td_sewing_diagnostics
             && !inp.dft_plus_u && !inp.deepks_scf && !inp.cal_stress && !inp.imp_sol;

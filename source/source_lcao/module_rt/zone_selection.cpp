@@ -101,28 +101,28 @@ bool ZoneStep::permits_handoff(const ModuleBase::matrix& weights, const Parallel
 // loaded from a checkpoint or when propagation did not transfer them.
 bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                  const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer,
-                                 const bool exact_exchange, const bool tau)
+                                 const bool exact_exchange, const bool tau, const bool semilocal_xc)
 {
     // The non-TD host force driver has no TD solver context.
     const RunOption owner("ABACUS_RT_K_OWNER");
     const RunOption fold("ABACUS_RT_FOLD");
     return automatic_readout(input, weights, layout, isk, consumer, zone_policy::automatic(),
-                             conflicting_request(owner, fold), exact_exchange, tau);
+                             conflicting_request(owner, fold), exact_exchange, tau, semilocal_xc);
 }
 
 bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                  const Parallel_Orbitals& layout, const std::vector<int>& isk,
                                  Readout consumer, const ExecutionOptions& options,
-                                 const bool exact_exchange, const bool tau)
+                                 const bool exact_exchange, const bool tau, const bool semilocal_xc)
 {
     return automatic_readout(input, weights, layout, isk, consumer, options.automatic,
-                             conflicting_request(options.k_owner, options.fold), exact_exchange, tau);
+                             conflicting_request(options.k_owner, options.fold), exact_exchange, tau, semilocal_xc);
 }
 
 bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                  const Parallel_Orbitals& layout, const std::vector<int>& isk,
                                  Readout consumer, bool automatic, bool conflict,
-                                 const bool exact_exchange, const bool tau)
+                                 const bool exact_exchange, const bool tau, const bool semilocal_xc)
 {
     // The scalar overlap force and derivative trace both read each accepted
     // column's actual weight. Only the redistribution uses a common width.
@@ -150,7 +150,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
             && input.td_orthonormalize && input.td_orthonormalize_every == 1;
         const bool fixed_occupations = input.smearing_method == "fixed" && !input.ocp;
         const bool semilocal_closed = !input.dft_plus_u && !input.sc_mag_switch && !input.imp_sol
-            && !input.rdmft && zone_policy::semilocal_functional(input.dft_functional);
+            && !input.rdmft && semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
             spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
         return (ordinary_spinor
@@ -230,7 +230,7 @@ bool available(const Request& facts, Frame frame)
         const bool fixed_occupations = !in.ocp && in.smearing_method == "fixed";
         const bool semilocal_closed = !in.dft_plus_u && !in.deepks_scf && !in.sc_mag_switch
             && !in.cal_stress && !in.imp_sol && !in.rdmft
-            && zone_policy::semilocal_functional(in.dft_functional);
+            && facts.semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
             spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
         return facts.options.native_soc || (ordinary_spinor && local);
@@ -264,11 +264,10 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     const bool automatic = options.automatic;
 
     // In check mode the host already constructs DMK on every trial.
-    const bool semilocal = policy::semilocal_functional(input.dft_functional);
     const bool unsupported_u = input.dft_plus_u && !needs_trial_dmk
         && (facts.scalar || !ModuleRT::uses_onsite_u_endpoint(input));
     const bool operator_unsupported = facts.exchange || facts.tau || input.mixing_tau
-        || unsupported_u || (!facts.scalar && !semilocal);
+        || unsupported_u || (!facts.scalar && !facts.semilocal_xc);
     const bool native = feedback && allow_native && (!compatible || needs_trial_dmk);
     const bool representatives = frame == Frame::Representatives;
     const bool selected = !off && !native;
