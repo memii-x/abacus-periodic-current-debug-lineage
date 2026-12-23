@@ -194,11 +194,28 @@ inline bool gaussian_smearing(const std::string& method)
     return method == "gauss" || method == "gaussian";
 }
 
+// Non-negative smearing methods whose frozen RT weights can be validated
+// directly against the live weight matrix (prefix / weighted_columns).
+// Methfessel-Paxton (mp/methfessel-paxton/mp2) is excluded because it can
+// produce negative occupation weights.
+inline bool nonnegative_smearing(const std::string& method)
+{
+    const std::string name = lower_ascii(method);
+    return name == "gauss" || name == "gaussian"
+        || name == "fd" || name == "fermi-dirac"
+        || name == "mv" || name == "cold" || name == "marzari-vanderbilt";
+}
+
 // The accepted weights, including fractional ones, are validated before
 // each propagation. A ground-state calculation and a file can both supply them.
 inline bool frozen_gaussian(const std::string& smearing, int spin, bool orthogonalize, bool captured)
 {
     return spin == 1 && orthogonalize && captured && gaussian_smearing(smearing);
+}
+
+inline bool frozen_positive_smearing(const std::string& smearing, int spin, bool orthogonalize, bool captured)
+{
+    return spin == 1 && orthogonalize && captured && nonnegative_smearing(smearing);
 }
 
 inline bool host_trial_occupations(const std::string& smearing, bool split, bool frozen_drift)

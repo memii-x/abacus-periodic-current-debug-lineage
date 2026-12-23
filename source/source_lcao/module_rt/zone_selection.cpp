@@ -127,16 +127,16 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     // The scalar overlap force and derivative trace both read each accepted
     // column's actual weight. Only the redistribution uses a common width.
     const bool scalar_force = consumer == Readout::Force && input.nspin == 1;
-    const bool weighted_readout = input.nspin == 1
-        && zone_policy::gaussian_smearing(input.smearing_method)
+    const bool frozen_positive = zone_policy::nonnegative_smearing(input.smearing_method)
         && input.td_orthonormalize && input.td_orthonormalize_every == 1;
+    const bool weighted_readout = input.nspin == 1 && frozen_positive;
     const bool operator_blocked = input.mixing_tau || exact_exchange || tau;
     if (input.esolver_type != "tddft" || !automatic || conflict || input.device != "cpu"
         || input.td_stype != 2 || input.propagator != 3 || input.td_fixed_sewing_frame
         || input.td_kpoint_symmetry || input.gamma_only || input.cal_stress
         || input.td_orthonormalize_diagnostics || input.td_sewing_diagnostics
         || input.ocp || input.deepks_scf || input.deepks_out_labels || operator_blocked
-        || (!scalar_force && !weighted_readout && input.smearing_method != "fixed")
+        || (!scalar_force && !frozen_positive && input.smearing_method != "fixed")
         || input.kpar != 1 || input.bndpar != 1)
     {
         return false;
@@ -151,7 +151,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
         const bool cpu_double = input.precision == "double" && input.gint_precision == "double";
         const bool shg_cn_ortho = input.basis_type == "lcao" && input.calculation == "md"
             && input.td_orthonormalize && input.td_orthonormalize_every == 1;
-        const bool fixed_occupations = input.smearing_method == "fixed" && !input.ocp;
+        const bool fixed_occupations = !input.ocp && (input.smearing_method == "fixed" || frozen_positive);
         const bool semilocal_closed = supported_u && !input.sc_mag_switch && !input.imp_sol
             && !input.rdmft && semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
@@ -206,7 +206,7 @@ bool weighted_solver(const Request& facts)
     const bool fold = requested == zone_policy::Reuse::None || requested == zone_policy::Reuse::Fold;
     return fold && facts.moving && in.estep_per_md > 1 && facts.options.automatic && facts.options.spatial
         && in.symmetry == "-1" && !in.ocp && in.td_orthonormalize_every == 1
-        && zone_policy::frozen_gaussian(in.smearing_method, in.nspin, in.td_orthonormalize, facts.frozen)
+        && zone_policy::frozen_positive_smearing(in.smearing_method, in.nspin, in.td_orthonormalize, facts.frozen)
         && facts.spin.size() >= static_cast<std::size_t>(facts.local_k)
         && std::all_of(facts.spin.begin(), facts.spin.begin() + facts.local_k, [](int spin) { return spin == 0; });
 }
@@ -233,7 +233,10 @@ bool available(const Request& facts, Frame frame)
         const bool shg_cn_ortho = in.basis_type == "lcao" && in.esolver_type == "tddft"
             && in.calculation == "md" && in.td_stype == 2 && in.propagator == 3
             && facts.orthonormalize && in.td_orthonormalize_every == 1 && !in.td_sewing_diagnostics;
-        const bool fixed_occupations = !in.ocp && in.smearing_method == "fixed";
+        const bool fixed_occupations = !in.ocp
+            && (in.smearing_method == "fixed"
+                || (zone_policy::nonnegative_smearing(in.smearing_method)
+                    && facts.orthonormalize && facts.frozen));
         const bool semilocal_closed = supported_u && !in.deepks_scf && !in.sc_mag_switch
             && !in.cal_stress && !in.imp_sol && !in.rdmft
             && facts.semilocal_xc;

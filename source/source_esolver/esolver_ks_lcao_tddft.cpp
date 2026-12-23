@@ -2677,7 +2677,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
         && input.calculation == "md" && input.td_stype == 2 && input.propagator == 3
         && input.td_orthonormalize && input.td_orthonormalize_every == 1
         && !input.td_orthonormalize_diagnostics && !input.td_sewing_diagnostics;
-    const bool fixed_occupations = !input.ocp && input.smearing_method == "fixed";
+    const bool fixed_occupations = !input.ocp
+        && (input.smearing_method == "fixed"
+            || (module_rt::zone_policy::nonnegative_smearing(input.smearing_method)
+                && input.td_orthonormalize && this->fixed_occupied_set_.ready()
+                && module_rt::ZoneStep::permits_handoff(this->pelec->wg, this->pv)));
     const bool supported_u = !input.dft_plus_u
         || module_rt::zone_policy::static_onsite_u(input.dft_plus_u, input.yukawa_potential,
                                                    input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
@@ -3327,10 +3331,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
                 || (!input.shg_imag_time
                     && module_rt::spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin)
                     && supported_u));
-        // Keep the file-backed owner export separate from trial eligibility.
-        const bool frozen = input.init_wfc == "file"
-            && module_rt::zone_policy::frozen_gaussian(input.smearing_method, input.nspin,
-                                                       input.td_orthonormalize, this->fixed_occupied_set_.ready());
+        // Keep the frozen positive-weight owner export separate from trial eligibility.
+        const bool frozen = module_rt::zone_policy::nonnegative_smearing(input.smearing_method)
+            && input.td_orthonormalize && this->fixed_occupied_set_.ready();
         const bool ordinary = conv_esolver && this->zone_->provides_density() && (spatial || spinor)
             && input.symmetry == "-1" && !input.td_fixed_sewing_frame && !input.td_kpoint_symmetry
             && (input.smearing_method == "fixed" || frozen) && !input.ocp && !input.deepks_scf;
