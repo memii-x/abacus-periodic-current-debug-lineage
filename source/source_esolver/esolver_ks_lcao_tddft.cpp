@@ -1212,12 +1212,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
             initial_file_density_.resize(density_size);
         }
     }
-    const bool magnetized_spinor = module_rt::spinor_policy::magnetized_spinor(
-        input.nspin, input.lspinorb, input.noncolin);
+    const bool noncollinear_mag = module_rt::spinor_policy::noncollinear_magnetization(
+        input.nspin, input.noncolin);
     const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
     const bool cpu_double = input.device == "cpu" && input.precision == "double"
         && input.gint_precision == "double";
-    if (module_rt::spinor_policy::pauli_grid(options.automatic, options.grid, magnetized_spinor,
+    if (module_rt::spinor_policy::pauli_grid(options.automatic, options.grid, noncollinear_mag,
             cpu_double, input.gamma_only, this->exx_info_.info_global.cal_exx,
             tau_operator || input.mixing_tau))
     {
@@ -1230,7 +1230,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
     const bool scalar_positions = input.nspin == 1 && !input.shg_imag_time && std::is_same<TR, double>::value;
     const bool spinor_positions = module_rt::spinor_policy::position_sharing(
         options.automatic, position_mode != nullptr,
-        module_rt::spinor_policy::magnetized_spinor(input.nspin, input.lspinorb, input.noncolin),
+        module_rt::spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin),
         std::is_same<TR, std::complex<double>>::value, this->pv.get_block_size() % 2 == 0,
         input.gamma_only, this->exx_info_.info_global.cal_exx);
     const bool current_geometry = moving
@@ -1262,7 +1262,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
     // The sampled spinor path retains precedence. An ordinary SCF seed
     // requires neither an onsite projection nor a static bias.
     const bool ordinary_spinor_drift = !input.shg_imag_time
-        && module_rt::spinor_policy::magnetized_spinor(input.nspin, input.lspinorb, input.noncolin)
+        && module_rt::spinor_policy::noncollinear_magnetization(input.nspin, input.noncolin)
         && !input.dft_plus_u && !input.mixing_dmr && !input.gamma_only && input.symmetry == "-1"
         && !input.cal_stress && !input.td_orthonormalize_diagnostics;
     const bool spinor_drift = prepared_drift && !work.sample_grid && input.nspin == 4
@@ -2195,7 +2195,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::deliver_rt_endpoint(
     }
     route.mark(19);
     if (route.active()) { route.finish(this->pv.comm()); }
-    if (execution_->automatic && GlobalV::MY_RANK == 0) { route.report_counters(this->totstep); }
+    if (execution_->automatic && this->pv.get_coord_row() == 0 && this->pv.get_coord_col() == 0)
+    {
+        route.report_counters(this->totstep);
+    }
     // A Broyden rescue does not invalidate the measured F(x) pairs before
     // the switch. No proposed density or post-switch pair is exported.
     if (schedule.adaptive)
@@ -2654,9 +2657,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     if (istep <= 0) { return; }
     const auto& input = *this->inp_;
     const bool mobile_imag = ModuleRT::mobile_imaginary_rt(input);
-    const bool magnetized = module_rt::spinor_policy::magnetized_spinor(
+    const bool spinor_basis = module_rt::spinor_policy::spinor_wavefunction(
         input.nspin, input.lspinorb, input.noncolin);
-    if (!mobile_imag && (!magnetized || input.shg_imag_time)) { return; }
+    const bool noncollinear_mag = module_rt::spinor_policy::noncollinear_magnetization(
+        input.nspin, input.noncolin);
+    if (!mobile_imag && (!spinor_basis || input.shg_imag_time)) { return; }
     if (mobile_imag && estep_max < 4) { return; }
     const bool exact_exchange = this->exx_info_.info_global.cal_exx;
     const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
@@ -2675,7 +2680,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
         && !input.imp_sol && !input.rdmft && !input.cal_stress;
     const bool ordinary_zone_eligible = !mobile_imag && estep_max >= 2
         && module_rt::spinor_policy::zone_propagation(
-            magnetized, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
+            spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
     // Handoff::Fast drops dense Hk/Sk history but exports accepted Psi and
     // materializes host DMK on due steps, so Berry, Mulliken, DMK, DMR, WFC,
     // and forces remain orthogonal to fast handoff and DensityPredictor.
@@ -2700,7 +2705,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
                 && fixed_occupations && semilocal_closed
                 && this->response_phase_ == ResponseWorkerPhase::Unprepared;
             const bool predict_compatible = module_rt::spinor_policy::density_predictor(
-                magnetized, estep_max, split, closed_scf_state,
+                noncollinear_mag, estep_max, split, closed_scf_state,
                 input.scf_os_stop, input.out_chg[0], input.out_pot[0]);
             history = module_rt::DensityPredictor::request_auto(predict_compatible, automatic);
         }
@@ -3303,7 +3308,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         const bool spinor = input.nspin == 4
             && ((route.fast() && mobile && use_td_moving_gauge)
                 || (!input.shg_imag_time
-                    && module_rt::spinor_policy::magnetized_spinor(input.nspin, input.lspinorb, input.noncolin)
+                    && module_rt::spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin)
                     && !input.dft_plus_u));
         // Keep the file-backed owner export separate from trial eligibility.
         const bool frozen = input.init_wfc == "file"
@@ -4079,7 +4084,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             const bool ordinary_full_bz = !this->inp_->shg_imag_time && !this->inp_->td_fixed_sewing_frame
                 && !this->inp_->td_kpoint_symmetry && !this->inp_->gamma_only && this->inp_->symmetry == "-1";
             const bool ordinary_spinor_readout = module_rt::spinor_policy::zone_readout(
-                module_rt::spinor_policy::magnetized_spinor(
+                module_rt::spinor_policy::spinor_wavefunction(
                     this->inp_->nspin, this->inp_->lspinorb, this->inp_->noncolin),
                 std::is_same<TR, std::complex<double>>::value, column_major,
                 ordinary_full_bz, !this->inp_->dft_plus_u);
@@ -4242,7 +4247,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
 
 template <typename TR, typename Device>
 const psi::Psi<std::complex<double>>* ESolver_KS_LCAO_TDDFT<TR, Device>::accepted_ordinary_psi(
-    const int electronic_step) const
+    const int electronic_step)
 {
     const bool check_version = this->inp_->td_stype == 2;
     int missing = !this->psi || !handoff_
@@ -4929,8 +4934,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
         {
             int missing_force_state = !handoff_->artifacts.dmk_matches(
                 this->totstep, this->accepted_source_version_, true)
-                || (!skip_edm && (!this->psi || !handoff_->artifacts.psi_matches(
-                    this->totstep, this->accepted_source_version_, true)));
+                || !this->psi || !handoff_->artifacts.psi_matches(
+                    this->totstep, this->accepted_source_version_, true);
             Parallel_Reduce::reduce_max(missing_force_state);
             if (missing_force_state)
             {

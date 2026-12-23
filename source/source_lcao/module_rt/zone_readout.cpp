@@ -461,7 +461,9 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
     // Strip H_hyb into frame.banks[0] (H_phys) for commutator velocity only,
     // and restore H_eff before returning the borrowed bank to the owner.
     const bool strip_hybrid = endpoint.electric_field_ry.norm2() > 0.0;
-    const bool preserve_h_eff = strip_hybrid && endpoint.handoff && endpoint.handoff->fast();
+    const bool keep_h_eff = endpoint.handoff && endpoint.handoff->fast()
+        && (endpoint.handoff->save_next || endpoint.handoff->columns[0].step == endpoint.handoff->q);
+    const bool preserve_h_eff = strip_hybrid && keep_h_eff;
     std::vector<ZoneScalar> h_eff_values;
     if (preserve_h_eff)
     {

@@ -4,6 +4,7 @@
 #include "source_lcao/module_rt/spinor_policy.h"
 #include <gtest/gtest.h>
 #include <string>
+#include <vector>
 
 static Input_para full_zone_spinor_input()
 {
@@ -793,16 +794,19 @@ TEST(ReadInpTDDFT, SpinorPolicyDecouplesMechanismsAcrossObservables)
     {
         for (const bool noncolin : {false, true})
         {
-            const bool magnetized = sp::magnetized_spinor(4, lspinorb, noncolin);
-            EXPECT_EQ(magnetized, lspinorb || noncolin);
-            // PauliGrid, DensityPredictor, ZoneStep, zone_readout, and position sharing
-            // must all activate for both SOC and non-SOC noncollinear spinors, and reject
-            // collinear-z nspin=4 (lspinorb=false, noncolin=false).
-            EXPECT_EQ(sp::pauli_grid(true, false, magnetized, true, false, false, false), magnetized);
-            EXPECT_EQ(sp::position_sharing(true, false, magnetized, true, true, false, false), magnetized);
-            EXPECT_EQ(sp::density_predictor(magnetized, 20, false, true, false, 0, 0), magnetized);
-            EXPECT_EQ(sp::zone_propagation(magnetized, true, true, true, true, true), magnetized);
-            EXPECT_EQ(sp::zone_readout(magnetized, true, true, true, true), magnetized);
+            const bool spinor_basis = sp::spinor_wavefunction(4, lspinorb, noncolin);
+            const bool noncollinear_mag = sp::noncollinear_magnetization(4, noncolin);
+            EXPECT_EQ(spinor_basis, lspinorb || noncolin);
+            EXPECT_EQ(noncollinear_mag, noncolin);
+            // PauliGrid and 4-channel DensityPredictor strictly require domag (noncolin=true),
+            // keeping z-only SOC (noncolin=false, lspinorb=true -> domag_z=true) distinct.
+            EXPECT_EQ(sp::pauli_grid(true, false, noncollinear_mag, true, false, false, false), noncollinear_mag);
+            EXPECT_EQ(sp::density_predictor(noncollinear_mag, 20, false, true, false, 0, 0), noncollinear_mag);
+            // Two-component spinor basis gates cover both SOC and non-SOC noncollinear spinors,
+            // while rejecting collinear-z nspin=4 (lspinorb=false, noncolin=false).
+            EXPECT_EQ(sp::position_sharing(true, false, spinor_basis, true, true, false, false), spinor_basis);
+            EXPECT_EQ(sp::zone_propagation(spinor_basis, true, true, true, true, true), spinor_basis);
+            EXPECT_EQ(sp::zone_readout(spinor_basis, true, true, true, true), spinor_basis);
         }
     }
 
