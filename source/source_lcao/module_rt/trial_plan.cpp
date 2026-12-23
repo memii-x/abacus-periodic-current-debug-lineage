@@ -27,11 +27,12 @@ ExecutionOptions::ExecutionOptions(const Input_para& input)
     ordinary_soc = ModuleRT::ordinary_soc_layout(input);
     native_soc = ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input);
     const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;
+    const bool semilocal = zone_policy::semilocal_functional(input.dft_functional);
     mixing_supported = (ordinary || fixed) && input.calculation == "md" && input.esolver_type == "tddft"
         && input.device == "cpu" && input.precision == "double" && input.gint_precision == "double"
         && !input.imp_sol && !input.sc_mag_switch && input.td_stype == 2 && input.propagator == 3
         && input.td_orthonormalize && input.td_orthonormalize_every == 1 && !input.td_sewing_diagnostics
-        && input.dft_functional == "pbe" && !input.deepks_scf && !input.ocp
+        && semilocal && !input.deepks_scf && !input.ocp
         && input.kpar == 1 && input.bndpar == 1 && input.scf_thr_type == 2
         && input.mixing_mode == "broyden" && input.mixing_restart == 0 && !input.mixing_tau;
 

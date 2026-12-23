@@ -101,6 +101,28 @@ void cal_gint_vl(
     } else
     #endif
     {
+#ifdef __MPI
+        const auto* split = Gint::get_gint_info().paired_grid();
+        if (split)
+        {
+            const int channels = static_cast<int>(vr_eff.size());
+            const int points = split->local_points();
+            std::vector<double> local_fields(static_cast<std::size_t>(channels) * points, 0.0);
+            std::vector<const double*> mapped_vr(channels, nullptr);
+            for (int c = 0; c < channels; ++c)
+            {
+                if (vr_eff[c] != nullptr)
+                {
+                    double* dst = local_fields.data() + static_cast<std::size_t>(c) * points;
+                    split->import_field(vr_eff[c], dst);
+                    mapped_vr[c] = dst;
+                }
+            }
+            Gint_vl_nspin4 gint_vl_nspin4(mapped_vr, hR);
+            gint_vl_nspin4.cal_gint();
+            return;
+        }
+#endif
         Gint_vl_nspin4 gint_vl_nspin4(vr_eff, hR);
         gint_vl_nspin4.cal_gint();
     }
@@ -160,18 +182,37 @@ void cal_gint_rho(
 #ifdef __MPI
         const auto* split = Gint::get_gint_info().paired_grid();
         auto* trial = PanelResponse::active();
-        const bool sampled = trial && trial->sampled && trial->mapped;
-        if (split || sampled)
+        const bool sampled = nspin == 1 && trial && trial->sampled && trial->mapped;
+        if (sampled)
         {
             double* local = split ? split->begin_density() : trial->mesh.increment();
             Gint_rho mapped(dm_vec, nspin, &local, is_dm_symm);
             mapped.cal_gint();
-            if (sampled)
+            if (split) { split->export_density(trial->mesh.increment()); }
+            trial->mesh.add_density(rho[0], trial->predict);
+            return;
+        }
+        if (split)
+        {
+            const int points = split->local_points();
+            std::vector<double> local_rho(static_cast<std::size_t>(nspin) * points, 0.0);
+            std::vector<double*> mapped_rho(nspin, nullptr);
+            for (int is = 0; is < nspin; ++is)
             {
-                if (split) { split->export_density(trial->mesh.increment()); }
-                trial->mesh.add_density(rho[0], trial->predict);
+                if (rho[is] != nullptr)
+                {
+                    mapped_rho[is] = local_rho.data() + static_cast<std::size_t>(is) * points;
+                }
             }
-            else { split->export_density(rho[0]); }
+            Gint_rho mapped(dm_vec, nspin, mapped_rho.data(), is_dm_symm);
+            mapped.cal_gint();
+            for (int is = 0; is < nspin; ++is)
+            {
+                if (rho[is] != nullptr)
+                {
+                    split->export_density(mapped_rho[is], rho[is]);
+                }
+            }
             return;
         }
 #endif
@@ -231,9 +272,20 @@ void cal_gint_fvl(
         const auto* split = Gint::get_gint_info().paired_grid();
         if (split)
         {
-            const double* local = split->import_field(vr_eff[0]);
-            const std::vector<const double*> field{local};
-            Gint_fvl mapped(nspin, field, dm_vec, isforce, isstress, fvl, svl);
+            const int channels = static_cast<int>(vr_eff.size());
+            const int points = split->local_points();
+            std::vector<double> local_fields(static_cast<std::size_t>(channels) * points, 0.0);
+            std::vector<const double*> mapped_vr(channels, nullptr);
+            for (int c = 0; c < channels; ++c)
+            {
+                if (vr_eff[c] != nullptr)
+                {
+                    double* dst = local_fields.data() + static_cast<std::size_t>(c) * points;
+                    split->import_field(vr_eff[c], dst);
+                    mapped_vr[c] = dst;
+                }
+            }
+            Gint_fvl mapped(nspin, mapped_vr, dm_vec, isforce, isstress, fvl, svl);
             mapped.cal_gint();
             return;
         }

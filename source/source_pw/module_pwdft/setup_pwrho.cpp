@@ -15,11 +15,15 @@ namespace
 void select_spatial_tiles(ModulePW::PW_Basis_Big& grid, const UnitCell& cell,
                           const Input_para& in, bool report, std::ostream& output)
 {
+    const bool supported_spin = in.nspin == 1 || in.nspin == 2 || in.nspin == 4;
+    const bool explicit_rt_symmetry = (in.td_fixed_sewing_frame || in.td_kpoint_symmetry) && in.symmetry == "1";
+    const bool symmetry_ok = in.symmetry == "-1" || explicit_rt_symmetry;
     if (in.esolver_type != "tddft" || in.basis_type != "lcao" || in.calculation != "md"
-        || in.td_stype != 2 || in.nspin != 1 || in.symmetry != "-1" || in.mdp.md_type != "nve"
+        || in.td_stype != 2 || !supported_spin || !symmetry_ok || in.mdp.md_type != "nve"
         || in.device != "cpu" || in.precision != "double" || in.gint_precision != "double"
-        || in.dft_functional != "pbe" || in.kpar != 1 || in.bndpar != 1 || in.mixing_tau
-        || in.td_orthonormalize_diagnostics || in.td_fixed_sewing_frame || in.td_kpoint_symmetry
+        || !module_rt::zone_policy::semilocal_functional(in.dft_functional) || in.kpar != 1
+        || in.bndpar != 1 || in.mixing_tau || in.cal_stress || in.deepks_scf || in.imp_sol
+        || in.td_orthonormalize_diagnostics || in.td_sewing_diagnostics
         || in.shg_imag_time || in.bx || in.by || in.bz || cell.ntype <= 0) { return; }
 
     // Only tune extended-width panels unless the default z partition leaves

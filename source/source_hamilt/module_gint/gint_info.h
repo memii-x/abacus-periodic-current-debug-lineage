@@ -111,9 +111,12 @@ class GintInfo
     void enable_scalar_planning(int recovered_ranks)
     {
         automatic_scalar_ = true;
+        automatic_boxes_ = true;
         recovered_ranks_ = recovered_ranks;
     }
+    void enable_box_balancing() { automatic_boxes_ = true; }
     bool automatic_scalar() const { return automatic_scalar_; }
+    bool automatic_boxes() const { return automatic_boxes_; }
     bool use_gpu() const { return use_gpu_; }
     void set_exec_precision(const GintPrecision precision) { exec_precision_ = precision; }
 
@@ -188,6 +191,7 @@ class GintInfo
 
     std::shared_ptr<const PauliGrid> panels_;
     bool automatic_scalar_ = false;
+    bool automatic_boxes_ = false;
     int recovered_ranks_ = 0;
     GintPrecision exec_precision_ = GintPrecision::fp64;
     int nspin_ = 1;

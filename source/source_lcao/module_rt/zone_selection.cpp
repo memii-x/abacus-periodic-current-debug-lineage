@@ -99,26 +99,29 @@ bool ZoneStep::permits_handoff(const ModuleBase::matrix& weights, const Parallel
 // A readout can gather its own columns when the current endpoint was
 // loaded from a checkpoint or when propagation did not transfer them.
 bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
-                                 const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer)
+                                 const Parallel_Orbitals& layout, const std::vector<int>& isk, Readout consumer,
+                                 const bool exact_exchange, const bool tau)
 {
     // The non-TD host force driver has no TD solver context.
     const RunOption owner("ABACUS_RT_K_OWNER");
     const RunOption fold("ABACUS_RT_FOLD");
     return automatic_readout(input, weights, layout, isk, consumer, zone_policy::automatic(),
-                             conflicting_request(owner, fold));
+                             conflicting_request(owner, fold), exact_exchange, tau);
 }
 
 bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                  const Parallel_Orbitals& layout, const std::vector<int>& isk,
-                                 Readout consumer, const ExecutionOptions& options)
+                                 Readout consumer, const ExecutionOptions& options,
+                                 const bool exact_exchange, const bool tau)
 {
     return automatic_readout(input, weights, layout, isk, consumer, options.automatic,
-                             conflicting_request(options.k_owner, options.fold));
+                             conflicting_request(options.k_owner, options.fold), exact_exchange, tau);
 }
 
 bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matrix& weights,
                                  const Parallel_Orbitals& layout, const std::vector<int>& isk,
-                                 Readout consumer, bool automatic, bool conflict)
+                                 Readout consumer, bool automatic, bool conflict,
+                                 const bool exact_exchange, const bool tau)
 {
     // The scalar overlap force and derivative trace both read each accepted
     // column's actual weight. Only the redistribution uses a common width.
@@ -126,13 +129,14 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     const bool weighted_readout = input.nspin == 1
         && zone_policy::gaussian_smearing(input.smearing_method)
         && input.td_orthonormalize && input.td_orthonormalize_every == 1;
+    const bool operator_blocked = input.mixing_tau || exact_exchange || tau;
     if (input.esolver_type != "tddft" || !automatic || conflict || input.device != "cpu"
         || input.td_stype != 2 || input.propagator != 3 || input.td_fixed_sewing_frame
         || input.td_kpoint_symmetry || input.gamma_only || input.cal_stress
         || input.td_orthonormalize_diagnostics || input.td_sewing_diagnostics
-        || input.ocp || input.deepks_scf || input.deepks_out_labels
+        || input.ocp || input.deepks_scf || input.deepks_out_labels || operator_blocked
         || (!scalar_force && !weighted_readout && input.smearing_method != "fixed")
-        || input.kpar != 1 || input.bndpar != 1 || input.dft_functional != "pbe")
+        || input.kpar != 1 || input.bndpar != 1)
     {
         return false;
     }
@@ -196,7 +200,8 @@ bool weighted_solver(const Request& facts)
 bool available(const Request& facts, Frame frame)
 {
     const auto& in = facts.input;
-    if (facts.exchange || facts.dense_solver || in.td_orthonormalize_diagnostics || in.deepks_out_labels
+    if (facts.exchange || facts.tau || in.mixing_tau || facts.dense_solver
+        || in.td_orthonormalize_diagnostics || in.deepks_out_labels
         || facts.local_k != facts.total_k || !facts.column_major || !facts.field_ready)
     {
         return false;
@@ -236,6 +241,11 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     const bool automatic = options.automatic;
 
     // In check mode the host already constructs DMK on every trial.
+    const bool semilocal = policy::semilocal_functional(input.dft_functional);
+    const bool unsupported_u = input.dft_plus_u && !needs_trial_dmk
+        && (facts.scalar || !ModuleRT::uses_onsite_u_endpoint(input));
+    const bool operator_unsupported = facts.exchange || facts.tau || input.mixing_tau
+        || unsupported_u || (!facts.scalar && !semilocal);
     const bool native = feedback && allow_native && (!compatible || needs_trial_dmk);
     const bool representatives = frame == Frame::Representatives;
     const bool selected = !off && !native;
@@ -253,7 +263,8 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     {
         votes[policy::TrialDensity] = needs_trial_dmk;
         votes[policy::Conflict] = conflict;
-        votes[policy::Layout] = !compatible;
+        votes[policy::Operator] = operator_unsupported;
+        votes[policy::Layout] = !compatible && !operator_unsupported;
         if (compatible)
         {
             const int channels = spins == 2 ? 2 : 1;
@@ -281,7 +292,10 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
         : decision.path == policy::Path::Check ? "check" : "host";
     const char* basis = representatives ? "representatives" : (frame == Frame::Full ? "full" : "ordinary");
     const char* reason = policy::description(decision.reason);
-    if (native) { reason = needs_trial_dmk ? "trial_dmk" : "incompatible_layout"; }
+    if (native)
+    {
+        reason = needs_trial_dmk ? "trial_dmk" : (operator_unsupported ? "unsupported_operator" : "incompatible_layout");
+    }
     if (off) { reason = "disabled"; }
     const std::string route = std::string(path) + "/" + reason + "/" + basis + (weighted ? "/weighted" : "");
     if (last_route != route)

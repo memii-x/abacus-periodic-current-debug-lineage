@@ -673,3 +673,60 @@ TEST(ReadInpTDDFT, ImaginarySeedAllowsRelaxAndKeepsExplicitFieldUnits)
     EXPECT_TRUE(seed);
     EXPECT_TRUE(units);
 }
+
+TEST(ReadInpTDDFT, SpinorAndFixedFrameLayoutsCoverPbesolAndRejectExxAndTau)
+{
+    auto spinor = full_zone_spinor_input();
+    spinor.smearing_method = "fixed";
+    spinor.dft_functional = "PBEsol";
+    EXPECT_TRUE(ModuleRT::imaginary_rt_layout(spinor));
+
+    spinor.mixing_tau = true;
+    EXPECT_FALSE(ModuleRT::imaginary_rt_layout(spinor));
+    spinor.mixing_tau = false;
+    spinor.dft_functional = "scan";
+    EXPECT_FALSE(ModuleRT::imaginary_rt_layout(spinor));
+    spinor.dft_functional = "hse";
+    EXPECT_FALSE(ModuleRT::imaginary_rt_layout(spinor));
+
+    spinor.shg_imag_time = false;
+    spinor.dft_plus_u = 0;
+    spinor.dft_functional = "PBEsol";
+    EXPECT_TRUE(ModuleRT::ordinary_soc_layout(spinor));
+    spinor.mixing_tau = true;
+    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(spinor));
+    spinor.mixing_tau = false;
+    spinor.dft_functional = "hse";
+    EXPECT_FALSE(ModuleRT::ordinary_soc_layout(spinor));
+
+    Input_para fixed;
+    fixed.device = "cpu";
+    fixed.precision = "double";
+    fixed.gint_precision = "double";
+    fixed.basis_type = "lcao";
+    fixed.esolver_type = "tddft";
+    fixed.calculation = "md";
+    fixed.td_stype = 2;
+    fixed.nspin = 1;
+    fixed.kpar = 1;
+    fixed.bndpar = 1;
+    fixed.propagator = 3;
+    fixed.td_orthonormalize = true;
+    fixed.td_orthonormalize_every = 1;
+    fixed.td_fixed_sewing_frame = true;
+    fixed.symmetry = "1";
+    fixed.ks_solver = "scalapack_gvx";
+    fixed.dft_functional = "PBEsol";
+    EXPECT_TRUE(ModuleRT::native_fixed_frame_io_supported(fixed));
+    fixed.mixing_tau = true;
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_io_supported(fixed));
+    fixed.mixing_tau = false;
+    fixed.dft_functional = "scan";
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_io_supported(fixed));
+    fixed.dft_functional = "hse";
+    fixed.cal_force = false;
+    fixed.mdp.dump_force = false;
+    EXPECT_TRUE(ModuleRT::native_fixed_frame_io_supported(fixed));
+    fixed.cal_force = true;
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_io_supported(fixed));
+}

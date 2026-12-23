@@ -127,10 +127,11 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
     const int expected = rank * (nz / ranks) + std::min(rank, nz % ranks);
     const int length = nz / ranks + (rank < nz % ranks);
     const char* mode = std::getenv("ABACUS_RT_SLAB");
-    const bool auto_boxes = !mode && automatic_scalar_;
+    const bool auto_boxes = !mode && automatic_boxes_;
     if (auto_boxes) { mode = "boxes"; }
+    const bool supported_spin = nspin_ == 1 || nspin_ == 2 || nspin_ == 4;
     const bool eligible = mode && !panels_ && !paired_grid()
-        && !use_gpu_ && !gamma_only_ && nspin_ == 1 && exec_precision_ == GintPrecision::fp64
+        && !use_gpu_ && !gamma_only_ && supported_spin && exec_precision_ == GintPrecision::fp64
         && original->get_startidx_bx() == 0 && original->get_startidx_by() == 0
         && original->get_nbx() == unitcell_info_->get_nbx() && original->get_nby() == unitcell_info_->get_nby()
         && original->get_startidx_bz() == expected && original->get_nbz() == length

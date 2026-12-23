@@ -1,5 +1,6 @@
 #include "xc_functional_ncgga_sf.h"
 
+#include "source_base/constants.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #include "source_base/vector3.h"
@@ -8,8 +9,10 @@
 #include "xc_functional.h"
 #include "xc_ncgga_radial.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <vector>
 
 namespace ModuleXC
@@ -41,6 +44,131 @@ void for_points(int count, bool threaded, const Function& evaluate)
         evaluate(ir);
     }
 }
+
+bool is_threadsafe_lda_id(const int id)
+{
+    return id == XC_LDA_X || id == XC_LDA_C_PZ || id == XC_LDA_C_PW
+        || id == XC_GGA_X_PBE || id == XC_GGA_X_PBE_R || id == XC_GGA_X_PBE_SOL
+        || id == XC_GGA_X_WC || id == XC_GGA_X_B88 || id == XC_GGA_X_PW91
+        || id == XC_GGA_C_PBE || id == XC_GGA_C_PBE_SOL || id == XC_GGA_C_P86
+        || id == XC_HYB_GGA_XC_PBEH;
+}
+
+bool is_threadsafe_gga_exchange_id(const int id)
+{
+    return id == XC_GGA_X_PBE || id == XC_GGA_X_PBE_R || id == XC_GGA_X_PBE_SOL
+        || id == XC_GGA_X_B88 || id == XC_HYB_GGA_XC_PBEH;
+}
+
+bool is_threadsafe_gga_correlation_id(const int id)
+{
+    return id == XC_GGA_C_PBE || id == XC_GGA_C_PBE_SOL || id == XC_GGA_C_P86;
+}
+
+bool is_threadsafe_builtin(const std::vector<int>& ids, const bool is_gga)
+{
+    if (ids.empty())
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < ids.size(); ++i)
+    {
+        if (!is_threadsafe_lda_id(ids[i]))
+        {
+            return false;
+        }
+    }
+    if (!is_gga)
+    {
+        return true;
+    }
+    if (ids.size() == 1)
+    {
+        return ids[0] == XC_HYB_GGA_XC_PBEH || is_threadsafe_gga_exchange_id(ids[0])
+            || is_threadsafe_gga_correlation_id(ids[0]);
+    }
+    if (ids.size() == 2)
+    {
+        if (ids[0] == XC_HYB_GGA_XC_PBEH)
+        {
+            return true;
+        }
+        return is_threadsafe_gga_exchange_id(ids[0]) && is_threadsafe_gga_correlation_id(ids[1]);
+    }
+    return false;
+}
+
+void paired_grad_rho(const std::complex<double>* rhog_a,
+                     const std::complex<double>* rhog_b,
+                     const ModulePW::PW_Basis* rhopw,
+                     const double tpiba,
+                     std::vector<std::complex<double>>& fft_buf,
+                     ModuleBase::Vector3<double>* gdr_a,
+                     ModuleBase::Vector3<double>* gdr_b)
+{
+    const int npw = rhopw->npw;
+    const int nrxx = rhopw->nrxx;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1024)
+#endif
+        for (int ig = 0; ig < npw; ++ig)
+        {
+            const std::complex<double> combined = rhog_a[ig] + ModuleBase::IMAG_UNIT * rhog_b[ig];
+            fft_buf[ig] = ModuleBase::IMAG_UNIT * combined * rhopw->gcar[ig][axis];
+        }
+        rhopw->recip2real(fft_buf.data(), fft_buf.data());
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1024)
+#endif
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            gdr_a[ir][axis] = fft_buf[ir].real() * tpiba;
+            gdr_b[ir][axis] = fft_buf[ir].imag() * tpiba;
+        }
+    }
+}
+
+void transform_vector_divergence(const ModuleBase::Vector3<double>* h,
+                                 const ModulePW::PW_Basis* rhopw,
+                                 std::vector<std::complex<double>>& fft_buf,
+                                 std::complex<double>* gaux)
+{
+    const int npw = rhopw->npw;
+    const int nrxx = rhopw->nrxx;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1024)
+#endif
+        for (int ir = 0; ir < nrxx; ++ir)
+        {
+            fft_buf[ir] = std::complex<double>(h[ir][axis], 0.0);
+        }
+        rhopw->real2recip(fft_buf.data(), fft_buf.data());
+        if (axis == 0)
+        {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1024)
+#endif
+            for (int ig = 0; ig < npw; ++ig)
+            {
+                gaux[ig] = ModuleBase::IMAG_UNIT * fft_buf[ig] * rhopw->gcar[ig][axis];
+            }
+        }
+        else
+        {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1024)
+#endif
+            for (int ig = 0; ig < npw; ++ig)
+            {
+                gaux[ig] += ModuleBase::IMAG_UNIT * fft_buf[ig] * rhopw->gcar[ig][axis];
+            }
+        }
+    }
+}
 } // namespace
 
 std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& nrxx,
@@ -65,8 +193,8 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
     std::vector<double> rhotmp2(nrxx);
     std::vector<NcggaSpinMapPoint> spin_map(nrxx);
     const auto ids = XC_Functional::get_func_id();
-    const bool threaded = nrxx >= 4096 && ids.size() == 2
-                       && ids.front() == XC_GGA_X_PBE && ids.back() == XC_GGA_C_PBE;
+    const bool threaded = nrxx >= 4096 && is_threadsafe_builtin(ids, is_gga);
+    const bool paired_fft = !rhopw->gamma_only && rhopw->nmaxgr >= std::max(nrxx, npw);
     std::vector<double> energies(nrxx);
 
     for_points(nrxx, threaded, [&](int ir) {
@@ -83,6 +211,11 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
 
     std::vector<std::complex<double>> rhogsum1(npw);
     std::vector<std::complex<double>> tmp_recip(npw);
+    std::vector<std::complex<double>> fft_buf;
+    if (paired_fft)
+    {
+        fft_buf.resize(rhopw->nmaxgr);
+    }
     rhopw->real2recip(chr->rho[0], rhogsum1.data());
     for (int ig = 0; ig < npw; ++ig)
         rhogsum1[ig] += chr->rhog_core[ig];
@@ -94,24 +227,48 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
     {
         grad_m[mu].resize(nrxx);
     }
-    XC_Functional::grad_rho(rhogsum1.data(), gdr1.data(), rhopw, tpiba);
-
-    for_points(nrxx, threaded, [&](int ir) {
-        const auto gradient = gdr1[ir];
-
-        gdr1[ir] = spin_map[ir].jacobian(0, 0) * gradient;
-        gdr2[ir] = spin_map[ir].jacobian(1, 0) * gradient;
-    });
-    for (int is = 1; is <= 3; ++is)
+    if (paired_fft)
     {
-        rhopw->real2recip(chr->rho[is], tmp_recip.data());
-        auto& gdr_mag = grad_m[is - 1];
-        XC_Functional::grad_rho(tmp_recip.data(), gdr_mag.data(), rhopw, tpiba);
+        rhopw->real2recip(chr->rho[1], tmp_recip.data());
+        paired_grad_rho(rhogsum1.data(), tmp_recip.data(), rhopw, tpiba, fft_buf, gdr1.data(), grad_m[0].data());
         for_points(nrxx, threaded, [&](int ir) {
-
-            gdr1[ir] += spin_map[ir].jacobian(0, is) * gdr_mag[ir];
-            gdr2[ir] += spin_map[ir].jacobian(1, is) * gdr_mag[ir];
+            const auto grad0 = gdr1[ir];
+            const auto& grad1 = grad_m[0][ir];
+            gdr1[ir] = spin_map[ir].jacobian(0, 0) * grad0 + spin_map[ir].jacobian(0, 1) * grad1;
+            gdr2[ir] = spin_map[ir].jacobian(1, 0) * grad0 + spin_map[ir].jacobian(1, 1) * grad1;
         });
+
+        rhopw->real2recip(chr->rho[2], rhogsum1.data());
+        rhopw->real2recip(chr->rho[3], tmp_recip.data());
+        paired_grad_rho(rhogsum1.data(), tmp_recip.data(), rhopw, tpiba, fft_buf, grad_m[1].data(), grad_m[2].data());
+        for_points(nrxx, threaded, [&](int ir) {
+            const auto& grad2 = grad_m[1][ir];
+            const auto& grad3 = grad_m[2][ir];
+            gdr1[ir] += spin_map[ir].jacobian(0, 2) * grad2 + spin_map[ir].jacobian(0, 3) * grad3;
+            gdr2[ir] += spin_map[ir].jacobian(1, 2) * grad2 + spin_map[ir].jacobian(1, 3) * grad3;
+        });
+    }
+    else
+    {
+        XC_Functional::grad_rho(rhogsum1.data(), gdr1.data(), rhopw, tpiba);
+
+        for_points(nrxx, threaded, [&](int ir) {
+            const auto gradient = gdr1[ir];
+
+            gdr1[ir] = spin_map[ir].jacobian(0, 0) * gradient;
+            gdr2[ir] = spin_map[ir].jacobian(1, 0) * gradient;
+        });
+        for (int is = 1; is <= 3; ++is)
+        {
+            rhopw->real2recip(chr->rho[is], tmp_recip.data());
+            auto& gdr_mag = grad_m[is - 1];
+            XC_Functional::grad_rho(tmp_recip.data(), gdr_mag.data(), rhopw, tpiba);
+            for_points(nrxx, threaded, [&](int ir) {
+
+                gdr1[ir] += spin_map[ir].jacobian(0, is) * gdr_mag[ir];
+                gdr2[ir] += spin_map[ir].jacobian(1, is) * gdr_mag[ir];
+            });
+        }
     }
 
     double etxc = 0;
@@ -148,11 +305,18 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
     if (is_gga)
     {
         double etxcgc = 0;
-        std::vector<double> vup_gga(nrxx, 0);
-        std::vector<double> vdw_gga(nrxx, 0);
         std::vector<ModuleBase::Vector3<double>> h1(nrxx);
         std::vector<ModuleBase::Vector3<double>> h2(nrxx);
         for_points(nrxx, threaded, [&](int ir) {
+            const double rh = rhotmp1[ir] + rhotmp2[ir];
+            if (rh <= vanishing)
+            {
+                energies[ir] = 0.0;
+                h1[ir] = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+                h2[ir] = ModuleBase::Vector3<double>(0.0, 0.0, 0.0);
+                return;
+            }
+
             double sx = 0;
             double v1xup = 0;
             double v1xdw = 0;
@@ -164,8 +328,6 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
             double v2c = 0;
             double grho2a = gdr1[ir] * gdr1[ir];
             double grho2b = gdr2[ir] * gdr2[ir];
-
-            const double rh = rhotmp1[ir] + rhotmp2[ir];
 
             XC_Functional::gcx_spin(rhotmp1[ir], rhotmp2[ir], grho2a, grho2b, sx, v1xup, v1xdw, v2xup, v2xdw);
 
@@ -186,8 +348,13 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
                 }
             }
 
-            vup_gga[ir] = e2 * (v1xup + v1cup);
-            vdw_gga[ir] = e2 * (v1xdw + v1cdw);
+            const double vup_gga = e2 * (v1xup + v1cup);
+            const double vdw_gga = e2 * (v1xdw + v1cdw);
+            for (int channel = 0; channel < 4; ++channel)
+            {
+                v(channel, ir) += spin_map[ir].jacobian(0, channel) * vup_gga
+                                  + spin_map[ir].jacobian(1, channel) * vdw_gga;
+            }
 
             const double v2cup = v2c;
             const double v2cdw = v2c;
@@ -198,41 +365,87 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
             energies[ir] = e2 * (sx + sc);
         });
 
-        for_points(nrxx, threaded, [&](int ir) {
-
-            for (int channel = 0; channel < 4; ++channel)
-            {
-                v(channel, ir) += spin_map[ir].jacobian(0, channel) * vup_gga[ir]
-                                  + spin_map[ir].jacobian(1, channel) * vdw_gga[ir];
-            }
-        });
-
-        std::vector<double> dh(nrxx);
         std::vector<ModuleBase::Vector3<double>> tmp_h(nrxx);
 
         // Exact reverse of g_s=sum_A J_sA G_h(x_A):
         //   v_B = -D_h(sum_s J_sB h_s)
         //         + sum_s,A dJ_sA/dx_B h_s.G_h(x_A).
-        for (int channel = 0; channel < 4; ++channel)
+        if (paired_fft)
         {
-            for_points(nrxx, threaded, [&](int ir) {
-                tmp_h[ir] = spin_map[ir].jacobian(0, channel) * h1[ir] + spin_map[ir].jacobian(1, channel) * h2[ir];
-            });
-            XC_Functional::grad_dot(tmp_h.data(), dh.data(), rhopw, tpiba);
-            for_points(nrxx, threaded, [&](int ir) {
-                v(channel, ir) -= dh[ir];
-                if (channel == 0 || spin_map[ir].saturated)
+            for (int pair = 0; pair < 2; ++pair)
+            {
+                const int ch_a = 2 * pair;
+                const int ch_b = ch_a + 1;
+                for_points(nrxx, threaded, [&](int ir) {
+                    tmp_h[ir] = spin_map[ir].jacobian(0, ch_a) * h1[ir] + spin_map[ir].jacobian(1, ch_a) * h2[ir];
+                });
+                transform_vector_divergence(tmp_h.data(), rhopw, fft_buf, rhogsum1.data());
+
+                for_points(nrxx, threaded, [&](int ir) {
+                    tmp_h[ir] = spin_map[ir].jacobian(0, ch_b) * h1[ir] + spin_map[ir].jacobian(1, ch_b) * h2[ir];
+                });
+                transform_vector_divergence(tmp_h.data(), rhopw, fft_buf, tmp_recip.data());
+
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static, 1024)
+#endif
+                for (int ig = 0; ig < npw; ++ig)
                 {
-                    return;
+                    fft_buf[ig] = rhogsum1[ig] + ModuleBase::IMAG_UNIT * tmp_recip[ig];
                 }
-                const ModuleBase::Vector3<double> spin_flux = 0.5 * (h1[ir] - h2[ir]);
-                double local_response = 0.0;
-                for (int nu = 0; nu < 3; ++nu)
-                {
-                    local_response += spin_map[ir].radial.jacobian(nu, channel - 1) * (spin_flux * grad_m[nu][ir]);
-                }
-                v(channel, ir) += local_response;
-            });
+                rhopw->recip2real(fft_buf.data(), fft_buf.data());
+
+                for_points(nrxx, threaded, [&](int ir) {
+                    v(ch_a, ir) -= fft_buf[ir].real() * tpiba;
+                    v(ch_b, ir) -= fft_buf[ir].imag() * tpiba;
+                    if (spin_map[ir].saturated)
+                    {
+                        return;
+                    }
+                    const ModuleBase::Vector3<double> spin_flux = 0.5 * (h1[ir] - h2[ir]);
+                    double resp_a = 0.0;
+                    double resp_b = 0.0;
+                    for (int nu = 0; nu < 3; ++nu)
+                    {
+                        const double flux_dot = spin_flux * grad_m[nu][ir];
+                        if (ch_a > 0)
+                        {
+                            resp_a += spin_map[ir].radial.jacobian(nu, ch_a - 1) * flux_dot;
+                        }
+                        resp_b += spin_map[ir].radial.jacobian(nu, ch_b - 1) * flux_dot;
+                    }
+                    if (ch_a > 0)
+                    {
+                        v(ch_a, ir) += resp_a;
+                    }
+                    v(ch_b, ir) += resp_b;
+                });
+            }
+        }
+        else
+        {
+            std::vector<double> dh(nrxx);
+            for (int channel = 0; channel < 4; ++channel)
+            {
+                for_points(nrxx, threaded, [&](int ir) {
+                    tmp_h[ir] = spin_map[ir].jacobian(0, channel) * h1[ir] + spin_map[ir].jacobian(1, channel) * h2[ir];
+                });
+                XC_Functional::grad_dot(tmp_h.data(), dh.data(), rhopw, tpiba);
+                for_points(nrxx, threaded, [&](int ir) {
+                    v(channel, ir) -= dh[ir];
+                    if (channel == 0 || spin_map[ir].saturated)
+                    {
+                        return;
+                    }
+                    const ModuleBase::Vector3<double> spin_flux = 0.5 * (h1[ir] - h2[ir]);
+                    double local_response = 0.0;
+                    for (int nu = 0; nu < 3; ++nu)
+                    {
+                        local_response += spin_map[ir].radial.jacobian(nu, channel - 1) * (spin_flux * grad_m[nu][ir]);
+                    }
+                    v(channel, ir) += local_response;
+                });
+            }
         }
 
         for (double value : energies)
@@ -245,6 +458,9 @@ std::tuple<double, double, ModuleBase::matrix> v_xc_ncgga_sf_builtin(const int& 
     // vtxc uses the same completed four-component potential returned to the
     // caller.  This unifies the bookkeeping for both modes.
     vtxc = 0.0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(+:vtxc) schedule(static) if(threaded)
+#endif
     for (int ir = 0; ir < nrxx; ++ir)
     {
         for (int is = 0; is < 4; ++is)

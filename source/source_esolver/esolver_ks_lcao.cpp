@@ -5,6 +5,7 @@
 #include <iostream>
 #include "source_lcao/module_ri/exx_density_state.h"
 #include "source_lcao/module_rt/zone_policy.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_base/module_external/blacs_connector.h"
 #include "source_cell/module_neighbor/sltk_atom_arrange.h"
 #include "source_estate/elecstate_tools.h"
@@ -186,23 +187,36 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     // The scalar grid interface maps local potentials, density increments
     // and Pulay forces. Wavefunction plots and dH/dR use separate grid APIs.
     const auto& slab = *this->inp_;
+    const bool semilocal_op = module_rt::zone_policy::semilocal_functional(slab.dft_functional)
+        && !this->exx_info_.info_global.cal_exx
+        && !XC_Functional::get_ked_flag() && !XC_Functional::get_need_laplacian();
+    const bool grid_mode_supported = module_rt::zone_policy::ordinary_grid(slab)
+        || slab.td_kpoint_symmetry || slab.td_fixed_sewing_frame;
+    const bool supported_spin = slab.nspin == 1 || slab.nspin == 2 || slab.nspin == 4;
     if (slab.esolver_type == "tddft" && slab.calculation == "md" && slab.device == "cpu"
         && slab.precision == "double" && slab.gint_precision == "double"
-        && (slab.nspin == 1 || slab.nspin == 2) && slab.kpar == 1 && slab.bndpar == 1 && slab.dft_functional == "pbe"
-        && !slab.mixing_tau && !slab.shg_imag_time && module_rt::zone_policy::ordinary_grid(slab)
+        && supported_spin && slab.kpar == 1 && slab.bndpar == 1 && semilocal_op
+        && !slab.mixing_tau && !slab.shg_imag_time && grid_mode_supported
+        && !slab.td_orthonormalize_diagnostics && !slab.td_sewing_diagnostics
+        && !slab.cal_stress && !slab.deepks_scf && !slab.deepks_out_labels && !slab.out_elf[0]
         && module_rt::zone_policy::standard_grid_outputs(slab))
     {
-        if (slab.td_stype == 2 && !slab.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic()
-            && !std::getenv("ABACUS_RT_GRID"))
+        const bool auto_balance = slab.td_stype == 2 && module_rt::zone_policy::automatic()
+            && !std::getenv("ABACUS_RT_GRID");
+        if (auto_balance)
         {
-            const int recovered = this->pw_big->recovered_ranks();
-            gint_info_->enable_scalar_planning(recovered);
+            if (slab.nspin == 1 && module_rt::zone_policy::ordinary_grid(slab))
+            {
+                const int recovered = this->pw_big->recovered_ranks();
+                gint_info_->enable_scalar_planning(recovered);
+            }
+            else
+            {
+                gint_info_->enable_box_balancing();
+            }
         }
-        if (slab.nspin == 1)
-        {
-            const auto pool = Parallel::ParaWorld::make_mpi("gint_slabs", this->pw_big->pool_world);
-            gint_info_->pair_slabs(pool, this->gd, istep);
-        }
+        const auto pool = Parallel::ParaWorld::make_mpi("gint_slabs", this->pw_big->pool_world);
+        gint_info_->pair_slabs(pool, this->gd, istep);
     }
 #endif
     ModuleGint::Gint::set_gint_info(gint_info_.get());
@@ -362,8 +376,11 @@ void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBas
 #ifdef __MPI
     if (this->inp_->esolver_type == "tddft" && !overlap_observer)
     {
-        allow_zone_readout = module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg,
-            this->pv, points.isk, module_rt::ZoneStep::Readout::Force);
+        const bool exact_exchange = this->exx_info_.info_global.cal_exx;
+        const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
+        allow_zone_readout = module_rt::ZoneStep::automatic_readout(
+            *this->inp_, this->pelec->wg, this->pv, points.isk,
+            module_rt::ZoneStep::Readout::Force, exact_exchange, tau_operator);
     }
 #endif
     const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h,

@@ -89,9 +89,47 @@ void check_density_checkpoint()
         bool ocp = false;
         bool noncolin = false;
         bool lspinorb = false;
+        bool fixed_atoms = false;
+        bool berry_phase = false;
+        int td_orthonormalize_every = 1;
     } input;
     assert(density_checkpoint(input));
     assert(spatial_layout(input) == automatic());
+    assert(scalar_endpoint(input, false, false));
+    for (const char* name : {"PBE", "pbesol", "PBEsol", "lda", "pz", "pwlda"})
+    {
+        input.dft_functional = name;
+        assert(semilocal_functional(name));
+        assert(spatial_input(input));
+        assert(scalar_endpoint(input, false, false));
+        const bool is_pbe = lower_ascii(name) == "pbe";
+        assert(density_checkpoint(input) == is_pbe);
+    }
+    assert(!semilocal_functional("pw"));
+    for (const char* unsupported : {"hse", "pbe0", "hf", "scan", "scan0", "r2scan", "default"})
+    {
+        input.dft_functional = unsupported;
+        assert(!semilocal_functional(unsupported));
+        assert(!spatial_input(input));
+        assert(!density_checkpoint(input));
+        assert(!scalar_endpoint(input, false, false));
+    }
+    input.dft_functional = "PBEsol";
+    assert(!scalar_endpoint(input, true, false));
+    assert(!scalar_endpoint(input, false, true));
+    input.mixing_tau = true;
+    assert(!spatial_input(input));
+    assert(!density_checkpoint(input));
+    input.mixing_tau = false;
+    input.td_fixed_sewing_frame = true;
+    input.fixed_atoms = true;
+    assert(automatic_frame(input));
+    input.mixing_tau = true;
+    assert(!automatic_frame(input));
+    input.mixing_tau = false;
+    input.td_fixed_sewing_frame = false;
+    input.fixed_atoms = false;
+    input.dft_functional = "pbe";
     input.smearing_method = "gauss";
     assert(density_checkpoint(input));
     input.smearing_method = "gaussian";
@@ -370,7 +408,7 @@ void check_automatic()
         votes[Automatic] = ranks;
         votes[Ordinary] = ranks;
         assert(select(votes).path == Path::Feedback);
-        for (const auto missing : {TrialDensity, Conflict, Layout, Occupations})
+        for (const auto missing : {TrialDensity, Conflict, Operator, Layout, Occupations})
         {
             votes[missing] = 1;
             const auto decision = select(votes);
@@ -379,6 +417,10 @@ void check_automatic()
             assert(description(decision.reason)[0]);
             votes[missing] = 0;
         }
+        votes[Operator] = 1;
+        assert(select(votes).reason == Reason::Operator);
+        assert(std::strcmp(description(Reason::Operator), "unsupported_operator") == 0);
+        votes[Operator] = 0;
         votes[Ordinary] = 0;
         votes[Representatives] = ranks;
         assert(select(votes).path == Path::Feedback);

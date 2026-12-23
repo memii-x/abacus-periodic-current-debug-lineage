@@ -1,6 +1,7 @@
 #ifndef MODULE_RT_ZONE_POLICY_H
 #define MODULE_RT_ZONE_POLICY_H
 
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -14,7 +15,7 @@ enum class Motion { Disabled, Exact, Predict };
 enum class Reuse { None, Fold, Right, Series, Plane, Both, Invalid };
 Reuse interval_request(const char* setting, bool automatic);
 const char* interval_name(Reuse mode);
-enum class Reason { None, Frame, TrialDensity, Conflict, Layout, Occupations };
+enum class Reason { None, Frame, TrialDensity, Conflict, Operator, Layout, Occupations };
 
 struct Decision
 {
@@ -24,7 +25,26 @@ struct Decision
 
 // The entries are summed across ranks before selecting a propagation path.
 enum Vote { Host, Check, Feedback, Automatic, Invalid, Representatives, Full, Ordinary,
-            TrialDensity, Conflict, Layout, Occupations, Weighted, Count };
+            TrialDensity, Conflict, Operator, Layout, Occupations, Weighted, Count };
+
+inline std::string lower_ascii(std::string value)
+{
+    for (char& letter : value)
+    {
+        letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+    }
+    return value;
+}
+
+// Audited semilocal LDA/GGA functionals that share functional-independent
+// propagation, grid, matrix, readout, prediction and fixed-frame contracts
+// (no exact exchange, no meta-GGA tau, no density Laplacian, no PP fallback).
+inline bool semilocal_functional(const std::string& dft_functional)
+{
+    const std::string functional = lower_ascii(dft_functional);
+    return functional == "pbe" || functional == "pbesol" || functional == "lda"
+        || functional == "pz" || functional == "pwlda";
+}
 
 Decision select(const int (&votes)[Count]);
 inline bool automatic()
@@ -48,7 +68,8 @@ bool fixed_scalar(const Input& in)
 template<class Input>
 bool automatic_frame(const Input& in)
 {
-    return fixed_scalar(in) && in.kpar == 1 && in.bndpar == 1 && in.dft_functional == "pbe"
+    return fixed_scalar(in) && in.kpar == 1 && in.bndpar == 1
+        && semilocal_functional(in.dft_functional) && !in.mixing_tau
         && in.smearing_method == "fixed" && !in.ocp && !in.td_sewing_diagnostics && !in.shg_imag_time
         && !in.cal_stress && in.td_orthonormalize_every == 1 && !in.deepks_scf;
 }
@@ -72,9 +93,9 @@ bool needs_matrix_output(const Input& in)
 template<class Input>
 bool scalar_endpoint(const Input& in, bool exact_exchange, bool response)
 {
-    return in.nspin == 1 && in.td_stype == 2 && in.dft_functional == "pbe" && !in.dft_plus_u
-        && !in.shg_imag_time && !in.deepks_scf && !in.berry_phase && !in.td_sewing_diagnostics
-        && !exact_exchange && !response;
+    return in.nspin == 1 && in.td_stype == 2 && semilocal_functional(in.dft_functional)
+        && !in.dft_plus_u && !in.shg_imag_time && !in.deepks_scf && !in.berry_phase
+        && !in.td_sewing_diagnostics && !exact_exchange && !response;
 }
 
 template<class Input>
@@ -170,7 +191,8 @@ bool spatial_input(const Input& in)
 {
     return in.esolver_type == "tddft" && in.basis_type == "lcao" && in.calculation == "md"
         && in.mdp.md_type == "nve" && (in.nspin == 1 || in.nspin == 2) && in.td_stype == 2 && in.device == "cpu"
-        && in.precision == "double" && in.gint_precision == "double" && in.dft_functional == "pbe"
+        && in.precision == "double" && in.gint_precision == "double"
+        && semilocal_functional(in.dft_functional) && !in.mixing_tau
         && in.kpar == 1 && in.bndpar == 1 && !in.shg_imag_time && ordinary_grid(in)
         && !in.td_orthonormalize_diagnostics && !in.td_sewing_diagnostics
         && !in.dft_plus_u && !in.deepks_scf && !in.cal_stress && !in.imp_sol;
@@ -182,13 +204,17 @@ bool spatial_layout(const Input& in)
     return spatial_input(in) && automatic();
 }
 
+// Moving-generation density checkpoints (RT_PBE_1 / Restart_density_*.bin)
+// carry no functional tag in their headers; keep this persistence contract
+// scoped to PBE until a functional-tagged checkpoint generation exists.
 template<class Input>
 bool density_checkpoint(const Input& in)
 {
     const bool fixed = in.smearing_method == "fixed";
     const bool gaussian = gaussian_smearing(in.smearing_method);
     const bool supported = in.nspin == 1 ? fixed || gaussian : fixed && !in.noncolin && !in.lspinorb;
-    return supported && spatial_input(in) && in.cal_force && in.symmetry == "-1"
+    return supported && spatial_input(in) && lower_ascii(in.dft_functional) == "pbe"
+        && in.cal_force && in.symmetry == "-1"
         && !in.mixing_dmr && !in.mixing_tau && !in.ocp;
 }
 

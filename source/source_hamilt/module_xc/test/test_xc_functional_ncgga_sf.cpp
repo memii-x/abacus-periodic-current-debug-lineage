@@ -308,12 +308,79 @@ TEST_P(ThreadedPwNcgga, LocalPbeTermsKeepTheirPointAndSpinOrder)
     }
 }
 
+TEST_F(ThreadedPwNcgga, PbesolAndVacuumSlabMatchSerialEvaluation)
+{
+    XC_Functional::set_xc_type("PBESOL");
+    const int half = pw.nrxx / 2;
+    for (int ir = 0; ir < half; ++ir)
+    {
+        for (int channel = 0; channel < noncollinear_spin; ++channel)
+        {
+            density[channel][ir] = 0.0;
+        }
+        core[ir] = 0.0;
+    }
+    pw.real2recip(core.data(), core_g.data());
+
+    const int saved = omp_get_max_threads();
+    omp_set_num_threads(1);
+    const auto serial = evaluate();
+    omp_set_num_threads(2);
+    const auto parallel = evaluate();
+    omp_set_num_threads(saved);
+
+    EXPECT_NEAR(std::get<0>(serial), std::get<0>(parallel), 2.e-10);
+    EXPECT_NEAR(std::get<1>(serial), std::get<1>(parallel), 2.e-10);
+    for (int channel = 0; channel < noncollinear_spin; ++channel)
+    {
+        for (int ir = 0; ir < pw.nrxx; ++ir)
+        {
+            EXPECT_NEAR(std::get<2>(serial)(channel, ir), std::get<2>(parallel)(channel, ir), 1.e-11);
+        }
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(PointOrder, ThreadedPwNcgga,
                         testing::Combine(testing::Values(false), testing::Values(Smooth, Negative, Saturated, Radial)));
 #endif
 
 INSTANTIATE_TEST_SUITE_P(ProductionBranches, RealPwNcgga,
                         testing::Combine(testing::Bool(), testing::Values(Smooth, Negative, Saturated, Radial)));
+
+class RealPwNcggaPbesol : public RealPwNcgga
+{
+  protected:
+    void SetUp() override
+    {
+        initialize(24, 10, 9);
+        XC_Functional::set_xc_type(std::get<0>(GetParam()) ? "GGA_X_PBE_SOL+GGA_C_PBE_SOL" : "PBESOL");
+    }
+};
+
+TEST_P(RealPwNcggaPbesol, PbesolMatchesVariationalDerivative)
+{
+    const VxcResult reference = evaluate();
+    const ModuleBase::matrix& potential = std::get<2>(reference);
+    EXPECT_NEAR(std::get<1>(reference), inner(potential, false), 2e-12 * std::max(1.0, std::abs(std::get<1>(reference))));
+    const double analytic = inner(potential, true);
+    const double epsilon = 1e-4;
+    double energies[2];
+    const std::vector<double> original = density[0];
+    for (int sign = 0; sign < 2; ++sign)
+    {
+        for (int ir = 0; ir < pw.nrxx; ++ir)
+        {
+            density[0][ir] = original[ir] + (sign == 0 ? epsilon : -epsilon) * direction[0][ir];
+        }
+        energies[sign] = std::get<0>(evaluate());
+    }
+    std::copy(original.begin(), original.end(), density[0].begin());
+    const double fd = (energies[0] - energies[1]) / (2.0 * epsilon);
+    EXPECT_NEAR(fd, analytic, 5e-7 * std::max(1.0, std::abs(analytic)));
+}
+
+INSTANTIATE_TEST_SUITE_P(PbesolBranches, RealPwNcggaPbesol,
+                        testing::Combine(testing::Bool(), testing::Values(Smooth, Radial)));
 } // namespace
 
 int main(int argc, char** argv)

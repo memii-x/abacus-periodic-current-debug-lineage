@@ -27,8 +27,11 @@ class DivideInfo
     bool pair_slabs(const Parallel::ParaWorld& pool, const std::vector<int>& widths, int step);
     bool balance_boxes(const Parallel::ParaWorld& pool, const std::vector<int>& widths, int step, bool estimate_gain);
     const double* import_field(const double* fft) const;
+    void import_field(const double* fft, double* local) const;
     double* begin_density() const;
     void export_density(double* fft) const;
+    void export_density(const double* local, double* fft) const;
+    int local_points() const;
     int transfer_planes() const;
     int fft_planes() const { return nbz_old_ * unitcell_info_->get_bgrid_info()->get_nmz(); }
     // After balancing, the owner of a working box need not be its FFT owner.

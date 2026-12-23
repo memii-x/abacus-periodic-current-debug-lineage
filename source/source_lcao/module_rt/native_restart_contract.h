@@ -2,8 +2,8 @@
 #define MODULE_RT_NATIVE_RESTART_CONTRACT_H
 
 #include "source_io/module_parameter/input_parameter.h"
+#include "zone_policy.h"
 
-#include <cctype>
 #include <limits>
 #include <string>
 
@@ -66,13 +66,9 @@ inline bool native_fixed_frame_io_supported(const Input_para& input)
     {
         return false;
     }
-    std::string functional = input.dft_functional;
-    for (char& letter : functional)
-    {
-        letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
-    }
-    const bool semilocal = functional == "pbe" || functional == "pbesol" || functional == "lda"
-        || functional == "pz" || functional == "pw";
+    const std::string functional = module_rt::zone_policy::lower_ascii(input.dft_functional);
+    const bool semilocal = (module_rt::zone_policy::semilocal_functional(functional) || functional == "pw")
+        && !input.mixing_tau;
     const bool hse = functional == "hse" && input.exx_real_number != "1"
         && !input.cal_force && !input.mdp.dump_force;
     return semilocal || (hse && !input.dft_plus_u);
@@ -91,7 +87,8 @@ inline bool ordinary_soc_layout(const Input_para& in)
     return !in.shg_imag_time && in.nspin == 4 && in.lspinorb && !in.dft_plus_u
         && in.device == "cpu" && in.precision == "double" && in.gint_precision == "double"
         && in.basis_type == "lcao" && in.esolver_type == "tddft" && in.calculation == "md"
-        && in.mdp.md_type == "nve" && in.dft_functional == "pbe" && in.td_stype == 2
+        && in.mdp.md_type == "nve" && module_rt::zone_policy::semilocal_functional(in.dft_functional)
+        && !in.mixing_tau && in.td_stype == 2
         && in.propagator == 3 && in.td_orthonormalize && in.td_orthonormalize_every == 1
         && !in.td_kpoint_symmetry && !in.td_fixed_sewing_frame && !in.gamma_only
         && in.symmetry == "-1" && in.kpar == 1 && in.bndpar == 1 && !in.ocp
@@ -131,7 +128,8 @@ inline bool imaginary_rt_layout(const Input_para& input)
             || !native_fixed_frame_io_supported(input)) { return false; }
     }
     else if (!native_lcao_io_layout(input) || input.symmetry != "-1" || input.fixed_atoms
-             || !input.cal_force || input.mdp.md_type != "nve" || input.dft_functional != "pbe"
+             || !input.cal_force || input.mdp.md_type != "nve"
+             || !module_rt::zone_policy::semilocal_functional(input.dft_functional) || input.mixing_tau
              || !static_onsite_u_supported(input)
              || (input.mdp.md_restartfreq > 0
                  && (static_cast<long long>(input.mdp.md_restartfreq) * input.estep_per_md) % input.out_freq_td != 0))

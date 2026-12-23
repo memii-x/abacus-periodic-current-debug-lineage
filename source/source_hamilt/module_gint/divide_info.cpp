@@ -261,15 +261,28 @@ int DivideInfo::transfer_planes() const
     return exchange_ ? exchange_->moved : 0;
 }
 
+int DivideInfo::local_points() const
+{
+    if (exchange_) { return static_cast<int>(exchange_->local.size()); }
+    return localcell_info_ ? localcell_info_->get_mgrids_num() : 0;
+}
+
 const double* DivideInfo::import_field(const double* fft) const
 {
     if (!exchange_) { return fft; }
+    import_field(fft, exchange_->local.data());
+    return exchange_->local.data();
+}
+
+void DivideInfo::import_field(const double* fft, double* local) const
+{
+    if (!exchange_ || !local) { return; }
     auto& e = *exchange_;
     if (e.boxes)
     {
-        e.redistribute(fft, e.local.data(), false);
+        e.redistribute(fft, local, false);
         ++e.fields;
-        return e.local.data();
+        return;
     }
     if (e.donor)
     {
@@ -279,17 +292,16 @@ const double* DivideInfo::import_field(const double* fft) const
         for (int i = 0; i < e.xy; ++i)
         {
             const double* row = fft + i * e.original;
-            std::copy_n(row + e.kept_start, e.kept, e.local.data() + i * e.kept);
+            std::copy_n(row + e.kept_start, e.kept, local + i * e.kept);
             std::copy_n(row + e.moved_start, e.moved, e.wire.data() + i * e.moved);
         }
         e.copy_time += elapsed_since(start);
     }
     const auto message = SlabClock::now();
     if (e.donor) { Parallel_Common::send_data(e.wire.data(), e.count, e.peer, potential_tag, e.comm); }
-    else { Parallel_Common::recv_data(e.local.data(), e.count, e.peer, potential_tag, e.comm, MPI_STATUS_IGNORE); }
+    else { Parallel_Common::recv_data(local, e.count, e.peer, potential_tag, e.comm, MPI_STATUS_IGNORE); }
     e.message_time += elapsed_since(message);
     ++e.fields;
-    return e.local.data();
 }
 
 double* DivideInfo::begin_density() const
@@ -303,12 +315,25 @@ double* DivideInfo::begin_density() const
 
 void DivideInfo::export_density(double* fft) const
 {
+    if (!exchange_) { return; }
+    export_density(exchange_->local.data(), fft);
+}
+
+void DivideInfo::export_density(const double* local, double* fft) const
+{
+    if (!exchange_ || !local) { return; }
     auto& e = *exchange_;
     if (e.boxes)
     {
-        e.redistribute(e.local.data(), fft, true);
+        e.redistribute(local, fft, true);
         ++e.densities;
         return;
+    }
+    if (!e.donor && local != e.local.data())
+    {
+        const auto copy = SlabClock::now();
+        std::copy_n(local, e.local.size(), e.local.data());
+        e.copy_time += elapsed_since(copy);
     }
     const auto message = SlabClock::now();
     if (e.donor) { Parallel_Common::recv_data(e.wire.data(), e.count, e.peer, density_tag, e.comm, MPI_STATUS_IGNORE); }
@@ -323,7 +348,7 @@ void DivideInfo::export_density(double* fft) const
     for (int i = 0; i < e.xy; ++i)
     {
         double* row = fft + i * e.original;
-        const double* here = e.local.data() + i * e.kept;
+        const double* here = local + i * e.kept;
         const double* there = e.wire.data() + i * e.moved;
         for (int z = 0; z < e.kept; ++z) { row[e.kept_start + z] += here[z]; }
         for (int z = 0; z < e.moved; ++z) { row[e.moved_start + z] += there[z]; }

@@ -84,6 +84,14 @@ class RestartInspector(unittest.TestCase):
         self.assertEqual((child/"seed"/"Restart_g5-CHARGE-DENSITY.restart").read_bytes(), b"left")
         self.assertFalse((child/"seed"/"ABACUS-CHARGE-DENSITY.restart").exists())
 
+        pbesol_inp = inp + "dft_functional PBEsol\n"
+        (parent/"INPUT").write_text(pbesol_inp)
+        (out/"INPUT.info").write_text(pbesol_inp)
+        bad = subprocess.run(command+["--check"], cwd=parent,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("RT_PBE_1", bad.stderr)
+
     def write(self, spin, packed, renumber=False, swap=False):
         tags = {1: [""], 2: ["s1", "s2"], 4: ["s4"]}[spin]
         parts = []
@@ -183,6 +191,45 @@ class RestartInspector(unittest.TestCase):
         self.shard(1, q=4)
         with self.assertRaisesRegex(SystemExit, "Hubbard endpoint"):
             files(self.path, 5)
+
+    def test_fixed_frame_accepts_pbesol_and_rejects_mismatch_or_tau(self):
+        parent = self.path / "parent_ff"
+        child = self.path / "next_ff"
+        out = parent / "OUT.ABACUS"
+        (out / "WFC").mkdir(parents=True)
+        (out / "STRU").mkdir()
+        inp = (
+            "suffix ABACUS\nesolver_type tddft\nmd_type nve\ntd_stype 2\n"
+            "out_wfc_lcao 2\nnspin 1\nnbands 1\nestep_per_md 5\n"
+            "smearing_method fixed\ntd_fixed_sewing_frame 1\nfixed_atoms 1\n"
+            "symmetry 1\ndft_functional PBEsol\n"
+        )
+        (parent / "INPUT").write_text(inp)
+        (out / "INPUT.info").write_text(inp)
+        (parent / "KPT").write_text("K_POINTS\n0\nGamma\n2 1 1 0 0 0\n")
+        (out / "KPT.info").write_text("nkstot now = 2\n")
+        (out / "STRU" / "STRU_MD_1").write_text("structure")
+        (out / "Restart_md.txt").write_text("1\n0.002\n")
+        (out / "Restart_td.txt").write_text("5 4 2 0.2 0\n0 0 0\n1 2 3\n")
+        (out / "ABACUS-CHARGE-DENSITY.restart").write_bytes(b"charge")
+        self.write(1, True)
+        self.tar.rename(out / "WFC" / self.tar.name)
+        command = [sys.executable, "-B", str(tool), "--fixed-frame", str(child), "4"]
+        subprocess.run(command + ["--check"], cwd=parent, check=True)
+
+        (parent / "INPUT").write_text(inp.replace("dft_functional PBEsol", "dft_functional pbe"))
+        bad_mismatch = subprocess.run(command + ["--check"], cwd=parent,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertNotEqual(bad_mismatch.returncode, 0)
+        self.assertIn("dft_functional", bad_mismatch.stderr)
+
+        for invalid in ("dft_functional scan\n", "dft_functional PBEsol\nmixing_tau 1\n"):
+            text_bad = inp.replace("dft_functional PBEsol\n", invalid)
+            (parent / "INPUT").write_text(text_bad)
+            (out / "INPUT.info").write_text(text_bad)
+            bad = subprocess.run(command + ["--check"], cwd=parent,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            self.assertNotEqual(bad.returncode, 0)
 
 
 if __name__ == "__main__":

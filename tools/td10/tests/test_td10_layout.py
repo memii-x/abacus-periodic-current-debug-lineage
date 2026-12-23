@@ -208,6 +208,24 @@ class LayoutTest(unittest.TestCase):
         self.run_case("nbands 100\nnz 480", "4 8", "force every", base=base)
         self.run_case(one, "8 4", "standard k-count", predict="off")
 
+    def test_semilocal_capability_and_exx_tau_boundaries(self):
+        for functional in ("PBEsol", "pbesol", "lda", "pwlda"):
+            with self.subTest(functional=functional):
+                base = BASE.replace("dft_functional pbe\n", "dft_functional %s\n" % functional)
+                self.run_case("td_scf_thr 1e-10", "8 4", "threshold <= 1e-8", base=base)
+        for blocked in ("hse", "pbe0", "scan", "default"):
+            with self.subTest(blocked=blocked):
+                base = BASE.replace("dft_functional pbe\n", "dft_functional %s\n" % blocked)
+                self.run_case("td_scf_thr 1e-10", "4 8", "four-team", base=base)
+        gauss_pbesol = ("INPUT_PARAMETERS\ncalculation md\nesolver_type tddft\nbasis_type lcao\n"
+                        "smearing_method gaussian\ntd_orthonormalize 1\ntd_stype 2\ntd_propagator 3\n"
+                        "dft_functional PBEsol\nsymmetry -1\nmd_type nve\nestep_per_md 5\n"
+                        "nbands 14\nnz 50\norbital_dir OrbDir\ntd_scf_thr 1e-8\n")
+        wide = ("Radius Cutoff(a.u.) 9\nNumber of Sorbital--> 2\nNumber of Porbital--> 2\n"
+                "Number of Dorbital--> 2\nNumber of Forbital--> 1\n")
+        self.run_case("", "16 4", "narrow bands", cores=64, orbital=wide, mesh="7 7 7", base=gauss_pbesol)
+        self.run_case("mixing_tau 1", "4 16", "conservative", cores=64, orbital=wide, mesh="7 7 7", base=gauss_pbesol)
+
 
 if __name__ == "__main__":
     unittest.main()

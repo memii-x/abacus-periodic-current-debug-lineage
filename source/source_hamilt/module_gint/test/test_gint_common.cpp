@@ -2,6 +2,7 @@
 
 #include "../gint_common.h"
 #include "../gint_info.h"
+#include "../grid_boxes.h"
 
 #include <memory>
 #include <vector>
@@ -199,5 +200,33 @@ TEST_F(GintCommonTest, SpinorPauliBlocksAndConjugateTransposeAtOppositeImage)
             const double expected = density.find_matrix(0,1,R)->get_value(channel/2,2+channel%2);
             EXPECT_FLOAT_EQ(split[channel].find_matrix(0,1,R)->get_value(0,1), expected);
         }
+    }
+}
+
+TEST(GintBoxBalance, BalancesVacuumSlabAcrossSixteenRanks)
+{
+    const int nbx = 4;
+    const int nby = 4;
+    const int nbz = 16;
+    std::vector<int> widths(nbx * nby * nbz, 0);
+    for (int x = 0; x < nbx; ++x)
+    {
+        for (int y = 0; y < nby; ++y)
+        {
+            for (int z = 5; z <= 8; ++z)
+            {
+                const int index = (x * nby + y) * nbz + z;
+                widths[index] = 26;
+            }
+        }
+    }
+    const ModuleGint::GridCuts cuts(nbx, nby, nbz, widths);
+    std::vector<ModuleGint::GridBox> fft_boxes;
+    std::vector<ModuleGint::GridBox> grid_boxes;
+    ASSERT_TRUE(cuts.plan(16, fft_boxes, grid_boxes));
+    EXPECT_TRUE(cuts.worth_exchange(fft_boxes, grid_boxes));
+    for (int rank = 0; rank < 16; ++rank)
+    {
+        EXPECT_GT(grid_boxes[rank].volume(), 0);
     }
 }

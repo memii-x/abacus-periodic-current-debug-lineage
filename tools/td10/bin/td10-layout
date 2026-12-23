@@ -8,6 +8,9 @@ import re
 import sys
 
 
+SEMILOCAL_FUNCTIONALS = ("pbe", "pbesol", "lda", "pz", "pwlda")
+
+
 def records(path):
     with path.open(encoding="utf-8-sig", errors="replace") as f:
         for line in f:
@@ -489,7 +492,8 @@ def choose(cores, raw, site):
           and inp.get("nspin", "1") == "1" and nk and nk >= 8
           and lcao_td and inp.get("td_stype") == "2" and inp["td_propagator"] == "3"
           and inp["td_orthonormalize_every"] == "1"
-          and inp.get("dft_functional", "").lower() == "pbe" and inp.get("calculation") == "md"
+          and inp.get("dft_functional", "").lower() in SEMILOCAL_FUNCTIONALS
+          and inp.get("calculation") == "md"
           and inp.get("device","cpu") == "cpu"
           and (inp.get("smearing_method") == "fixed"
                or (inp.get("smearing_method") == "gaussian" and cores in (32, 64)

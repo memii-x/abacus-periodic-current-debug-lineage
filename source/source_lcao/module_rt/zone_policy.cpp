@@ -58,6 +58,7 @@ Decision select(const int (&votes)[Count])
         if (frames != 1 || count != votes[Automatic]) { return {Path::Host, Reason::Frame}; }
         if (votes[TrialDensity]) { return {Path::Host, Reason::TrialDensity}; }
         if (votes[Conflict]) { return {Path::Host, Reason::Conflict}; }
+        if (votes[Operator]) { return {Path::Host, Reason::Operator}; }
         if (votes[Layout]) { return {Path::Host, Reason::Layout}; }
         if (votes[Occupations]) { return {Path::Host, Reason::Occupations}; }
         return {Path::Feedback, Reason::None};
@@ -75,6 +76,7 @@ const char* description(Reason reason)
     case Reason::Frame: return "fixed_frame";
     case Reason::TrialDensity: return "trial_dmk";
     case Reason::Conflict: return "explicit_owner_fold_or_band_output";
+    case Reason::Operator: return "unsupported_operator";
     case Reason::Layout: return "incompatible_layout";
     case Reason::Occupations: return "unsupported_occupations";
     }

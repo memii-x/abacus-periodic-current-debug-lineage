@@ -57,6 +57,7 @@
 #include "source_estate/module_pot/potential_new.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_hamilt/hamilt_hs_adapter.h"
+#include "source_hamilt/module_xc/xc_functional.h"
 #include "source_hsolver/hsolver_lcao.h"
 #include "source_lcao/module_rt/evolve_elec.h"
 #include "source_lcao/module_rt/evolve_psi.h"
@@ -307,7 +308,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     if (this->use_td_moving_gauge)
     {
         const std::string scale(moving_gauge_probe);
-        const bool spatial_restart = inp.dft_functional == "pbe" && (inp.nspin == 1
+        const bool spatial_restart = module_rt::zone_policy::lower_ascii(inp.dft_functional) == "pbe"
+            && !inp.mixing_tau && (inp.nspin == 1
             || (inp.nspin == 2 && !inp.noncolin && !inp.lspinorb && !inp.dft_plus_u));
         if ((scale != "0" && scale != "1") || use_tensor || use_lapack || inp.td_stype != 2
             || inp.propagator != 3 || inp.td_fixed_sewing_frame || inp.td_kpoint_symmetry
@@ -1194,14 +1196,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
         // This loop mixes the input density but never evolves or
         // diagonalizes the file orbitals. The TD phase and geometry stay
         // fixed. Do not reuse the unphased density built by init_dm.
-        const bool reuse = (options.automatic && input.nspin == 1 && options.spatial)
+        const bool supported_spin = input.nspin == 1 || input.nspin == 2 || input.nspin == 4;
+        const bool reuse = options.automatic && supported_spin && (options.spatial || (input.nspin == 4 && input.device == "cpu"))
             && !input.mdp.md_restart && !input.ocp && !input.mixing_dmr && !input.mixing_tau
             && !input.sc_mag_switch && !this->exx_info_.info_global.cal_exx && input.symmetry == "-1"
             && this->response_phase_ == ResponseWorkerPhase::Unprepared && this->chr.nrxx > 0
             && module_rt::zone_policy::selected(options.seed.get(), "reuse", true);
         int missing = !reuse;
         Parallel_Reduce::reduce_all(missing);
-        if (!missing) { initial_file_density_.resize(this->chr.nrxx); }
+        if (!missing)
+        {
+            const std::size_t density_size = static_cast<std::size_t>(input.nspin) * this->chr.nrxx;
+            initial_file_density_.resize(density_size);
+        }
     }
     if (options.automatic && options.ordinary_soc
         && !this->exx_info_.info_global.cal_exx && !options.grid)
@@ -1971,7 +1978,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::solve_rt_trials(
             bool paired = false;
 #ifdef __MPI
             paired = readers.paired() && this->scf_ene_thr <= 0.0
-                && input.dft_functional == "pbe" && !options.rhog;
+                && module_rt::zone_policy::density_checkpoint(input) && !options.rhog;
 #endif
             module_charge::ChargeWriteScope::Permit permit(overlap_candidate && (interior || paired), paired);
             auto* trial_update = schedule.update_for(action, plan, direct_step, field_guess);
@@ -2640,11 +2647,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     if (automatic && facts.zone)
     {
         const auto& input = *this->inp_;
+        const bool exact_exchange = this->exx_info_.info_global.cal_exx;
+        const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
         facts.zone = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(input.ks_solver)
             && this->td_p && TD_info::td_vel_op == this->td_p
             && this->pelec->wg.nr == this->kv.get_nks()
             && module_rt::ZoneStep::automatic_readout(input, this->pelec->wg, this->pv, this->kv.isk,
-                                                      module_rt::ZoneStep::Readout::Electronic, *execution_);
+                                                      module_rt::ZoneStep::Readout::Electronic, *execution_,
+                                                      exact_exchange, tau_operator);
     }
     // A disabled observable has no BLACS or position-bank dependency.
     if (TD_info::out_current == 0) { facts.current = sampling::Current::None; }
@@ -2913,9 +2923,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         const bool stars = this->kv.kstars.size() == static_cast<std::size_t>(this->kv.get_nks());
         const bool field_ready = this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep;
         const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
+        const bool tau = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
         const module_rt::ZoneStep::Request request{*this->inp_, *execution_, this->pelec->wg, this->pv,
             this->kv.isk, this->kv.get_nks(), this->kv.get_nkstot(), scalar, cpu, apply_orthonormalization,
-            use_td_moving_gauge, this->exx_info_.info_global.cal_exx, use_tensor || use_lapack,
+            use_td_moving_gauge, this->exx_info_.info_global.cal_exx, tau, use_tensor || use_lapack,
             field_ready, this->fixed_occupied_set_.ready(), this->rt_identity_full_bz_, stars, column_major};
         this->zone_ = module_rt::ZoneStep::request(*handoff_, istep, request, last_zone_route_);
         if (!this->zone_ || !this->zone_->feedback())
@@ -3867,11 +3878,16 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
         audit.handoff = handoff_.get();
         const char* request = execution_->current.get();
 #ifdef __MPI
-        if (!request && TD_info::out_current == 2
-            && module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg, this->pv, this->kv.isk,
-                                                      module_rt::ZoneStep::Readout::Electronic, *execution_))
+        if (!request && TD_info::out_current == 2)
         {
-            request = "zone";
+            const bool exact_exchange = this->exx_info_.info_global.cal_exx;
+            const bool tau_operator = XC_Functional::get_ked_flag() || XC_Functional::get_need_laplacian();
+            if (module_rt::ZoneStep::automatic_readout(*this->inp_, this->pelec->wg, this->pv, this->kv.isk,
+                                                       module_rt::ZoneStep::Readout::Electronic, *execution_,
+                                                       exact_exchange, tau_operator))
+            {
+                request = "zone";
+            }
         }
 #endif
         if (request && *request && std::string(request) != "off" && TD_info::out_current == 2)
@@ -4150,7 +4166,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
         // DMK and DMR still hold the first trial. Restore only rho, which
         // the mixer overwrites, and preserve dm_from_psi's k cursor.
         this->psi[0].fix_k(this->psi[0].get_nk() - 1);
-        std::copy(initial_file_density_.begin(), initial_file_density_.end(), this->chr.rho[0]);
+        for (int is = 0; is < this->inp_->nspin; ++is)
+        {
+            const std::size_t offset = static_cast<std::size_t>(is) * this->chr.nrxx;
+            std::copy_n(initial_file_density_.data() + offset, this->chr.nrxx, this->chr.rho[is]);
+        }
         timing.finish();
         return;
     }
@@ -4201,7 +4221,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
     LCAO_domain::dm2rho(this->dmat.dm->get_dmr_vec(), this->inp_->nspin, &this->chr, this->inp_->nelec, ucell.omega, false);
     if (!initial_file_density_.empty())
     {
-        std::copy_n(this->chr.rho[0], this->chr.nrxx, initial_file_density_.data());
+        for (int is = 0; is < this->inp_->nspin; ++is)
+        {
+            const std::size_t offset = static_cast<std::size_t>(is) * this->chr.nrxx;
+            std::copy_n(this->chr.rho[is], this->chr.nrxx, initial_file_density_.data() + offset);
+        }
     }
     timing.finish();
 }

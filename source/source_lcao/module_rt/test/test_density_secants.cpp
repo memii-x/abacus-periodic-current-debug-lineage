@@ -10,6 +10,7 @@
 #include "source_lcao/module_rt/ionic_substeps.h"
 #include "source_lcao/module_rt/density_secants.h"
 #include "source_lcao/module_rt/trial_plan.h"
+#include "source_lcao/module_rt/zone_policy.h"
 #include "source_io/module_ctrl/scf_output.h"
 #include "source_base/parallel_comm.h"
 #include "source_io/module_energy/rt_eig_stream.h"
@@ -1919,4 +1920,69 @@ TEST(PeriodicTrialTest, ResetInvalidatesBothFieldsBeforeAnyNewProjection)
     EXPECT_FALSE(trial.init(7, 9, 2));
     EXPECT_THROW(trial.field(values.data(), true), std::logic_error);
     EXPECT_THROW(trial.add_density(values.data(), true), std::logic_error);
+}
+
+TEST(ExecutionOptionsTest, SemilocalCapabilitiesCoverPbesolAndKeepBoundaries)
+{
+    Input_para input;
+    input.calculation = "md";
+    input.esolver_type = "tddft";
+    input.basis_type = "lcao";
+    input.mdp.md_type = "nve";
+    input.device = "cpu";
+    input.precision = "double";
+    input.gint_precision = "double";
+    input.td_stype = 2;
+    input.propagator = 3;
+    input.td_orthonormalize = true;
+    input.td_orthonormalize_every = 1;
+    input.kpar = 1;
+    input.bndpar = 1;
+    input.scf_thr_type = 2;
+    input.mixing_mode = "broyden";
+    input.mixing_restart = 0;
+    input.nspin = 1;
+    input.symmetry = "-1";
+    input.estep_per_md = 4;
+    input.mdp.md_restartfreq = 1;
+    input.out_freq_td = 4;
+    input.out_wfc_lcao = 2;
+    input.cal_force = true;
+
+    for (const char* name : {"pbe", "PBEsol", "pbesol", "lda", "pwlda"})
+    {
+        input.dft_functional = name;
+        const module_rt::ExecutionOptions opts(input);
+        EXPECT_TRUE(opts.spatial);
+        EXPECT_TRUE(opts.mixing_supported);
+        const module_rt::EndpointReaders::Step step{4, 0, true, true, false, false, false, false};
+        const auto readers = module_rt::EndpointReaders::plan(input, step);
+        const bool is_pbe = module_rt::zone_policy::lower_ascii(name) == "pbe";
+        EXPECT_EQ(readers.save_density(), is_pbe);
+    }
+
+    for (const char* blocked : {"hse", "pbe0", "scan", "default"})
+    {
+        input.dft_functional = blocked;
+        const module_rt::ExecutionOptions opts(input);
+        EXPECT_FALSE(opts.spatial);
+        EXPECT_FALSE(opts.mixing_supported);
+        const module_rt::EndpointReaders::Step step{4, 0, true, true, false, false, false, false};
+        const auto readers = module_rt::EndpointReaders::plan(input, step);
+        EXPECT_FALSE(readers.save_density());
+    }
+
+    input.dft_functional = "PBEsol";
+    input.mixing_tau = true;
+    {
+        const module_rt::ExecutionOptions opts(input);
+        EXPECT_FALSE(opts.spatial);
+        EXPECT_FALSE(opts.mixing_supported);
+    }
+    input.mixing_tau = false;
+    input.dft_plus_u = 1;
+    {
+        const module_rt::ExecutionOptions opts(input);
+        EXPECT_FALSE(opts.spatial);
+    }
 }

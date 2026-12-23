@@ -1,6 +1,8 @@
 #include "source_estate/module_charge/xc_grid_share.h"
 #include "source_base/spatial_kernel_scope.h"
 #include "source_base/parallel_reduce.h"
+#include "source_hamilt/module_xc/xc_functional.h"
+#include "source_lcao/module_rt/zone_policy.h"
 #include "elecstate.h"
 #include "source_estate/module_charge/chg_tools.h"
 #include "source_estate/write_init.h"
@@ -67,10 +69,15 @@ void init_scf(const UnitCell& ucell,
     auto* grid = module_charge::XCGridScope::current();
     if (grid)
     {
+        const bool semilocal = module_rt::zone_policy::semilocal_functional(inp.dft_functional)
+                               && !inp.mixing_tau
+                               && !XC_Functional::get_ked_flag()
+                               && !XC_Functional::get_need_laplacian()
+                               && (XC_Functional::get_func_type() == 1 || XC_Functional::get_func_type() == 2);
         const bool scalar = inp.esolver_type == "tddft" && inp.basis_type == "lcao"
                             && inp.calculation == "md" && inp.mdp.md_type == "nve"
                             && inp.device == "cpu" && inp.precision == "double"
-                            && inp.dft_functional == "pbe" && inp.nspin == 1 && inp.gga_grad == 0
+                            && semilocal && inp.nspin == 1 && inp.gga_grad == 0
                             && inp.td_stype == 2 && !inp.td_kpoint_symmetry && !inp.td_fixed_sewing_frame
                             && !inp.shg_imag_time && !inp.cal_stress && !inp.dft_plus_u && !inp.deepks_scf
                             && !inp.imp_sol && inp.kpar == 1 && inp.bndpar == 1;

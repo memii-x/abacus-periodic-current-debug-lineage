@@ -310,7 +310,7 @@ def prepare():
     ap.add_argument("destination",type=Path,help="new directory, for example ../next")
     ap.add_argument("frames",type=int,help="new total md_nstep, including the starting frame")
     ap.add_argument("--check",action="store_true",help="inspect without writing")
-    ap.add_argument("--fixed-frame",action="store_true",help="native fixed scalar PBE frame, full or reduced")
+    ap.add_argument("--fixed-frame",action="store_true",help="native fixed scalar semilocal frame, full or reduced")
     args=ap.parse_args()
     dest=args.destination.absolute()
     base=Path.cwd()
@@ -326,16 +326,18 @@ def prepare():
     require(info.get("esolver_type")=="tddft" and info.get("md_type")=="nve"
             and info.get("td_stype")=="2" and info.get("out_wfc_lcao")=="2",
             "The helper expects NVE sHG TD and binary wavefunctions.")
+    semilocal=("pbe","pbesol","lda","pz","pwlda")
     def yes(source,key):
         return source.get(key,"0").lower() in ("1","true","t",".true.")
     if args.fixed_frame:
         for source in (info,inp):
             require(yes(source,"td_fixed_sewing_frame") and yes(source,"fixed_atoms")
                     and source.get("symmetry")=="1" and source.get("nspin","1")=="1"
-                    and source.get("dft_functional","").lower()=="pbe"
+                    and source.get("dft_functional","").lower() in semilocal
+                    and not yes(source,"mixing_tau")
                     and source.get("dft_plus_u","0").lower() in ("0","false")
                     and source.get("init_chg","atomic")=="atomic",
-                    "Use the saved fixed scalar PBE input with explicit symmetry=1 and atomic charge.")
+                    "Use the saved fixed scalar semilocal input with explicit symmetry=1 and atomic charge.")
         require(yes(info,"td_kpoint_symmetry")==yes(inp,"td_kpoint_symmetry"),
                 "The full/representative setting changed.")
     else:
@@ -345,7 +347,8 @@ def prepare():
     require(native==yes(inp,"shg_imag_time"),"The imaginary-time seed flag changed.")
     if native:
         require(not args.fixed_frame and info.get("nspin")=="4" and yes(info,"dft_plus_u")
-                and yes(info,"lspinorb") and info.get("dft_functional","").lower()=="pbe"
+                and yes(info,"lspinorb") and info.get("dft_functional","").lower() in semilocal
+                and not yes(info,"mixing_tau")
                 and info.get("init_chg")=="atomic" and not yes(info,"fixed_atoms")
                 and info.get("symmetry")=="-1","Use the original native SOC+U mobile restart procedure.")
     for key in ("out_app_flag","gamma_only","init_vecpot_file"):
@@ -370,7 +373,7 @@ def prepare():
             return False
     keys=("nspin estep_per_md nbands md_nstep td_dt md_dt td_stype td_propagator "
           "dft_functional ecutwfc ecutrho lcao_ecut vdw_method lspinorb noncolin dft_plus_u "
-          "fixed_atoms md_type smearing_method smearing_sigma nupdown td_orthonormalize "
+          "fixed_atoms md_type smearing_method smearing_sigma nupdown mixing_tau td_orthonormalize "
           "td_orthonormalize_every td_vext td_tstart td_tend td_vext_dire td_ttype "
           "td_ion_release_step td_kpoint_symmetry td_fixed_sewing_frame out_app_flag gamma_only").split()
     if native:
@@ -395,6 +398,8 @@ def prepare():
     if not native and not args.fixed_frame and spin in (1,2):
         generation=read_generation(out,marker,int(info["estep_per_md"]),spin)
     if generation:
+        require(info.get("dft_functional","pbe").lower()=="pbe" and not yes(info,"mixing_tau"),
+                "Committed RT_PBE_1 checkpoint requires dft_functional=pbe without mixing_tau.")
         field,charge,connection,force=generation
         if charge:
             files.append(charge)
