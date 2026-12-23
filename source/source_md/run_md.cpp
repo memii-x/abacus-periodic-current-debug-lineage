@@ -204,7 +204,8 @@ void md_line(MDCell& mdcell,
     if (scalar_td) { Parallel_Reduce::reduce_min(reuse); }
     module_rt::EndpointBanks endpoint_banks(reuse != 0);
 #endif
-    const bool soc_checkpoint = mdcell.has_backing_unitcell() && ModuleRT::ordinary_soc_layout(input)
+    const bool soc_checkpoint = mdcell.has_backing_unitcell()
+        && ModuleIO::TDGeneration::ordinary_spinor(input)
         && (input.out_wfc_lcao == 2 || mdp.md_restart);
     const bool direct_replay = (spatial_td || soc_checkpoint) && mdp.md_restart
         && mdcell.backing_unitcell().Coordinate == "Direct";

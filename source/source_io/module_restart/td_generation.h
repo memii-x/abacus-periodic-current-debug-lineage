@@ -1,6 +1,7 @@
 #ifndef MODULE_IO_TD_GENERATION_H
 #define MODULE_IO_TD_GENERATION_H
 
+#include <cctype>
 #include <cmath>
 #include <istream>
 #include <sstream>
@@ -34,6 +35,31 @@ struct TDGeneration
         return in.mdp.md_restart && in.mdp.md_type == "nve" && in.esolver_type == "tddft"
             && in.td_stype == 2 && !in.td_fixed_sewing_frame && !in.td_kpoint_symmetry
             && (in.nspin == 1 || in.nspin == 2) && !in.shg_imag_time;
+    }
+
+    // Archival checkpoint and direct-coordinate replay contract for ordinary
+    // full-BZ spinor TDDFT. Strictly a file/restart contract; computation,
+    // grid, propagation, readout and predictor gates must never depend on it.
+    template<class Input>
+    static bool ordinary_spinor(const Input& in)
+    {
+        std::string functional = in.dft_functional;
+        for (char& letter : functional)
+        {
+            letter = static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+        }
+        const bool semilocal = functional == "pbe" || functional == "pbesol" || functional == "lda"
+            || functional == "pz" || functional == "pwlda";
+        return !in.shg_imag_time && in.nspin == 4 && (in.lspinorb || in.noncolin) && !in.dft_plus_u
+            && in.device == "cpu" && in.precision == "double" && in.gint_precision == "double"
+            && in.basis_type == "lcao" && in.esolver_type == "tddft" && in.calculation == "md"
+            && in.mdp.md_type == "nve" && semilocal && !in.mixing_tau && in.td_stype == 2
+            && in.propagator == 3 && in.td_orthonormalize && in.td_orthonormalize_every == 1
+            && !in.td_kpoint_symmetry && !in.td_fixed_sewing_frame && !in.gamma_only
+            && in.symmetry == "-1" && in.kpar == 1 && in.bndpar == 1 && !in.ocp
+            && in.smearing_method == "fixed" && !in.deepks_scf && !in.sc_mag_switch
+            && !in.cal_stress && !in.imp_sol && !in.td_orthonormalize_diagnostics
+            && !in.td_sewing_diagnostics;
     }
 
     std::string charge_prefix() const

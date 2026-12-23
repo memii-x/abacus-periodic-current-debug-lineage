@@ -317,7 +317,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             || inp.mdp.md_type != "nve"
             || (inp.mdp.md_restart && (inp.init_wfc != "file"
                 || inp.init_wfc_file_format != "binary" || inp.init_vecpot_file
-                || (!spatial_restart && !ModuleRT::ordinary_soc_layout(inp)
+                || (!spatial_restart && !ModuleIO::TDGeneration::ordinary_spinor(inp)
                     && !ModuleRT::native_mobile_restart(inp)))))
         {
             throw std::invalid_argument("Moving gauge probe requires scale 0/1 and CPU full-k sHG NVE CN with a positive electronic stride and compatible restart");
