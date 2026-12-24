@@ -158,5 +158,25 @@ TEST(HgMergeContractTest, SpinorHubbardHermiticityForceAndCurrentLayout)
     {
         EXPECT_NEAR(std::abs(vel01[d] - std::conj(vel10[d])), 0.0, 1.0e-14);
     }
+
+    // Verify TD10 conjugated DM(R) convention on a +y spinor |psi> = (1, i)/sqrt(2):
+    // physical P = 0.5 * [[1, -i], [i, 1]], TD10 stored D = conj(P) = 0.5 * [[1, i], [-i, 1]].
+    std::unordered_map<int, std::vector<double>> unit_overlap;
+    unit_overlap[0] = {1.0, 1.0, 0.0, 0.0};
+    const Complex d_plus_y[4] = {
+        Complex(0.5, 0.0), Complex(0.0, 0.5),
+        Complex(0.0, -0.5), Complex(0.5, 0.0)
+    };
+    hamilt::spinor_hubbard::Matrix occ_y(4, Complex(0.0, 0.0));
+    hamilt::spinor_hubbard::project(1, rows, cols, unit_overlap, unit_overlap, d_plus_y, occ_y);
+    EXPECT_NEAR(std::abs(occ_y[hamilt::spinor_hubbard::index(0, 1, 0, 0, 1)] - Complex(0.0, -0.5)), 0.0, 1.0e-15);
+    hamilt::spinor_hubbard::Matrix pot_y;
+    hamilt::spinor_hubbard::potential(occ_y, 1, U, pot_y);
+    EXPECT_NEAR(std::abs(pot_y[hamilt::spinor_hubbard::index(0, 1, 0, 0, 1)] - Complex(0.0, 0.5 * U)), 0.0, 1.0e-15);
+    double fy_orb[3] = {0.0, 0.0, 0.0};
+    double fy_proj[3] = {0.0, 0.0, 0.0};
+    hamilt::spinor_hubbard::derivative(1, rows, cols, unit_overlap, unit_overlap, d_plus_y, pot_y,
+                                       dr1, dr2, fy_orb, fy_proj, nullptr);
+    EXPECT_NEAR(fy_orb[0], -0.5 * U, 1.0e-15);
 }
 } // namespace

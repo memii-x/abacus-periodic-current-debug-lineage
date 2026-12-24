@@ -21,8 +21,8 @@ inline int index(
     return ((2 * s + t) * width + m) * width + n;
 }
 
-// DM(R) stores P_ij = sum f C_i conj(C_j) in row-major atom-pair blocks.
-// The spin and magnetic-quantum-number indices form one correlated subspace.
+// TD10 DM(R) stores D_ij = sum f conj(C_i) C_j = conj(P_ij) in row-major atom-pair blocks.
+// Conjugate when projecting into the physical occupation matrix n = <alpha|rho|alpha>.
 template <class Integrals>
 void project(
     int width,
@@ -39,7 +39,7 @@ void project(
         for (size_t j = 0; j < cols.size(); ++j)
         {
             const auto &b = right.at(cols[j] - cols[j] % 2);
-            const Complex d = density[i * cols.size() + j];
+            const Complex d = std::conj(density[i * cols.size() + j]);
             for (int m = 0; m < width; ++m)
             {
                 for (int n = 0; n < width; ++n)
@@ -106,8 +106,9 @@ void derivative(
             {
                 for (int n = 0; n < width; ++n)
                 {
+                    // density stores D_ij = conj(P_ij), so Re(D_ij * V_ij) = Re(conj(P_ij) * V_ij).
                     const double w = std::real(
-                        std::conj(density[i * cols.size() + j]) * v[index(rows[i] % 2, cols[j] % 2, m, n, width)]);
+                        density[i * cols.size() + j] * v[index(rows[i] % 2, cols[j] % 2, m, n, width)]);
                     int ij = 0;
                     for (int u = 0; u < 3; ++u)
                     {

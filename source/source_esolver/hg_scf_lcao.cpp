@@ -731,8 +731,8 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         {
             TD_info *field_geometry = TD_info::td_vel_op;
             require_hg(field_geometry && bool(field_geometry->fold_dipole), "Missing static dipole operator.");
-            // Native DM(k) is stored as sum_b w_b conj(C_ib) C_jb, in the same
-            // distributed (i,j) layout as H(k). The weights already include spin and k.
+            // TD10 native DM(k) stores sum_b w_b conj(C_ib) C_jb in the same
+            // distributed (i,j) layout as H(k), so Tr(rho V) = sum_{i,j} Re(DM_{ij} V_{ij}).
             std::vector<Z> local_dipole(static_cast<size_t>(pv.nloc));
             double local_trace = 0.;
             for (int k = 0; k < nk; ++k)
@@ -742,7 +742,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 const Z *d = dm.get_dmk_ptr(k);
                 for (size_t j = 0; j < local_dipole.size(); ++j)
                 {
-                    local_trace += std::real(std::conj(d[j]) * local_dipole[j]);
+                    local_trace += std::real(d[j] * local_dipole[j]);
                 }
             }
             double dipole_energy = local_trace;
