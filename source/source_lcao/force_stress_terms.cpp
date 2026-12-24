@@ -70,32 +70,33 @@ void cal_external_field_forces(UnitCell& ucell,
                                const pseudopot_cell_vl& locpp,
                                LCAOForceParts& parts)
 {
+    const Input_para& inp = PARAM.inp;
     //! forces from E-field
-    if (PARAM.inp.efield_flag)
+    if (inp.efield_flag)
     {
         parts.fefield.create(ucell.nat, 3);
         elecstate::Efield::compute_force(ucell, parts.fefield);
     }
 
-    //! atomic forces from E-field of rt-TDDFT
-    if (PARAM.inp.esolver_type == "tddft")
+    //! atomic forces from E-field of rt-TDDFT or static HG
+    if (inp.esolver_type == "tddft" || inp.static_hg())
     {
         parts.fefield_tddft.create(ucell.nat, 3);
         elecstate::H_TDDFT_pw::compute_force(ucell, parts.fefield_tddft);
     }
 
     //! atomic forces from gate field
-    if (PARAM.inp.gate_flag)
+    if (inp.gate_flag)
     {
         parts.fgate.create(ucell.nat, 3);
         elecstate::Gatefield::compute_force(ucell, parts.fgate);
     }
 
     //! atomic forces from implicit solvation model
-    if (PARAM.inp.imp_sol)
+    if (inp.imp_sol)
     {
         parts.fsol.create(ucell.nat, 3);
-        solvent.cal_force_sol(ucell, rhopw, locpp.vloc, PARAM.inp.nspin, parts.fsol);
+        solvent.cal_force_sol(ucell, rhopw, locpp.vloc, inp.nspin, parts.fsol);
     }
 }
 } // namespace

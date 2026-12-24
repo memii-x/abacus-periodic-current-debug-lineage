@@ -1,0 +1,787 @@
+#if defined(__MPI) && defined(__MKL)
+#include "source_lcao/module_dftu/dftu_spinor_state.h"
+#include "esolver_ks_lcao.h"
+#include "source_estate/module_charge/chg_drho.h"
+#include "source_pw/module_pwdft/dftu_base.h"
+#include "source_pw/module_pwdft/dftu_base_io.h"
+#include "source_lcao/setup_dftu_lcao.h"
+#include "source_base/parallel_reduce.h"
+#include "source_lcao/module_rt/hg_fft_it.h"
+#include "source_lcao/module_rt/band_energy.h"
+#include "source_lcao/module_rt/hg_field_mesh.h"
+#include "source_lcao/module_rt/td_info.h"
+#include "source_base/global_variable.h"
+#include "source_base/tool_quit.h"
+#include "source_estate/elecstate_tools.h"
+#include "source_estate/module_dm/dm_from_psi.h"
+#include "source_hamilt/module_xc/xc_functional.h"
+#include "source_io/module_unk/berryphase.h"
+#include "source_io/module_wf/read_wfc_nao.h"
+#include "source_lcao/hamilt_lcao.h"
+#include "source_lcao/rho_tau_lcao.h"
+#ifdef __EXX
+#include "source_lcao/module_ri/exx_lri_interface.h"
+#endif
+#include "source_io/module_wf/hg_material_frame.h"
+#include "source_lcao/module_rt/link_gradient.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iomanip>
+
+namespace
+{
+using Vec = ModuleBase::Vector3<double>;
+using Z = std::complex<double>;
+
+void require_hg(bool condition, const std::string &message)
+{
+    if (!condition)
+    {
+        ModuleBase::WARNING_QUIT("HG-IT", message);
+    }
+}
+
+} // namespace
+namespace ModuleESolver
+{
+template <>
+void ESolver_KS_LCAO<Z, double>::solve_hg(UnitCell &cell, int istep)
+{
+    solve_hg_material(cell, istep);
+}
+
+template <>
+void ESolver_KS_LCAO<Z, Z>::solve_hg(UnitCell &cell, int istep)
+{
+    solve_hg_material(cell, istep);
+}
+
+template <class TK, class TR>
+void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
+{
+    const Input_para &in = *this->inp_;
+    Plus_U_Base &dftu = *this->dftu_;
+    dftu.spinor_state.reset();
+    const int nk = kv.get_nks();
+    const int n = pv.get_global_row_size();
+    const int nb = in.nbands;
+    const bool handoff = in.scf_algorithm == "hg_rt";
+    const int capacity = in.nspin == 1 ? 2 : 1;
+    const int channels = in.nspin == 2 ? 2 : 1;
+    const int spatial_points = nk / channels;
+    require_hg(!in.hg_symmetry, "Use hg_symmetry 0 in the merged TD10 HG-IT/HG-RT path.");
+    require_hg(in.nspin == 1 || in.nspin == 2 || in.nspin == 4, "Unsupported HG spin representation.");
+    require_hg(
+        channels == 1 || in.static_hg() || (in.esolver_type == "tddft" && istep == 0),
+        "Collinear HG-IT is implemented for static KS and the initial RT frame.");
+    require_hg(
+        in.smearing_method == "fixed" && !in.ocp && nb <= n && in.nelec > 0 && in.nelec < capacity * channels * n,
+        "HG-IT requires an integer-occupied insulator with an empty AO complement.");
+    require_hg(spatial_points > 0, "An empty k mesh cannot define an HG occupied manifold.");
+    if (channels == 2)
+    {
+        require_hg(nk == 2 * spatial_points && spatial_points > 0, "Incomplete collinear k mesh.");
+        for (int k = 0; k < spatial_points; ++k)
+        {
+            require_hg(
+                kv.isk[k] == 0 && kv.isk[k + spatial_points] == 1 &&
+                    (kv.kvec_d[k] - kv.kvec_d[k + spatial_points]).norm() < 1e-12 &&
+                    std::abs(kv.wk[k] - kv.wk[k + spatial_points]) < 1e-12,
+                "Collinear HG-IT needs matching up- and down-spin k meshes.");
+        }
+    }
+    require_hg(
+        in.ks_solver == "scalapack_gvx" && in.kpar == 1 && in.bndpar == 1 && nk == kv.get_nkstot() && !in.gamma_only &&
+            in.device != "gpu",
+        "HG-IT requires the complex-k CPU ScaLAPACK layout in one k pool.");
+    require_hg(
+        in.hg_it_step > 0 && std::isfinite(in.hg_it_step) && in.hg_it_thr > 0 && std::isfinite(in.hg_it_thr) &&
+            in.scf_nmax > 0,
+        "Invalid HG iteration parameters.");
+    require_hg(!in.deepks_scf && !in.rdmft, "Available HG energy and force terms cover LDA, GGA, Hubbard U and HSE.");
+    require_hg(
+        in.dft_plus_u != 2, "Use dft_plus_u 1 for HG. The legacy Mulliken operator is only assembled at k points.");
+    require_hg(
+        !in.dft_plus_u || !in.yukawa_potential,
+        "HG ion forces use fixed Hubbard parameters; density-dependent Yukawa U requires a response force.");
+    require_hg(!in.sc_mag_switch, "HG ion forces do not include a constrained magnetic-moment functional.");
+    const Vec applied = in.hg_field_cart();
+    const double amplitude = applied.norm();
+    const Vec unit = amplitude > 0.0 ? applied / amplitude : Vec{};
+    const double field = in.hg_field_ry_bohr().norm();
+    require_hg(!in.cal_stress, "HG-IT supports fixed-cell energies and forces; HG cell stress is not implemented.");
+    hg_fft::FieldMesh mesh(cell, kv, unit);
+    auto &ham = *static_cast<hamilt::Hamilt<Z> *>(p_hamilt);
+    auto &st = *pelec;
+    auto &dm = *dmat.dm;
+    auto &log = GlobalV::ofs_running;
+    const bool root = GlobalV::MY_RANK == 0;
+    bool hybrid = false;
+#ifdef __EXX
+    hybrid = this->exx_info_.info_global.cal_exx;
+    if (hybrid)
+    {
+        require_hg(
+            exx_nao.exc && !this->exx_info_.info_ri.real_number,
+            "Use complex RI exchange (exx_real_number 0) with HG-IT.");
+    }
+#endif
+    if (root)
+    {
+        log << std::setprecision(14) << "HG_SCF_START ionic_step " << (istep + 1) << " E_V_A " << applied.x << " "
+            << applied.y << " " << applied.z << " field_axes " << mesh.axes.size() << " selfconsistent_exx " << hybrid
+            << std::endl;
+    }
+
+    auto pack_orbitals = [&](int k, Z *out, int columns)
+    {
+        psi->fix_k(k);
+        const Z *data = psi->get_pointer();
+        for (int j = 0; j < pv.ncol_bands; ++j)
+        {
+            const int col = pv.local2global_col(j);
+            if (col >= columns)
+            {
+                continue;
+            }
+            for (int i = 0; i < pv.nrow; ++i)
+            {
+                out[pv.local2global_row(i) + static_cast<size_t>(n) * col] = data[i + static_cast<size_t>(pv.nrow) * j];
+            }
+        }
+    };
+    std::unique_ptr<hg_link::Links> links;
+    auto pull = [&](int k, Z *h, Z *s, Z *c)
+    {
+        ham.updateHk(k);
+        hamilt::MatrixBlock<Z> hk;
+        hamilt::MatrixBlock<Z> sk;
+        ham.matrix(hk, sk);
+        for (int j = 0; j < pv.ncol; ++j)
+        {
+            const int gcol = pv.local2global_col(j);
+            for (int i = 0; i < pv.nrow; ++i)
+            {
+                const size_t dst = pv.local2global_row(i) + static_cast<size_t>(n) * gcol;
+                const size_t src = i + static_cast<size_t>(pv.nrow) * j;
+                if (h)
+                {
+                    h[dst] = hk.p[src];
+                }
+                s[dst] = sk.p[src];
+            }
+        }
+        if (h && links)
+        {
+            require_hg(TD_info::td_vel_op != nullptr && bool(TD_info::td_vel_op->fold_dipole),
+                       "Missing static hybrid-gauge dipole operator.");
+            std::vector<Z> pot(static_cast<size_t>(pv.nloc));
+            TD_info::td_vel_op->fold_dipole(kv.kvec_d[k], pot.data(), pv.nrow);
+            for (int j = 0; j < pv.ncol; ++j)
+            {
+                const int gcol = pv.local2global_col(j);
+                for (int i = 0; i < pv.nrow; ++i)
+                {
+                    h[pv.local2global_row(i) + static_cast<size_t>(n) * gcol] -= pot[i + static_cast<size_t>(j) * pv.nrow];
+                }
+            }
+            links->add(k, h, s);
+        }
+        if (c)
+        {
+            pack_orbitals(k, c, nb);
+        }
+    };
+    auto push = [&](int k, const Z *c, const double *energies)
+    {
+        psi->fix_k(k);
+        Z *data = psi->get_pointer();
+        for (int j = 0; j < pv.ncol_bands; ++j)
+        {
+            const int gcol = pv.local2global_col(j);
+            for (int i = 0; i < pv.nrow; ++i)
+            {
+                data[i + static_cast<size_t>(pv.nrow) * j] = c[pv.local2global_row(i) + static_cast<size_t>(n) * gcol];
+            }
+        }
+        for (int b = 0; b < nb; ++b)
+        {
+            st.ekb(k, b) = energies[b];
+        }
+    };
+    bool transport_previous = in.static_hg() && istep > 0 && hg_previous_positions_.size() == static_cast<size_t>(cell.nat);
+    if (transport_previous)
+    {
+        int atom = 0;
+        for (int t = 0; t < cell.ntype; ++t)
+        {
+            for (int i = 0; i < cell.atoms[t].na; ++i, ++atom)
+            {
+                const Vec delta = cell.atoms[t].taud[i] - hg_previous_positions_[atom];
+                for (int a = 0; a < 3; ++a)
+                {
+                    if (std::abs(delta[a]) > 0.5)
+                    {
+                        transport_previous = false;
+                    }
+                }
+            }
+        }
+    }
+    const bool orbital_restart = istep == 0 && in.init_wfc == "file";
+    if (orbital_restart)
+    {
+        // An RT handoff consumes exactly one flat, unindexed binary endpoint.
+        const auto files = handoff ? material_frame::WaveFiles{PARAM.globalv.global_readin_dir, -1, true}
+                                   : material_frame::initial_wave_files(PARAM.globalv.global_readin_dir, kv, in.nspin);
+        require_hg(!handoff || files.binary, "Use the unique unindexed binary endpoint for hg_rt.");
+        if (files.binary)
+        {
+            material_frame::load(
+                material_frame::Frame(files.directory, files.step), kv, pv, *psi, st, n, nb, in.nspin, !handoff);
+        }
+        else
+        {
+            require_hg(
+                ModuleIO::read_wfc_nao(
+                    files.directory, pv, *psi, st.ekb, st.wg, kv.ik2iktot, kv.get_nkstot(), in.nspin, false, 0,
+                    files.step, &kv.kvec_c),
+                "Cannot read native NAO orbitals.");
+        }
+    }
+    else
+    {
+        hg_fft::seed_orbitals(n, nb, nk, pull, push, transport_previous);
+    }
+    // Retraction preserves column identity. Its diagonal energies are not a sorted spectrum.
+    if (!transport_previous && !handoff)
+    {
+        elecstate::calculate_weights(st.ekb, st.wg, st.klist, st.eferm, st.f_en, st.nelec_spin, nb, st.skip_weights);
+    }
+    // Use the native occupations, including its common-Fermi or fixed-spin
+    // assignment. Never infer equal ranks just from the total electron count.
+    std::vector<int> occupied(channels, 0);
+    double electrons = 0.;
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        const int first = spin * spatial_points;
+        for (int b = 0; b < nb; ++b)
+        {
+            if (st.wg(first, b) > 0.5 * kv.wk[first])
+            {
+                ++occupied[spin];
+            }
+        }
+        for (int k = first; k < first + spatial_points; ++k)
+        {
+            require_hg(kv.wk[k] > 0., "HG-IT needs positive integration weights.");
+            for (int b = 0; b < nb; ++b)
+            {
+                const double weight = st.wg(k, b);
+                const double expected = b < occupied[spin] ? kv.wk[k] : 0.;
+                require_hg(
+                    std::abs(weight - expected) < 1e-8 * kv.wk[k],
+                    "HG-IT requires contiguous fully occupied bands of constant rank across each spin mesh.");
+                electrons += weight;
+            }
+        }
+    }
+    require_hg(
+        std::abs(electrons - in.nelec) < 1e-8 * std::max(1., in.nelec), "HG occupied weights do not reproduce nelec.");
+    if (channels == 2 && PARAM.globalv.two_fermi)
+    {
+        require_hg(
+            std::abs(occupied[0] - occupied[1] - in.nupdown) < 1e-8, "HG occupied ranks do not reproduce nupdown.");
+    }
+    if (root && channels == 2)
+    {
+        log << "HG occupied bands (up, down) " << occupied[0] << " " << occupied[1] << std::endl;
+    }
+#ifdef __EXX
+    if (hybrid)
+    {
+        XC_Functional::set_xc_type(cell.atoms[0].ncpp.xc_func);
+        require_hg(XC_Functional::get_func_type() == 4, "HG exchange requires a hybrid GGA.");
+        exx_nao.exc->two_level_step = 1;
+    }
+#endif
+    require_hg(hybrid || XC_Functional::get_func_type() <= 2, "Unsupported exchange-correlation force terms.");
+    gint_precision_controller_.set_mode(in.gint_precision);
+    gint_precision_controller_.reset_for_new_scf();
+    gint_info_->set_exec_precision(gint_precision_controller_.current_precision());
+    auto update_state = [&](bool allow_mix, bool near_stationary)
+    {
+        chr.save_rho_before_sum_band();
+        elecstate::calEBand(st.ekb, st.wg, st.f_en);
+        module_dm::dm_from_psi(&pv, st.wg, *psi, dm);
+        dm.cal_dmr(-1); // static material frame, A=0
+        if (in.dft_plus_u && in.nspin == 4)
+        {
+            DFTU_LCAO::refresh_spinor(dftu, dm, cell.nat, {});
+        }
+        LCAO_domain::dm2rho(dm.get_dmr_vec(), in.nspin, &chr, in.nelec, cell.omega, false);
+#ifdef __EXX
+        if (hybrid)
+        {
+            exx_nao.exc->cal_exx_fixed_density(dm, cell, kv, pv, in.nspin);
+            st.set_exx(exx_nao.exc->get_Eexx(), hybrid, this->exx_info_.info_global.hybrid_alpha);
+            require_hg(std::isfinite(st.f_en.exx), "Nonfinite exact exchange energy.");
+        }
+#endif
+        if (in.dft_plus_u)
+        {
+            dftu.set_occmat_stale();
+        }
+        const MixingConfig &mix = p_chgmix->get_mixing_config();
+        const ModulePW::PW_Basis &basis = mix.scf_thr_type == 2 ? *chr.rhopw : *pw_rho;
+        drho = module_charge::cal_drho(&chr, in.nelec, basis, mix, cell.omega, cell.tpiba);
+        require_hg(std::isfinite(drho), "Nonfinite charge residual.");
+        // One imaginary-time sweep moves the occupied subspace only partway.
+        // Use the measured HG linear potential-input mixing between sweeps.
+        if (allow_mix && !(near_stationary && drho <= in.scf_thr))
+        {
+            for (int component = 0; component < in.nspin; ++component)
+            {
+                for (int i = 0; i < chr.nrxx; ++i)
+                {
+                    chr.rho[component][i] = 0.5 * (chr.rho[component][i] + chr.rho_save[component][i]);
+                }
+            }
+        }
+        st.pot->update_from_charge(&chr, &cell);
+        ham.refresh();
+    };
+    // From an atomic/charge seed the first input also defines the frozen
+    // preconditioner. A restored orbital state already supplies its own density.
+    niter = 0;
+    update_state(!orbital_restart && !transport_previous, false);
+    hg_fft::Options options;
+    options.step = in.hg_it_step;
+    // At zero field the k blocks separate for fixed H and a stationary
+    // block can wait for the next density. FFT-coupled blocks advance together.
+    options.tolerance = field == 0.0 ? in.hg_it_thr : 0.0;
+    const auto &primary = mesh.families.front();
+    options.fft_centers = primary.ao_centers;
+    std::vector<hg_fft::Direction> transverse(mesh.families.begin() + 1, mesh.families.end());
+    if (field > 0. && (in.static_hg() || handoff))
+    {
+        links.reset(new hg_link::Links(occupied, cell, gd, orb_, kv, pv, mesh, field));
+        transverse.clear();
+        if (root)
+        {
+            log << "HG_LINK_GRADIENT active nspin " << in.nspin << std::endl;
+        }
+    }
+    using Sweeps = std::vector<std::unique_ptr<hg_fft::Sweep>>;
+    auto make_sweeps = [&]()
+    {
+        Sweeps sweeps(channels);
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            if (occupied[spin])
+            {
+                sweeps[spin].reset(new hg_fft::Sweep(
+                    options, n, occupied[spin], nb, primary.lines, primary.projected_length, links ? 0. : field,
+                    transverse, log));
+            }
+        }
+        return sweeps;
+    };
+    // Both channels see the same input density until both sweeps have finished.
+    auto run_sweeps = [&](Sweeps &sweeps, bool update)
+    {
+        double residual = 0.;
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            if (!sweeps[spin])
+            {
+                // The host switches real-space spin buffers in up/down order.
+                // Even an empty up block must initialize its buffer before the down block.
+                ham.updateHk(spin * spatial_points);
+                continue;
+            }
+            const int offset = spin * spatial_points;
+            const auto fetch = [&](int k, Z *h, Z *s, Z *c) { pull(offset + k, h, s, c); };
+            const auto store = [&](int k, const Z *c, const double *e) { push(offset + k, c, e); };
+            residual = std::max(residual, sweeps[spin]->step(fetch, store, update).residual);
+        }
+        return residual;
+    };
+    auto eval_links = [&]() -> bool
+    {
+        if (!links)
+        {
+            return true;
+        }
+        links->load(pack_orbitals);
+        return links->try_differentiate();
+    };
+    auto step = [&](Sweeps &sweeps, bool update)
+    {
+        hg_link::ensure(eval_links());
+        return run_sweeps(sweeps, update);
+    };
+    Sweeps sweep = make_sweeps();
+    // Residual-feedback adaptive step with snapshot rollback protection (unified for nspin 1/2/4).
+    double current_step = in.hg_it_step;
+    const double step_min = std::min(in.hg_it_step, 1.0e-3);
+    const double step_max = std::min(1.5, 2.0 * in.hg_it_step);
+    const double feedback_floor = std::min(0.10, in.hg_it_step / 4.0);
+    auto apply_step = [&](double next_step)
+    {
+        current_step = std::max(step_min, std::min(step_max, next_step));
+        options.step = current_step;
+        for (auto &s : sweep)
+        {
+            if (s)
+            {
+                s->set_step(current_step);
+            }
+        }
+    };
+    apply_step(current_step);
+    const size_t local_wfc_block = static_cast<size_t>(pv.ncol_bands) * static_cast<size_t>(pv.nrow);
+    struct Snapshot
+    {
+        std::vector<Z> wfc;
+        std::vector<double> ekb;
+        std::vector<std::vector<double>> rho;
+    };
+    auto capture_snapshot = [&]()
+    {
+        Snapshot snap;
+        snap.wfc.resize(static_cast<size_t>(nk) * local_wfc_block);
+        snap.ekb.resize(static_cast<size_t>(nk) * static_cast<size_t>(nb));
+        for (int k = 0; k < nk; ++k)
+        {
+            psi->fix_k(k);
+            std::copy_n(psi->get_pointer(), local_wfc_block, snap.wfc.data() + static_cast<size_t>(k) * local_wfc_block);
+            std::copy_n(&st.ekb(k, 0), nb, snap.ekb.data() + static_cast<size_t>(k) * static_cast<size_t>(nb));
+        }
+        snap.rho.resize(in.nspin);
+        for (int component = 0; component < in.nspin; ++component)
+        {
+            snap.rho[component].assign(chr.rho[component], chr.rho[component] + chr.nrxx);
+        }
+        return snap;
+    };
+    auto restore_snapshot = [&](const Snapshot &snap)
+    {
+        for (int k = 0; k < nk; ++k)
+        {
+            psi->fix_k(k);
+            std::copy_n(snap.wfc.data() + static_cast<size_t>(k) * local_wfc_block, local_wfc_block, psi->get_pointer());
+            std::copy_n(snap.ekb.data() + static_cast<size_t>(k) * static_cast<size_t>(nb), nb, &st.ekb(k, 0));
+        }
+        for (int component = 0; component < in.nspin; ++component)
+        {
+            std::copy(snap.rho[component].begin(), snap.rho[component].end(), chr.rho[component]);
+        }
+        module_dm::dm_from_psi(&pv, st.wg, *psi, dm);
+        dm.cal_dmr(-1);
+        if (in.dft_plus_u && in.nspin == 4)
+        {
+            DFTU_LCAO::refresh_spinor(dftu, dm, cell.nat, {});
+        }
+#ifdef __EXX
+        if (hybrid)
+        {
+            exx_nao.exc->cal_exx_fixed_density(dm, cell, kv, pv, in.nspin);
+            st.set_exx(exx_nao.exc->get_Eexx(), hybrid, this->exx_info_.info_global.hybrid_alpha);
+        }
+#endif
+        if (in.dft_plus_u)
+        {
+            dftu.set_occmat_stale();
+        }
+        st.pot->update_from_charge(&chr, &cell);
+        ham.refresh();
+    };
+    Snapshot saved;
+    bool has_snapshot = false;
+    bool retrying = false;
+    double prev_residual = -1.0;
+    double prev_drho = -1.0;
+    int good_streak = 0;
+    int backtracks = 0;
+    conv_esolver = false;
+    if (handoff)
+    {
+        // The incoming occupied manifold is immutable. Rebuild density, potential, U and
+        // the stationarity residual, but never advance or re-fill the saved orbitals.
+        require_hg(orbital_restart && links && !hybrid && (!in.dft_plus_u || dftu.u_converged()),
+                   "hg_rt requires a full-mesh stationary seed and fixed interactions");
+        const double r0 = step(sweep, false);
+        if (root)
+        {
+            log << "HG_HANDOFF_CHECK residual_Ry " << std::setprecision(15) << r0 << " limit_Ry " << in.hg_it_thr
+                << std::endl;
+        }
+        require_hg(std::isfinite(r0) && r0 <= in.hg_it_thr,
+                   "The input state is not stationary for this field, geometry or Hamiltonian");
+        conv_esolver = true;
+        if (root)
+        {
+            log << std::setprecision(15) << "HG_HANDOFF_ACCEPT orbital_updates 0 residual_Ry " << r0
+                << " occupied_up " << occupied[0] << " occupied_down " << (channels == 2 ? occupied[1] : 0)
+                << " field_V_A " << applied.x << " " << applied.y << " " << applied.z << std::endl;
+        }
+    }
+    for (niter = 1; !handoff && niter <= in.scf_nmax; ++niter)
+    {
+        if (in.dft_plus_u && !dftu.u_converged())
+        {
+            dftu.uramping_update();
+            ham.refresh();
+            has_snapshot = false;
+            retrying = false;
+            prev_residual = -1.0;
+            prev_drho = -1.0;
+            good_streak = 0;
+        }
+        if (!eval_links())
+        {
+            if (has_snapshot && current_step > step_min && backtracks < 8)
+            {
+                restore_snapshot(saved);
+                apply_step(0.5 * current_step);
+                ++backtracks;
+                good_streak = 0;
+                retrying = true;
+                if (root)
+                {
+                    log << std::scientific << std::setprecision(6) << "HG_ADAPT_BACKTRACK iter " << niter
+                        << " reason singular_link new_step " << current_step << std::defaultfloat << std::endl;
+                }
+                continue;
+            }
+            hg_link::ensure(false);
+        }
+        Snapshot before = capture_snapshot();
+        const double residual = run_sweeps(sweep, true);
+        const bool spiked = has_snapshot && !retrying && (!std::isfinite(residual) ||
+                            residual > std::max(1.5 * prev_residual, 10.0 * in.hg_it_thr));
+        if (spiked)
+        {
+            require_hg(current_step > step_min && backtracks < 8, "HG step rejected after exhausted retries");
+            restore_snapshot(saved);
+            apply_step(0.5 * current_step);
+            ++backtracks;
+            good_streak = 0;
+            retrying = true;
+            if (root)
+            {
+                log << std::scientific << std::setprecision(6) << "HG_ADAPT_BACKTRACK iter " << niter
+                    << " residual_Ry " << residual << " prev_residual_Ry " << prev_residual << " new_step "
+                    << current_step << std::defaultfloat << std::endl;
+            }
+            continue;
+        }
+        const double step_used = current_step;
+        update_state(true, field == 0.0 || residual <= in.hg_it_thr);
+        if (!retrying)
+        {
+            if (prev_residual > 0. && residual <= in.hg_it_thr && residual >= 0.98 * prev_residual &&
+                drho > in.scf_thr && drho >= 0.96 * prev_drho && current_step > step_min)
+            {
+                good_streak = 0;
+                apply_step(0.7 * current_step);
+            }
+            else if (prev_residual > 0. && residual > 1.05 * prev_residual && drho > prev_drho &&
+                current_step > feedback_floor)
+            {
+                good_streak = 0;
+                apply_step(std::max(feedback_floor, 0.7 * current_step));
+            }
+            else if (prev_residual > 0. && residual <= 0.85 * prev_residual &&
+                     (prev_drho < 0. || drho <= prev_drho || drho <= 10. * in.scf_thr))
+            {
+                ++good_streak;
+                if (good_streak >= 2)
+                {
+                    apply_step(1.15 * current_step);
+                    good_streak = 0;
+                }
+            }
+            else
+            {
+                good_streak = 0;
+            }
+            saved = std::move(before);
+            has_snapshot = true;
+            prev_residual = residual;
+            prev_drho = drho;
+            backtracks = 0;
+        }
+        else
+        {
+            retrying = false;
+        }
+        const bool increased_precision = gint_precision_controller_.update_after_iteration(drho, in.scf_thr);
+        gint_info_->set_exec_precision(gint_precision_controller_.current_precision());
+        if (increased_precision)
+        {
+            ham.refresh();
+            has_snapshot = false;
+            retrying = false;
+            prev_residual = -1.0;
+            prev_drho = -1.0;
+            good_streak = 0;
+        }
+        const bool pass = (!in.dft_plus_u || dftu.u_converged()) && !increased_precision && residual <= in.hg_it_thr &&
+                          drho <= in.scf_thr;
+        if (root)
+        {
+            log << std::scientific << std::setprecision(14) << "HG_SCF_ITER " << niter << " residual_Ry " << residual
+                << " drho " << drho << " step " << step_used << std::defaultfloat << std::endl;
+        }
+        if (pass)
+        {
+            // The exact, unmixed density and exchange have just been rebuilt.
+            // Check the actual returned orbitals without retracting or advancing them.
+            const double accepted = step(sweep, false);
+            if (accepted <= in.hg_it_thr)
+            {
+                conv_esolver = true;
+                if (root)
+                {
+                    log << std::setprecision(14) << "HG_SCF_ACCEPT residual_Ry " << accepted << " drho " << drho
+                        << std::defaultfloat << std::endl;
+                }
+                break;
+            }
+        }
+    }
+    require_hg(conv_esolver, "Both residuals must converge with the refreshed Hamiltonian before force evaluation.");
+    // Use native H here: the reported internal energy subtracts the dipole trace once.
+    if (links)
+    {
+        for (int k = 0; k < nk; ++k)
+        {
+            ham.updateHk(k);
+            hamilt::MatrixBlock<Z> h;
+            hamilt::MatrixBlock<Z> s;
+            ham.matrix(h, s);
+            psi->fix_k(k);
+            module_rt::compute_ekb(&pv, nb, n, h.p, psi->get_pointer(), &st.ekb(k, 0), log);
+        }
+        elecstate::calEBand(st.ekb, st.wg, st.f_en);
+    }
+    if (channels == 2 || in.nspin == 4)
+    {
+        cell.magnet.compute_mag(
+            cell.omega, chr.nrxx, chr.nxyz, chr.rho, in.nspin, PARAM.globalv.two_fermi, in.nelec, st.nelec_spin.data());
+    }
+    if (in.dft_plus_u)
+    {
+        st.set_dftu_energy(dftu.get_energy());
+        dftu.set_occmat_ready();
+    }
+    st.cal_converged();
+    st.f_en.deband = st.cal_delta_eband(cell);
+    st.cal_energies(2, in.imp_sol, in.sc_mag_switch, in.dft_plus_u, in.assume_isolated);
+    ham.refresh();
+    if (handoff)
+    {
+        niter = 0;
+    }
+    if (root && !handoff)
+    {
+        log << std::setprecision(14) << "HG_SCF_CONVERGED " << niter << " Eexx_Ry " << st.f_en.exx << std::endl;
+    }
+    if (in.static_hg() && mesh.axes.empty())
+    {
+        hg_previous_positions_.clear();
+        for (int t = 0; t < cell.ntype; ++t)
+        {
+            for (const auto &position : cell.atoms[t].taud)
+            {
+                hg_previous_positions_.push_back(position);
+            }
+        }
+    }
+    if (!handoff && !mesh.axes.empty())
+    {
+        berryphase berry(&pv);
+        berry.lcao_init(cell, gd, kv, orb_, 1);
+        Vec reduced_electronic{};
+        for (int a : mesh.axes)
+        {
+            int modulus = 0;
+            double phase = 0.0;
+            berry.direction = a + 1;
+            berry.set_kpoints(kv, a + 1);
+            berry.Berry_Phase(
+                cell, occupied[0], phase, modulus, pw_wfc->npwk_max, psi, pw_rho, pw_wfc, kv,
+                channels == 2 ? occupied[1] : -1);
+            require_hg(modulus == capacity && std::isfinite(phase), "Invalid Berry phase.");
+            if (root)
+            {
+                log << "HG_BERRY lattice_axis " << a + 1 << " electronic_phase " << phase << " modulus " << modulus
+                    << std::endl;
+            }
+            reduced_electronic[a] =
+                istep > 0 && !hg_previous_positions_.empty()
+                    ? hg_electronic_phase_[a] + std::remainder(phase - hg_electronic_phase_[a], double(modulus))
+                    : phase;
+        }
+        if (in.static_hg())
+        {
+            TD_info *field_geometry = TD_info::td_vel_op;
+            require_hg(field_geometry && bool(field_geometry->fold_dipole), "Missing static dipole operator.");
+            // Native DM(k) is stored as sum_b w_b conj(C_ib) C_jb, in the same
+            // distributed (i,j) layout as H(k). The weights already include spin and k.
+            std::vector<Z> local_dipole(static_cast<size_t>(pv.nloc));
+            double local_trace = 0.;
+            for (int k = 0; k < nk; ++k)
+            {
+                std::fill(local_dipole.begin(), local_dipole.end(), Z{});
+                field_geometry->fold_dipole(kv.kvec_d[k], local_dipole.data(), pv.nrow);
+                const Z *d = dm.get_dmk_ptr(k);
+                for (size_t j = 0; j < local_dipole.size(); ++j)
+                {
+                    local_trace += std::real(std::conj(d[j]) * local_dipole[j]);
+                }
+            }
+            double dipole_energy = local_trace;
+            Parallel_Reduce::reduce_all(dipole_energy);
+            const bool continuing = istep > 0 && hg_previous_positions_.size() == static_cast<size_t>(cell.nat);
+            if (!continuing)
+            {
+                hg_previous_positions_.resize(cell.nat);
+                hg_ionic_phase_ = {};
+            }
+            int atom = 0;
+            for (int t = 0; t < cell.ntype; ++t)
+            {
+                for (int i = 0; i < cell.atoms[t].na; ++i, ++atom)
+                {
+                    const Vec position = cell.atoms[t].taud[i];
+                    Vec displacement = position;
+                    if (continuing)
+                    {
+                        for (int a = 0; a < 3; ++a)
+                        {
+                            displacement[a] = std::remainder(position[a] - hg_previous_positions_[atom][a], 1.0);
+                        }
+                    }
+                    hg_ionic_phase_ += displacement * cell.atoms[t].ncpp.zv;
+                    hg_previous_positions_[atom] = position;
+                }
+            }
+            hg_electronic_phase_ = reduced_electronic;
+            const Vec dipole = (hg_electronic_phase_ + hg_ionic_phase_) * cell.latvec * cell.lat0;
+            const double internal = st.f_en.etot - dipole_energy;
+            st.f_en.etot = internal - in.hg_field_ry_bohr() * dipole;
+            if (root)
+            {
+                log << "HG_FIXED_FIELD internal_Ry " << internal << " dipole_operator_Ry " << dipole_energy
+                    << " enthalpy_Ry " << st.f_en.etot << std::endl;
+            }
+        }
+    }
+}
+} // namespace ModuleESolver
+#endif

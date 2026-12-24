@@ -1,6 +1,7 @@
 #ifndef INPUT_PARAMETER_H
 #define INPUT_PARAMETER_H
 #include "md_parameter.h"
+#include "source_base/constants.h"
 #include "source_base/vector3.h"
 
 #include <cmath>
@@ -79,6 +80,19 @@ struct Input_para
     bool timer_enable_nvtx = false;
 
     // ==============   #Parameters (2.Electronic structure) ===========================
+    std::string scf_algorithm = "diagonalization";     ///< diagonalization, hg_it, or hg_rt
+    std::vector<double> hg_dc_field = {0.0, 0.0, 0.0}; ///< Cartesian DC bias in V/Angstrom
+    double hg_it_step = 0.5;                           ///< preconditioned HG imaginary-time step
+    double hg_it_thr = 1.0e-7;                         ///< occupied residual threshold in Ry
+    bool hg_symmetry = false;                          ///< optional HG spatial symmetry flag (0 for full mesh)
+    bool td_lowdin = false;                            ///< compatibility alias for td_orthonormalize
+    int td_scf_nmax = -1;                              ///< optional RT propagation SCF iteration limit
+    bool static_hg() const { return scf_algorithm == "hg_it" && esolver_type == "ksdft"; }
+    ModuleBase::Vector3<double> hg_field_cart() const { return {hg_dc_field[0], hg_dc_field[1], hg_dc_field[2]}; }
+    ModuleBase::Vector3<double> hg_field_ry_bohr() const
+    {
+        return hg_field_cart() * (ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV);
+    }
     std::string ks_solver = "default"; ///< xiaohui add 2013-09-01
     std::string basis_type = "pw";     ///< xiaohui add 2013-09-01, for structural adjustment
     int nbands = 0;                    ///< number of bands

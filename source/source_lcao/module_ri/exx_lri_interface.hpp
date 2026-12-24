@@ -190,6 +190,28 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_elec(const std::vector<std::map<TA, st
     this->flag_finish.elec = true;
 }
 
+template <typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::cal_exx_fixed_density(const module_dm::DensityMatrix<T, double>& dm,
+                                                        const UnitCell& ucell,
+                                                        const K_Vectors& kv,
+                                                        const Parallel_Orbitals& pv,
+                                                        const int nspin)
+{
+    const std::vector<std::vector<T>>& dmk = dm.get_dmk_vec();
+    std::vector<const std::vector<T>*> raw;
+    raw.reserve(dmk.size());
+    for (const std::vector<T>& block : dmk)
+    {
+        raw.push_back(&block);
+    }
+    const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds
+        = RI_2D_Comm::split_m2D_ktoR<Tdata>(ucell, kv, raw, pv, nspin, this->exx_spacegroup_symmetry);
+    const ModuleSymmetry::Symmetry_rotation* rotation
+        = this->exx_spacegroup_symmetry && this->exx_ptr->get_info_ri().exx_symmetry_realspace ? &this->symrot_
+                                                                                               : nullptr;
+    this->cal_exx_elec(Ds, ucell, pv, rotation);
+}
+
 template<typename T, typename Tdata>
 void Exx_LRI_Interface<T, Tdata>::cal_exx_force(const int& nat)
 {

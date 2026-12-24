@@ -10,6 +10,7 @@
 #include "source_lcao/module_rt/secant.h"
 #include "fstream"
 #include "esolver_ks_lcao_tddft.h"
+#include "source_lcao/module_dftu/dftu_spinor_state.h"
 #include "source_lcao/force_stress_lcao.h"
 #include "source_lcao/rt_force_policy.h"
 #include <sys/stat.h>
@@ -713,7 +714,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         }
     }
 
-    if (this->inp_->init_wfc == "file")
+    if (this->inp_->init_wfc == "file" && this->inp_->scf_algorithm != "hg_rt")
     {
         const bool check_k = inp.mdp.md_restart && inp.td_stype == 2 && inp.kpar == 1
             && inp.init_wfc_file_format == "binary" && !inp.td_fixed_sewing_frame && !inp.td_kpoint_symmetry;
@@ -1001,6 +1002,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
                 append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
             }
             this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
+            if (this->inp_->nspin == 4 && this->inp_->dft_plus_u == 1
+                && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt"))
+            {
+                this->dftu_->spinor_state.reset();
+                DFTU_LCAO::refresh_spinor(*this->dftu_, *this->dmat.dm, ucell.nat, state_phase);
+            }
         }
     }
     else
@@ -1186,8 +1193,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
     scf_log << "RT SCF threshold = " << std::scientific << std::setprecision(16)
                          << this->scf_thr << (work.ground_state ? " (initial)" : " (propagation)")
                          << std::endl;
+    this->maxniter = (this->totstep > 0 && this->inp_->td_scf_nmax > 0)
+                         ? this->inp_->td_scf_nmax
+                         : this->inp_->scf_nmax;
     this->niter = this->maxniter;
     this->diag_ethr = this->inp_->pw_diag_thr;
+    if (this->inp_->nspin == 4 && this->inp_->dft_plus_u == 1
+        && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt")
+        && this->totstep > 0 && estep == 0)
+    {
+        this->dftu_->spinor_state.reset();
+        std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
+        for (const auto* matrix : this->dmat.dm->get_dmr_vec())
+        {
+            append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
+        }
+        DFTU_LCAO::refresh_spinor(*this->dftu_, *this->dmat.dm, ucell.nat, state_phase);
+    }
     // A cold start, checkpoint replay or response worker does not advance this
     // physical map. An ordinary endpoint and a restored sewing endpoint do.
     const auto& input = *this->inp_;
@@ -1729,9 +1751,60 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     const module_rt::EndpointReaders::Step timing{totstep, TD_info::estep_shift, step.final(),
         use_td_moving_gauge, this->exx_info_.info_global.cal_exx, response_worker, step.defer_fixed, step.next_overwrites};
     auto readers = module_rt::EndpointReaders::plan(input, timing);
+    const bool hg_initial = this->totstep == 0
+        && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt");
+    if (hg_initial)
+    {
+        const bool matched_field
+            = (td_field_manager_->efield_ha() * 2.0 - input.hg_field_ry_bohr()).norm() < 1e-10
+              && td_field_manager_->A_state_ha().norm() < 1e-12
+              && td_field_manager_->A_prop_ha().norm() < 1e-12;
+        if (!matched_field)
+        {
+            ModuleBase::WARNING_QUIT(
+                "HG-RT",
+                "Initial HG RT frame requires A=0 and total E(0) equal to hg_dc_field.");
+        }
+        TD_info::evolve_once = true;
+        this->p_hamilt->refresh(true);
+        this->solve_hg(ucell, 0);
+        this->chr.save_rho_before_sum_band();
+        this->current_density_frame_.electronic_step = 0;
+        this->current_density_frame_.source_A_ha = this->td_field_manager_->A_state_ha();
+        ModuleBase::matrix potential_before;
+        ModuleBase::matrix charge_before;
+        if (readers.capture_scc || readers.native_scc)
+        {
+            potential_before = this->pelec->pot->get_eff_v();
+            charge_before.create(this->inp_->nspin, this->chr.nrxx);
+            for (int spin = 0; spin < this->inp_->nspin; ++spin)
+            {
+                std::copy(this->chr.rho[spin], this->chr.rho[spin] + this->chr.nrxx,
+                          charge_before.c + spin * this->chr.nrxx);
+            }
+        }
+        module_rt::NativeEndpointSccView scc_view{this->pelec->vnew, potential_before, charge_before};
+        const double accepted_at = ac::now();
+        this->commit_rt_endpoint(ucell, 0, this->niter, readers, scc_view, accepted_at, work.io,
+                                 this->psi != nullptr, this->dmat.dm != nullptr);
+        this->deliver_rt_endpoint(ucell, readers, work, predictor);
+        scf_log << std::scientific << std::setprecision(14)
+                << "HG_RT_ACCEPT step 0 drho " << this->drho
+                << " iterations " << this->niter
+                << std::defaultfloat << std::endl;
+        return true;
+    }
     configure_trials(ucell, work, scf_log);
     if (!solve_rt_trials(ucell, istep, work, readers, interval, predictor)) { return false; }
     deliver_rt_endpoint(ucell, readers, work, predictor);
+    if (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt")
+    {
+        scf_log << std::scientific << std::setprecision(14)
+                << "HG_RT_ACCEPT step " << this->totstep
+                << " drho " << this->drho
+                << " iterations " << this->niter
+                << std::defaultfloat << std::endl;
+    }
     return true;
 }
 
@@ -2091,7 +2164,8 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::solve_rt_trials(
     if (!conv_esolver)
     {
         scf_log.flush();
-        if (input.td_kpoint_symmetry || input.td_fixed_sewing_frame || input.shg_imag_time)
+        if (input.td_kpoint_symmetry || input.td_fixed_sewing_frame || input.shg_imag_time
+            || input.scf_algorithm == "hg_rt")
         {
             throw std::runtime_error("Restricted RT SCF did not converge; refusing to advance an unaccepted endpoint");
         }
@@ -3440,8 +3514,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
 #endif
 
     const bool onsite_dftu = readers.onsite;
+    const bool hg_spinor_u = this->inp_->nspin == 4 && this->inp_->dft_plus_u == 1
+        && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt");
     route.mark(5);
-    if (onsite_dftu)
+    if (onsite_dftu || (hg_spinor_u && istep > 0))
     {
         // The preceding H(R) used the previous SCF input DMR. Project the
         // converged endpoint DMR before the H/S history and observables are
@@ -4431,6 +4507,11 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
                 append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
             }
             this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
+            if (this->inp_->nspin == 4 && this->inp_->dft_plus_u == 1
+                && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt"))
+            {
+                DFTU_LCAO::refresh_spinor(*this->dftu_, *this->dmat.dm, ucell.nat, state_phase);
+            }
         }
         else
         {

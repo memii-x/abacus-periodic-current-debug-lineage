@@ -69,6 +69,8 @@ if(ENABLE_LCAO)
         td_moving_gauge.cpp
         force_rt_overlap.cpp
         force_rt_overlap_kernel.cpp
+        hg_field_mesh.cpp
+        hg_fft_it.cpp
     )
 
     if(USE_CUDA)

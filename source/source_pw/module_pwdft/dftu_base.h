@@ -18,6 +18,11 @@ class Charge_Mixing;
 
 class DFTUTest;
 
+namespace DFTU_LCAO
+{
+struct SpinorState;
+}
+
 class Plus_U_Base
 {
   friend class DFTUTest;
@@ -134,6 +139,9 @@ class Plus_U_Base
     std::vector<std::complex<double>>& get_uterm_mat() { return uterm_mat; }
     const std::vector<std::complex<double>>& get_uterm_mat() const { return uterm_mat; }
     double& energy_ref() { return energy_u; }
+
+    /// Optional spinor Hubbard state; null preserves the existing Pauli path.
+    std::shared_ptr<DFTU_LCAO::SpinorState> spinor_state;
 
   private:
     // --- State flags ---

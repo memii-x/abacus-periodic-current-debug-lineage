@@ -6,6 +6,7 @@
 #include "source_io/module_hs/pos_op_mat.h"
 #include "source_lcao/module_ri/abfs_vector3_order.h"
 
+#include <functional>
 #include <map>
 // Class to store TDDFT infos, mainly for periodic system.
 class TD_info
@@ -82,6 +83,9 @@ class TD_info
 
     //r_calculator
     Position_op r_calculator;
+
+    // Optional callback to fold the static hybrid-gauge dipole operator HR_fixed to k-space.
+    std::function<void(const ModuleBase::Vector3<double>&, std::complex<double>*, int)> fold_dipole;
 
   private:
     /// @brief lattice vectors, used to calculate the extra phase for hybrid gauge

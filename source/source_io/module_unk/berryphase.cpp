@@ -440,26 +440,107 @@ void berryphase::Berry_Phase(const UnitCell& ucell,
 
     if (rt_step_ >= 0) { rt_string_phases_[direction - 1] = phik; }
 
-    if (PARAM.inp.nspin == 1)
+    if (inp.nspin == 1)
     {
         pdl_elec_tot = 2 * phik_ave;
     }
-    else if (PARAM.inp.nspin == 2 || PARAM.inp.nspin == 4)
+    else if (inp.nspin == 2 || inp.nspin == 4)
     {
         pdl_elec_tot = phik_ave;
     }
 
-    if (PARAM.inp.nspin == 1) // remap to [-1,1]
+    if (inp.nspin == 1) // remap to [-1,1]
     {
         pdl_elec_tot = pdl_elec_tot - 2.0 * round(pdl_elec_tot / 2.0);
         mod_elec_tot = 2;
     }
-    else if (PARAM.inp.nspin == 2 || PARAM.inp.nspin == 4) // remap to [-0.5,0.5]
+    else if (inp.nspin == 2 || inp.nspin == 4) // remap to [-0.5,0.5]
     {
         pdl_elec_tot = pdl_elec_tot - 1.0 * round(pdl_elec_tot / 1.0);
         mod_elec_tot = 1;
     }
 
+}
+
+void berryphase::Berry_Phase(const UnitCell& ucell,
+                             int nbands,
+                             double& pdl_elec_tot,
+                             int& mod_elec_tot,
+                             const int npwx,
+                             const psi::Psi<std::complex<double>>* psi_in,
+                             const ModulePW::PW_Basis* rhopw,
+                             const ModulePW::PW_Basis_K* wfcpw,
+                             const K_Vectors& kv,
+                             int nbands_down)
+{
+    if (nbands_down < 0)
+    {
+        Berry_Phase(ucell, nbands, pdl_elec_tot, mod_elec_tot, npwx, psi_in, rhopw, wfcpw, kv);
+        return;
+    }
+    const int strings = total_string / 2;
+    if (PARAM.inp.static_hg())
+    {
+        // Unwrap each conserved spin channel before combining the polarizations.
+        double sum = 0.0;
+        for (int spin = 0; spin < 2; ++spin)
+        {
+            const int count = spin == 0 ? nbands : nbands_down;
+            if (count == 0)
+            {
+                continue;
+            }
+            std::vector<std::complex<double>> phases(strings);
+            std::complex<double> mean{};
+            for (int j = 0; j < strings; ++j)
+            {
+                const double phase = stringPhase(ucell, j + spin * strings, count, npwx, psi_in, rhopw, wfcpw, kv);
+                phases[j] = std::polar(1.0, phase);
+                mean += phases[j] / double(strings);
+            }
+            if (!(std::abs(mean) > 0.2))
+            {
+                ModuleBase::WARNING_QUIT("HG links", "Ambiguous spin-resolved Berry phase");
+            }
+            for (const auto& z : phases)
+            {
+                const double delta = std::arg(z * std::conj(mean));
+                if (!(std::abs(delta) < 0.8 * ModuleBase::PI))
+                {
+                    ModuleBase::WARNING_QUIT("HG links", "Spin-resolved Berry phase near a cut");
+                }
+                sum += (std::arg(mean) + delta) / (ModuleBase::TWO_PI * strings);
+            }
+        }
+        pdl_elec_tot = sum - std::round(sum);
+        mod_elec_tot = 1;
+        return;
+    }
+    std::complex<double> cave = 0.0;
+    std::vector<double> phik(strings);
+    std::vector<std::complex<double>> cphik(strings);
+    const double weight = 1.0 / strings;
+    for (int istring = 0; istring < strings; ++istring)
+    {
+        phik[istring] = nbands > 0 ? stringPhase(ucell, istring, nbands, npwx, psi_in, rhopw, wfcpw, kv) : 0.0;
+        if (nbands_down > 0)
+        {
+            phik[istring] += stringPhase(ucell, istring + strings, nbands_down, npwx, psi_in, rhopw, wfcpw, kv);
+        }
+        cphik[istring] = std::complex<double>(cos(phik[istring]), sin(phik[istring]));
+        cave += weight * cphik[istring];
+    }
+    const double theta0 = atan2(cave.imag(), cave.real());
+    double phik_ave = 0.0;
+    for (int istring = 0; istring < strings; ++istring)
+    {
+        cphik[istring] = cphik[istring] / cave;
+        const double dtheta = atan2(cphik[istring].imag(), cphik[istring].real());
+        phik[istring] = (theta0 + dtheta) / (2 * ModuleBase::PI);
+        phik_ave += weight * phik[istring];
+    }
+    pdl_elec_tot = phik_ave - std::round(phik_ave);
+    mod_elec_tot = 1;
 }
 
 void berryphase::Macroscopic_polarization(const UnitCell& ucell,

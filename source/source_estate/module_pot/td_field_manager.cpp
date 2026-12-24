@@ -98,7 +98,7 @@ void TDFieldManager::sample_field(const int step)
     current_step_ = step;
     active_ = enabled_ && step >= start_step_ && step <= end_step_;
     std::fill(field_vals_ha_.begin(), field_vals_ha_.end(), 0.0);
-    efield_ha_.set(0.0, 0.0, 0.0);
+    efield_ha_ = bias_ha_;
     if (!active_)
     {
         return;
@@ -153,6 +153,7 @@ void TDFieldManager::advance_interval(const int left_step, const int sample_step
         ModuleBase::WARNING_QUIT("TDFieldManager::prepare_interval", "Invalid field interval sequence.");
     }
     A_left_ha_ = A_right_ha_;
+    A_right_ha_ -= bias_ha_ * dt_ha_;
     if (A_samples_ha_.empty() && enabled_ && activation_step >= start_step_ && activation_step <= end_step_)
     {
         for (const TDField& field: fields_)
@@ -433,14 +434,18 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
         fields.push_back(TDField(input.td_vext_dire.at(field_index) - 1, std::move(profile), subdivisions));
     }
 
-    return std::shared_ptr<TDFieldManager>(new TDFieldManager(input.td_vext,
-                                                              input.td_stype,
-                                                              input.td_tstart,
-                                                              input.td_tend,
-                                                              dt,
-                                                              input.td_lcut1,
-                                                              input.td_lcut2,
-                                                              std::move(fields)));
+    const int gauge = input.static_hg() ? 2 : input.td_stype;
+    std::shared_ptr<TDFieldManager> manager(new TDFieldManager(input.td_vext,
+                                                               gauge,
+                                                               input.td_tstart,
+                                                               input.td_tend,
+                                                               dt,
+                                                               input.td_lcut1,
+                                                               input.td_lcut2,
+                                                               std::move(fields)));
+    manager->static_hg_ = input.static_hg();
+    manager->bias_ha_ = input.hg_field_ry_bohr() * 0.5;
+    return manager;
 }
 
 } // namespace elecstate

@@ -1,0 +1,801 @@
+#if defined(__MPI) && defined(__MKL)
+#include "source_base/parallel_reduce.h"
+#include "source_base/parallel_common.h"
+#include "source_base/tool_quit.h"
+#include "hg_fft_it.h"
+
+#include <mkl_cblas.h>
+#include <mkl_dfti.h>
+#include <mkl_lapacke.h>
+#include <mpi.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+
+namespace hg_fft
+{
+using Matrix = std::vector<Z>;
+static const Z one(1., 0.);
+static const Z zero(0., 0.);
+
+static void fail(const std::string &message) { ModuleBase::WARNING_QUIT("HG_FFT", message); }
+
+Options options(const std::string &init_chg, const std::string &init_wfc)
+{
+    Options o;
+    // Only an unambiguous single native file request selects the new path.
+    Restart restart = Restart::none;
+    if (init_chg == "file" && init_wfc != "file")
+    {
+        restart = Restart::charge;
+    }
+    if (init_chg == "atomic" && init_wfc == "file")
+    {
+        restart = Restart::wavefunction;
+    }
+    int rank = 0;
+    int present = 0;
+    int start = static_cast<int>(restart == Restart::none ? Start::scf : Start::direct);
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    if (rank == 0)
+    {
+        std::ifstream in("HG_FFT");
+        if (in)
+        {
+            present = 1;
+            std::string extra;
+            if (!(in >> o.field_va >> o.step >> o.tolerance >> o.limit) || (in >> extra) ||
+                !std::isfinite(o.field_va) || !(o.step > 0 && o.step <= 1) || !(o.tolerance > 0 && o.tolerance < 1) ||
+                o.limit < 1)
+            {
+                fail("HG_FFT expects Fz[V/Angstrom] step residual_tol[Ry] max_iterations");
+            }
+        }
+        std::ifstream mode("HG_INIT");
+        if (mode)
+        {
+            std::string word;
+            std::string extra;
+            if (!present || !(mode >> word))
+            {
+                fail("HG_INIT expects a mode and an HG_FFT input");
+            }
+            if (word == "direct")
+            {
+                start = static_cast<int>(Start::direct);
+            }
+            else if (word == "zero_charge")
+            {
+                start = static_cast<int>(Start::zero_charge);
+            }
+            else if (word == "zero_it")
+            {
+                start = static_cast<int>(Start::zero_it);
+            }
+            else if (word == "scf_only")
+            {
+                start = static_cast<int>(Start::scf_only);
+            }
+            else if (word == "reuse_zero")
+            {
+                start = static_cast<int>(Start::reuse_zero);
+                if (!(mode >> o.zero_directory >> o.system_key) || o.system_key.size() != 64 ||
+                    o.system_key.find_first_not_of("0123456789abcdef") != std::string::npos)
+                {
+                    fail("reuse_zero expects the native WFC directory and the input SHA256");
+                }
+            }
+            else if (word != "scf")
+            {
+                fail("unknown HG_INIT mode");
+            }
+            if (mode >> extra)
+            {
+                fail("unexpected trailing HG_INIT data");
+            }
+        }
+    }
+    Parallel_Common::bcast_int(present);
+    o.enabled = present != 0;
+    if (o.enabled)
+    {
+        Parallel_Common::bcast_double(o.field_va);
+        Parallel_Common::bcast_double(o.step);
+        Parallel_Common::bcast_double(o.tolerance);
+        Parallel_Common::bcast_int(o.limit);
+        Parallel_Common::bcast_int(start);
+        o.start = static_cast<Start>(start);
+        if (o.start == Start::direct || o.start == Start::zero_charge)
+        {
+            o.restart = restart;
+        }
+        if (o.start == Start::reuse_zero)
+        {
+            // All processes participate in the same validated archive read.
+            for (std::string *s : {&o.zero_directory, &o.system_key})
+            {
+                int size = static_cast<int>(s->size());
+                Parallel_Common::bcast_int(size);
+                s->resize(size);
+                Parallel_Common::bcast_char(&(*s)[0], size);
+            }
+        }
+    }
+    return o;
+}
+
+// op(A) [m,k] times op(B) [k,n]. All dense operations use the configured MKL integer ABI.
+static Matrix product(
+    int m,
+    int n,
+    int k,
+    const Z *a,
+    const Z *b,
+    bool adj_a = false,
+    bool adj_b = false)
+{
+    Matrix c(static_cast<size_t>(m) * n);
+    cblas_zgemm(
+        CblasColMajor, adj_a ? CblasConjTrans : CblasNoTrans, adj_b ? CblasConjTrans : CblasNoTrans, m, n, k, &one, a,
+        adj_a ? k : m, b, adj_b ? n : k, &zero, c.data(), m);
+    return c;
+}
+
+static void horizontal(
+    int n,
+    int o,
+    const Z *c,
+    const Z *sc,
+    Matrix &x)
+{
+    Matrix overlap = product(o, o, n, sc, x.data(), true);
+    Matrix component = product(n, o, o, c, overlap.data());
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        x[i] -= component[i];
+    }
+}
+
+static bool try_retract(
+    int n,
+    int bands,
+    Z *c,
+    const Z *s,
+    double &err)
+{
+    Matrix sc = product(n, bands, n, s, c);
+    Matrix gram = product(bands, bands, n, c, sc.data(), true);
+    if (LAPACKE_zpotrf(LAPACK_COL_MAJOR, 'U', bands, reinterpret_cast<lapack_complex_double *>(gram.data()), bands))
+    {
+        return false;
+    }
+    // The occupied columns come first. Upper-triangular QR preserves their span.
+    cblas_ztrsm(
+        CblasColMajor, CblasRight, CblasUpper, CblasNoTrans, CblasNonUnit, n, bands, &one, gram.data(), bands, c, n);
+    sc = product(n, bands, n, s, c);
+    gram = product(bands, bands, n, c, sc.data(), true);
+    err = 0.;
+    for (int j = 0; j < bands; ++j)
+    {
+        for (int i = 0; i < bands; ++i)
+        {
+            const double diff = std::abs(gram[i + j * bands] - double(i == j));
+            if (!std::isfinite(diff))
+            {
+                return false;
+            }
+            err = std::max(err, diff);
+        }
+    }
+    return err <= 1e-7;
+}
+
+static double retract(
+    int n,
+    int bands,
+    Z *c,
+    const Z *s)
+{
+    double err = 0.;
+    if (!try_retract(n, bands, c, s, err))
+    {
+        fail("S-orthogonality lost during retraction");
+    }
+    return err;
+}
+
+struct Reference
+{
+    Matrix v;
+    std::vector<double> e;
+    void initialize(int n, const Z *h, const Z *s)
+    {
+        // The Hermitian part is ONLY a frozen preconditioner. The residual
+        // below always uses the full H_HG, including its anti-Hermitian part.
+        v.resize(static_cast<size_t>(n) * n);
+        e.resize(n);
+        for (int j = 0; j < n; ++j)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                v[i + static_cast<size_t>(j) * n] = 0.5 * (h[i + static_cast<size_t>(j) * n] + std::conj(h[j + static_cast<size_t>(i) * n]));
+            }
+        }
+        Matrix metric(s, s + static_cast<size_t>(n) * n);
+        if (LAPACKE_zhegv(
+                LAPACK_COL_MAJOR, 1, 'V', 'U', n, reinterpret_cast<lapack_complex_double *>(v.data()), n,
+                reinterpret_cast<lapack_complex_double *>(metric.data()), n, e.data()))
+        {
+            fail("generalized eigensystem for the reference metric failed");
+        }
+    }
+};
+
+void seed_orbitals(
+    int n,
+    int bands,
+    int nk,
+    const Pull &pull,
+    const Push &push,
+    bool reuse)
+{
+    int rank = 0;
+    int ranks = 1;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+    const size_t nn = static_cast<size_t>(n) * n;
+    const size_t nb = static_cast<size_t>(n) * bands;
+    const size_t length = 2 * nn + (reuse ? nb : 0);
+    if (bands < 1 || bands > n || length > static_cast<size_t>(std::numeric_limits<int>::max()))
+    {
+        fail("invalid cold seed matrix dimensions");
+    }
+    Matrix local(length);
+    Matrix global(length);
+    Matrix c(nb);
+    std::vector<double> eigenvalues(bands);
+    Reference eig;
+    for (int k = 0; k < nk; ++k)
+    {
+        const int owner = k % ranks;
+        std::fill(local.begin(), local.end(), zero);
+        pull(k, local.data(), local.data() + nn, reuse ? local.data() + 2 * nn : nullptr);
+        MPI_Reduce(
+            local.data(), global.data(), static_cast<int>(local.size()), MPI_CXX_DOUBLE_COMPLEX, MPI_SUM, owner, MPI_COMM_WORLD);
+        if (rank == owner)
+        {
+            if (reuse)
+            {
+                std::copy_n(global.data() + 2 * nn, nb, c.data());
+                retract(n, bands, c.data(), global.data() + nn);
+                const Matrix hc = product(n, bands, n, global.data(), c.data());
+                for (int j = 0; j < bands; ++j)
+                {
+                    eigenvalues[j] = 0.;
+                    for (int i = 0; i < n; ++i)
+                    {
+                        eigenvalues[j] += std::real(std::conj(c[i + static_cast<size_t>(n) * j]) * hc[i + static_cast<size_t>(n) * j]);
+                    }
+                }
+            }
+            else
+            {
+                eig.initialize(n, global.data(), global.data() + nn);
+                std::copy_n(eig.v.data(), nb, c.data());
+                std::copy_n(eig.e.data(), bands, eigenvalues.data());
+            }
+        }
+        MPI_Bcast(c.data(), static_cast<int>(nb), MPI_CXX_DOUBLE_COMPLEX, owner, MPI_COMM_WORLD);
+        MPI_Bcast(eigenvalues.data(), bands, MPI_DOUBLE, owner, MPI_COMM_WORLD);
+        push(k, c.data(), eigenvalues.data());
+    }
+}
+
+class StringFFT
+{
+    DFTI_DESCRIPTOR_HANDLE handle = nullptr;
+    int nz;
+    size_t block;
+    std::vector<double> modes;
+    static void check(MKL_LONG status)
+    {
+        if (status)
+        {
+            fail(DftiErrorMessage(status));
+        }
+    }
+
+  public:
+    StringFFT(int length, int n, const std::vector<double> &centers = {})
+        : nz(length), block(static_cast<size_t>(n) * n)
+    {
+        if (!centers.empty())
+        {
+            if (centers.size() != static_cast<size_t>(n))
+            {
+                fail("AO center and projector dimensions differ");
+            }
+            modes.resize(static_cast<size_t>(nz) * block);
+            for (int z = 0; z < nz; ++z)
+            {
+                for (int j = 0; j < n; ++j)
+                {
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const double m = std::remainder(z - (centers[i] - centers[j]), double(nz));
+                        modes[z * block + i + static_cast<size_t>(n) * j] = std::abs(2 * std::abs(m) - nz) < 1e-10 ? 0. : m;
+                    }
+                }
+            }
+        }
+        MKL_LONG strides[2] = {0, static_cast<MKL_LONG>(block)};
+        check(DftiCreateDescriptor(&handle, DFTI_DOUBLE, DFTI_COMPLEX, 1, static_cast<MKL_LONG>(nz)));
+        check(DftiSetValue(handle, DFTI_NUMBER_OF_TRANSFORMS, static_cast<MKL_LONG>(block)));
+        check(DftiSetValue(handle, DFTI_INPUT_STRIDES, strides));
+        check(DftiSetValue(handle, DFTI_OUTPUT_STRIDES, strides));
+        check(DftiSetValue(handle, DFTI_INPUT_DISTANCE, static_cast<MKL_LONG>(1)));
+        check(DftiSetValue(handle, DFTI_OUTPUT_DISTANCE, static_cast<MKL_LONG>(1)));
+        check(DftiSetValue(handle, DFTI_BACKWARD_SCALE, 1. / nz));
+        check(DftiCommitDescriptor(handle));
+    }
+    ~StringFFT() { DftiFreeDescriptor(&handle); }
+    void differentiate(Matrix &p, double az)
+    {
+        check(DftiComputeForward(handle, p.data()));
+        for (int z = 0; z < nz; ++z)
+        {
+            int mode = z <= nz / 2 ? z : z - nz;
+            if (2 * z == nz)
+            {
+                mode = 0; // symmetric Nyquist convention on an even grid
+            }
+            const Z multiplier(0., mode * az);
+            if (modes.empty())
+            {
+                for (size_t a = 0; a < block; ++a)
+                {
+                    p[z * block + a] *= multiplier;
+                }
+            }
+            else
+            {
+                for (size_t a = 0; a < block; ++a)
+                {
+                    p[z * block + a] *= Z(0., az * modes[z * block + a]);
+                }
+            }
+        }
+        check(DftiComputeBackward(handle, p.data()));
+    }
+};
+
+// One simultaneous update of the occupied block at k. The sampled projector is
+// C(C^dag S), not the Hermitian density kernel CC^dag.
+static double advance(
+    const Options &opt,
+    int n,
+    int o,
+    int b,
+    const Z *h,
+    const Z *s,
+    Z *c,
+    const Z *derivative,
+    double field,
+    Reference &ref,
+    double *ek,
+    double &ortho,
+    bool update)
+{
+    if (ref.e.empty())
+    {
+        ref.initialize(n, h, s);
+    }
+    const Z *v = ref.v.data();
+    const auto &eigen = ref.e;
+    Matrix sc = product(n, o, n, s, c);
+    if (!update)
+    {
+        // A small projected gradient alone cannot detect a zero or rescaled occupied block.
+        const Matrix all_sc = product(n, b, n, s, c);
+        const Matrix gram = product(b, b, n, c, all_sc.data(), true);
+        for (int j = 0; j < b; ++j)
+        {
+            for (int i = 0; i < b; ++i)
+            {
+                const double err = std::abs(gram[i + j * b] - Z(i == j ? 1. : 0., 0.));
+                if (!(err < 1.e-7))
+                {
+                    fail("Invalid band S metric at the stationary endpoint");
+                }
+            }
+        }
+    }
+    Matrix hc = product(n, o, n, h, c);
+    Matrix rhs = product(n, o, n, v, hc.data(), true);
+    Matrix r = product(n, o, n, v, rhs.data()); // VV^dag = S^-1
+    if (derivative)
+    {
+        const Matrix transport = product(n, o, n, derivative, c);
+        for (size_t i = 0; i < r.size(); ++i)
+        {
+            r[i] += Z(0., field) * transport[i];
+        }
+    }
+    horizontal(n, o, c, sc.data(), r);
+    Matrix sr = product(n, o, n, s, r.data());
+    double norm2 = 0.;
+    for (size_t i = 0; i < r.size(); ++i)
+    {
+        norm2 += std::real(std::conj(r[i]) * sr[i]);
+    }
+    if (!std::isfinite(norm2) || norm2 < -1e-18)
+    {
+        fail("non-finite or negative residual norm");
+    }
+    const double residual = std::sqrt(std::max(0., norm2) / o);
+    if (!update)
+    {
+        return residual;
+    }
+    if (residual > opt.tolerance)
+    {
+        Matrix direction = product(n, o, n, v, sr.data(), true);
+        for (int col = 0; col < o; ++col)
+        {
+            for (int a = 0; a < n; ++a)
+            {
+                direction[a + static_cast<size_t>(col) * n] /= std::max(0.08, std::abs(eigen[a] - ref.e[col]));
+            }
+        }
+        Matrix delta = product(n, o, n, v, direction.data());
+        horizontal(n, o, c, sc.data(), delta);
+        Matrix sdelta = product(n, o, n, s, delta.data());
+        double dnorm2 = 0.;
+        for (size_t i = 0; i < delta.size(); ++i)
+        {
+            dnorm2 += std::real(std::conj(delta[i]) * sdelta[i]);
+        }
+        if (!std::isfinite(dnorm2) || dnorm2 < -1e-18)
+        {
+            fail("non-finite orbital step norm");
+        }
+        const double dnorm = std::sqrt(std::max(0., dnorm2) / o);
+        constexpr double max_orbital_step = 0.35;
+        double eff_step = opt.step;
+        if (dnorm > 0. && eff_step * dnorm > max_orbital_step)
+        {
+            eff_step = max_orbital_step / dnorm;
+        }
+        const Matrix c_base(c, c + static_cast<size_t>(n) * b);
+        Matrix c_trial(static_cast<size_t>(n) * b);
+        double trial_err = 0.;
+        bool retracted = false;
+        for (int attempt = 0; attempt < 8; ++attempt)
+        {
+            c_trial = c_base;
+            for (size_t i = 0; i < delta.size(); ++i)
+            {
+                c_trial[i] -= eff_step * delta[i];
+            }
+            if (try_retract(n, b, c_trial.data(), s, trial_err))
+            {
+                std::copy(c_trial.begin(), c_trial.end(), c);
+                ortho = std::max(ortho, trial_err);
+                retracted = true;
+                break;
+            }
+            eff_step *= 0.5;
+        }
+        if (!retracted)
+        {
+            fail("S-orthogonality lost after adaptive retraction halving");
+        }
+    }
+    else
+    {
+        ortho = std::max(ortho, retract(n, b, c, s));
+    }
+    Matrix energies = product(n, b, n, h, c);
+    for (int j = 0; j < b; ++j)
+    {
+        ek[j] = 0.;
+        for (int i = 0; i < n; ++i)
+        {
+            ek[j] += std::real(std::conj(c[i + static_cast<size_t>(n) * j]) * energies[i + static_cast<size_t>(n) * j]);
+        }
+    }
+    return residual;
+}
+
+// Collect the other directional derivatives from the same occupied projector,
+// before any primary string changes its orbitals. Keep only locally needed blocks.
+static void add_direction(
+    const Direction &axis,
+    int n,
+    int o,
+    int b,
+    const Pull &pull,
+    int rank,
+    int ranks,
+    std::vector<Matrix> &extra)
+{
+    const int m = static_cast<int>(axis.lines.at(0).size());
+    const size_t nn = static_cast<size_t>(n) * n;
+    const size_t nb = static_cast<size_t>(n) * b;
+    const size_t block = nn + nb;
+    if (static_cast<size_t>(m) * block > static_cast<size_t>(std::numeric_limits<int>::max()))
+    {
+        fail("transverse string exceeds MPI count");
+    }
+    Matrix local(static_cast<size_t>(m) * block);
+    Matrix gathered(static_cast<size_t>(m) * block);
+    Matrix derivative(static_cast<size_t>(m) * nn);
+    StringFFT fft(m, n, axis.ao_centers);
+    for (size_t row = 0; row < axis.lines.size(); ++row)
+    {
+        const int owner = static_cast<int>(row % ranks);
+        std::fill(local.begin(), local.end(), zero);
+        for (int j = 0; j < m; ++j)
+        {
+            Z *buf = local.data() + j * block;
+            pull(axis.lines[row][j], nullptr, buf, buf + nn);
+        }
+        MPI_Reduce(
+            local.data(), gathered.data(), static_cast<int>(local.size()), MPI_CXX_DOUBLE_COMPLEX, MPI_SUM, owner, MPI_COMM_WORLD);
+        if (rank == owner)
+        {
+            for (int j = 0; j < m; ++j)
+            {
+                const Z *s = gathered.data() + j * block;
+                const Z *c = s + nn;
+                Matrix sc = product(n, o, n, s, c);
+                Matrix p = product(n, n, o, c, sc.data(), false, true);
+                std::copy(p.begin(), p.end(), derivative.begin() + j * nn);
+            }
+            fft.differentiate(derivative, axis.projected_length);
+        }
+        MPI_Bcast(derivative.data(), static_cast<int>(derivative.size()), MPI_CXX_DOUBLE_COMPLEX, owner, MPI_COMM_WORLD);
+        for (int j = 0; j < m; ++j)
+        {
+            auto &out = extra.at(axis.lines[row][j]);
+            for (size_t i = 0; i < out.size(); ++i)
+            {
+                out[i] += derivative[j * nn + i];
+            }
+        }
+    }
+}
+
+struct Sweep::Data
+{
+    Options opt;
+    int n = 0;
+    int o = 0;
+    int b = 0;
+    int rank = 0;
+    int ranks = 1;
+    int nz = 0;
+    size_t nn = 0;
+    size_t nb = 0;
+    size_t stride = 0;
+    size_t work_count = 0;
+    Strings strings;
+    std::vector<Direction> other;
+    double az = 0.;
+    double field = 0.;
+    std::vector<Reference> reference;
+    Matrix local;
+    Matrix global;
+    Matrix derivative;
+    Matrix coeff;
+    std::vector<double> energies;
+    std::unique_ptr<StringFFT> fft;
+    std::vector<Matrix> extra;
+
+    SweepResult step(const Pull &pull, const Push &push, bool update);
+};
+
+Sweep::Sweep(
+    const Options &opt,
+    int n,
+    int o,
+    int b,
+    const Strings &strings,
+    double az,
+    double field,
+    const std::vector<Direction> &other,
+    std::ostream &log)
+    : data_(new Data{})
+{
+    (void)log;
+    auto &d = *data_;
+    d.opt = opt;
+    d.n = n;
+    d.o = o;
+    d.b = b;
+    d.strings = strings;
+    d.az = az;
+    d.field = field;
+    d.other = other;
+    MPI_Comm_rank(MPI_COMM_WORLD, &d.rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &d.ranks);
+    d.nz = static_cast<int>(strings.at(0).size());
+    d.nn = static_cast<size_t>(n) * n;
+    d.nb = static_cast<size_t>(n) * b;
+    d.stride = 2 * d.nn + d.nb;
+    if (d.stride * d.nz > static_cast<size_t>(std::numeric_limits<int>::max()))
+    {
+        fail("string exceeds MPI vector count");
+    }
+    d.work_count = strings.size();
+    d.reference.resize(d.work_count * d.nz);
+    d.local.resize(d.stride * d.nz);
+    d.global.resize(d.local.size());
+    d.coeff.resize(d.nb * d.nz);
+    d.energies.resize(static_cast<size_t>(b) * d.nz);
+    if (field != 0.)
+    {
+        d.fft.reset(new StringFFT(d.nz, n, opt.fft_centers));
+        d.derivative.resize(d.nn * d.nz);
+    }
+    if (!other.empty())
+    {
+        d.extra.resize(strings.size() * d.nz);
+        for (size_t work = static_cast<size_t>(d.rank); work < d.work_count; work += static_cast<size_t>(d.ranks))
+        {
+            for (int k : strings[work])
+            {
+                d.extra.at(k).resize(d.nn);
+            }
+        }
+    }
+}
+
+Sweep::~Sweep() = default;
+void Sweep::set_step(double step)
+{
+    if (step > 0. && std::isfinite(step))
+    {
+        data_->opt.step = step;
+    }
+}
+SweepResult Sweep::step(const Pull &pull, const Push &push, bool update) { return data_->step(pull, push, update); }
+
+SweepResult Sweep::Data::step(const Pull &pull, const Push &push, bool update)
+{
+    double errors[2] = {0., 0.};
+    for (auto &block : extra)
+    {
+        std::fill(block.begin(), block.end(), zero);
+    }
+    for (const auto &direction : other)
+    {
+        add_direction(direction, n, o, b, pull, rank, ranks, extra);
+    }
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        const size_t line = work;
+        const int count = nz;
+        const int owner = static_cast<int>(work % ranks);
+        const size_t packed_size = static_cast<size_t>(count) * stride;
+        std::fill_n(local.data(), packed_size, zero);
+        for (int j = 0; j < count; ++j)
+        {
+            Z *buf = local.data() + j * stride;
+            pull(strings[line][j], buf, buf + nn, buf + 2 * nn);
+        }
+        MPI_Reduce(
+            local.data(), global.data(), static_cast<int>(packed_size), MPI_CXX_DOUBLE_COMPLEX, MPI_SUM, owner, MPI_COMM_WORLD);
+        if (rank == owner)
+        {
+            if (fft)
+            {
+                for (int j = 0; j < count; ++j)
+                {
+                    const Z *s = global.data() + j * stride + nn;
+                    const Z *c = s + nn;
+                    const Matrix sc = product(n, o, n, s, c);
+                    cblas_zgemm(
+                        CblasColMajor, CblasNoTrans, CblasConjTrans, n, n, o, &one, c, n, sc.data(), n, &zero,
+                        derivative.data() + j * nn, n);
+                }
+                fft->differentiate(derivative, az);
+            }
+            for (int j = 0; j < count; ++j)
+            {
+                if (!other.empty())
+                {
+                    const auto &transverse = extra.at(strings[line][j]);
+                    for (size_t i = 0; i < nn; ++i)
+                    {
+                        derivative[j * nn + i] += transverse[i];
+                    }
+                }
+                Z *h = global.data() + j * stride;
+                Z *c = h + 2 * nn;
+                errors[0] = std::max(
+                    errors[0], advance(
+                                   opt, n, o, b, h, h + nn, c, fft ? derivative.data() + j * nn : nullptr, field,
+                                   reference[work * nz + j], energies.data() + j * b, errors[1], update));
+                if (update)
+                {
+                    std::copy_n(c, nb, coeff.data() + j * nb);
+                }
+            }
+        }
+        if (!update)
+        {
+            continue;
+        }
+        MPI_Bcast(coeff.data(), static_cast<int>(count * nb), MPI_CXX_DOUBLE_COMPLEX, owner, MPI_COMM_WORLD);
+        MPI_Bcast(energies.data(), count * b, MPI_DOUBLE, owner, MPI_COMM_WORLD);
+        for (int j = 0; j < count; ++j)
+        {
+            const auto *c = coeff.data() + j * nb;
+            const auto *ek = energies.data() + j * b;
+            push(strings[line][j], c, ek);
+        }
+    }
+    Parallel_Reduce::reduce_max(errors[0]);
+    Parallel_Reduce::reduce_max(errors[1]);
+    return {errors[0], errors[1]};
+}
+
+void relax(
+    const Options &opt,
+    int n,
+    int o,
+    int b,
+    const Strings &strings,
+    double az,
+    double field,
+    double density_tol,
+    const Pull &pull,
+    const Push &push,
+    const UpdateDensity &update_density,
+    std::ostream &log,
+    const std::vector<Direction> &other,
+    bool recertify)
+{
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    Sweep sweep(opt, n, o, b, strings, az, field, other, log);
+    bool previous_pass = false;
+    const double start = MPI_Wtime();
+    for (int iter = 1; iter <= opt.limit; ++iter)
+    {
+        const SweepResult result = sweep.step(pull, push, true);
+        const double drho = update_density();
+        if (!std::isfinite(drho))
+        {
+            fail("non-finite charge residual");
+        }
+        if (rank == 0)
+        {
+            log << std::scientific << std::setprecision(10) << "HG_FFT_ITER " << iter << " max_rms_R_Ry "
+                << result.residual << " drho " << drho << " max_orth " << result.orthogonality << " seconds "
+                << MPI_Wtime() - start << std::endl;
+        }
+        const bool pass = result.residual <= opt.tolerance && drho <= density_tol;
+        if (pass && (!recertify || previous_pass))
+        {
+            if (rank == 0)
+            {
+                log << "HG_FFT_CONVERGED " << iter << " seconds " << MPI_Wtime() - start << std::endl;
+            }
+            return;
+        }
+        previous_pass = pass;
+    }
+    fail("iteration limit reached before both orbital and density tolerances");
+}
+} // namespace hg_fft
+
+#endif

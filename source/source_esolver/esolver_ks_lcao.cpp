@@ -40,6 +40,8 @@
 #include "source_io/module_output/print_info.h"
 #include "source_lcao/rho_tau_lcao.h" // mohan add 20251024
 #include "source_lcao/module_rt/td_info.h" // TD_info for init_dm config
+#include "source_estate/module_pot/h_tddft_pw.h"
+#include "source_estate/module_pot/td_field_manager.h"
 #include "source_lcao/lcao_set.h" // mohan add 20251111
 #include "source_psi/setup_psi.h" // use Setup_Psi for deallocate_psi
 
@@ -57,9 +59,10 @@ ESolver_KS_LCAO<TK, TR>::ESolver_KS_LCAO()
 template <typename TK, typename TR>
 ESolver_KS_LCAO<TK, TR>::~ESolver_KS_LCAO()
 {
-    //****************************************************
-    // do not add any codes in this deconstructor funcion
-    //****************************************************
+    if (this->hg_geometry_ && TD_info::td_vel_op == this->hg_geometry_.get())
+    {
+        TD_info::td_vel_op = nullptr;
+    }
     Setup_Psi<TK>::deallocate_psi(this->psi);
 }
 
@@ -134,6 +137,13 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
         rdmft_solver.init(this->pv, ucell,
           this->gd, this->kv, *(this->pelec), this->orb_,
           two_center_bundle_, inp.dft_functional, inp.rdmft_power_alpha, this->exx_info_);
+    }
+
+    if (inp.static_hg())
+    {
+        this->hg_field_ = elecstate::create_td_field_manager(inp);
+        this->hg_field_->prepare_sample(0);
+        elecstate::H_TDDFT_pw::set_field_state(*this->hg_field_);
     }
 
     ModuleBase::timer::end("ESolver_KS_LCAO", "before_all_runners");
@@ -240,6 +250,21 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
         delete this->p_hamilt;
         this->p_hamilt = nullptr;
     }
+    if (this->hg_field_)
+    {
+        if (this->hg_geometry_ && TD_info::td_vel_op == this->hg_geometry_.get())
+        {
+            TD_info::td_vel_op = nullptr;
+        }
+        this->hg_geometry_.reset(new TD_info(&ucell, this->pv, this->orb_, 0));
+        TD_info::td_vel_op = this->hg_geometry_.get();
+        TD_info::td_vel_op->set_A_prop(0, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
+        if (this->inp_->cal_force)
+        {
+            this->hg_geometry_->calculate_grad_overlap(
+                this->pv, ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
+        }
+    }
     if (this->p_hamilt == nullptr)
     {
         const bool load_exx_flag = !GlobalC::restart.info_load.restart_exx
@@ -272,6 +297,10 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     if(!hamilt_lcao)
     {
         ModuleBase::WARNING_QUIT("ESolver_KS_LCAO::before_scf","p_hamilt does not exist");
+    }
+    if (this->hg_geometry_)
+    {
+        this->hg_geometry_->initialize_phase_hybrid(ucell, hamilt_lcao->getHR());
     }
     this->dmat.dm->init_dmr(*hamilt_lcao->getHR());
 
@@ -393,7 +422,13 @@ void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBas
                         this->inp_->sc_mag_switch, this->inp_->device,
                         PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
                         PARAM.globalv.gamma_only_pw, force_observer, overlap_observer,
-                        this->inp_->esolver_type == "tddft", allow_zone_readout};
+                        this->inp_->esolver_type == "tddft", allow_zone_readout,
+                        this->inp_->static_hg(), this->inp_->hg_field_ry_bohr()};
+
+    const int active_td_stype
+        = (this->inp_->static_hg() && this->inp_->hg_field_ry_bohr().norm() > 0.0)
+              ? 2
+              : this->inp_->td_stype;
 
     fsl.getForceStress(ucell, this->get_vdw_result(), this->inp_->cal_force, this->inp_->cal_stress,
                        this->inp_->test_force, this->inp_->test_stress,
@@ -403,7 +438,7 @@ void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBas
                        this->pw_rho, this->solvent, *this->dftu_, this->deepks,
                        this->exx_nao, force_symmetry, this->exx_info_,
                        fs_cfg,
-                       this->inp_->td_stype,
+                       active_td_stype,
                        hamiltonian);
 
     // delete RA after cal_force
@@ -687,7 +722,10 @@ void ESolver_KS_LCAO<TK, TR>::finish_lcao_trial(UnitCell& ucell, int istep, int&
 
     // 1) calculate the local occupation number matrix and energy correction in DFT+U
     const bool endpoint_onsite = this->inp_->esolver_type == "tddft"
-        && (this->inp_->td_fixed_sewing_frame || this->inp_->shg_imag_time) && this->inp_->dft_plus_u == 1;
+        && (this->inp_->td_fixed_sewing_frame || this->inp_->shg_imag_time
+            || (this->inp_->nspin == 4
+                && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt")))
+        && this->inp_->dft_plus_u == 1;
     if (!endpoint_onsite)
     {
         finish_dftu_lcao<TK>(conv_esolver, this->inp_->dft_plus_u, this->inp_->out_chg[0], this->dftu_.get(), ucell, dm_vec, this->kv, this->p_chgmix->get_mixing_beta(), hamilt_lcao, PARAM.globalv.global_out_dir, this->inp_->nspin, PARAM.globalv.npol, PARAM.globalv.gamma_only_local);
@@ -799,6 +837,27 @@ void ESolver_KS_LCAO<TK, TR>::after_scf(UnitCell& ucell, const int istep, const 
     }
 
     ModuleBase::timer::end("ESolver_KS_LCAO", "after_scf");
+}
+
+template <typename TK, typename TR>
+void ESolver_KS_LCAO<TK, TR>::solve_hg(UnitCell&, int)
+{
+    ModuleBase::WARNING_QUIT("HG-IT", "Requires the MPI/MKL complex-k LCAO build.");
+}
+
+template <typename TK, typename TR>
+void ESolver_KS_LCAO<TK, TR>::runner(BaseCell& basecell, const int istep)
+{
+    if (!this->inp_->static_hg())
+    {
+        ESolver_KS::runner(basecell, istep);
+        return;
+    }
+    basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+    UnitCell& cell = static_cast<UnitCell&>(basecell);
+    this->before_scf(cell, istep);
+    this->solve_hg(cell, istep);
+    this->after_scf(cell, istep, this->conv_esolver);
 }
 
 template class ESolver_KS_LCAO<double, double>;

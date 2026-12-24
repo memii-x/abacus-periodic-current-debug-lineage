@@ -41,6 +41,17 @@ hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::TD_pot_hybrid(
     if(hR_in != nullptr)
     {
         this->initialize_HR(GridD_in);
+        if (TD_info::td_vel_op != nullptr)
+        {
+            TD_info::td_vel_op->fold_dipole = [this](const ModuleBase::Vector3<double>& k,
+                                                     std::complex<double>* hk,
+                                                     int ld) {
+                if (this->HR_fixed != nullptr)
+                {
+                    hamilt::folding_HR(*this->HR_fixed, hk, k, ld, 1);
+                }
+            };
+        }
     }
 }
 
@@ -51,6 +62,10 @@ hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<TK, TR>>::~TD_pot_hybrid()
     if (this->allocated)
     {
         delete this->HR_fixed;
+    }
+    if (this->hR != nullptr && TD_info::td_vel_op != nullptr)
+    {
+        TD_info::td_vel_op->fold_dipole = nullptr;
     }
     /*if(TD_info::td_vel_op!=nullptr)
     {

@@ -220,7 +220,7 @@ static bool write_complex_file(const std::string& name,
     }
     else
     {
-        ofs << std::setprecision(8);
+        ofs << std::setprecision(PARAM.inp.scf_algorithm == "hg_it" ? 25 : 8);
         ofs << ik + 1 << " (index of k points)" << std::endl;
         ofs << kvec_c.x << " " << kvec_c.y << " " << kvec_c.z << std::endl;
         ofs << nbands << " (number of bands)" << std::endl;
@@ -286,14 +286,15 @@ void write_wfc_nao(const int out_type,
     {
         return;
     }
+    const auto& globalv = PARAM.globalv;
     std::string wfc_dir;
     if (out_app_flag)
     {
-        wfc_dir = PARAM.globalv.global_out_dir;
+        wfc_dir = globalv.global_out_dir;
     }
     else
     {
-        wfc_dir = PARAM.globalv.global_wfc_dir;
+        wfc_dir = globalv.global_wfc_dir;
     }
     write_wfc_nao_to_dir(wfc_dir, out_type, out_app_flag, psi, ekb, wg, kvec_c,
                          ik2iktot, nkstot, pv, nspin, istep);

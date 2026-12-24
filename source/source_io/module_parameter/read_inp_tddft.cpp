@@ -703,6 +703,36 @@ Both methods check the final residual explicitly.)";
         this->add_item(item);
     }
     {
+        Input_Item item("td_lowdin");
+        item.annotation = "Compatibility alias for td_orthonormalize in HG-RT decks";
+        item.category = "Real-Time TDDFT (LCAO)";
+        item.type = "Boolean";
+        item.description = "Compatibility alias for td_orthonormalize; setting td_lowdin=True enables td_orthonormalize.";
+        item.default_value = "False";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_bool(input.td_lowdin);
+        item.reset_value = [](const Input_Item&, Parameter& para) {
+            if (para.input.td_lowdin)
+            {
+                para.input.td_orthonormalize = true;
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("td_scf_nmax");
+        item.annotation = "Optional SCF iteration limit for RT propagation steps";
+        item.category = "Real-Time TDDFT (Common)";
+        item.type = "Integer";
+        item.description = "Maximum electronic SCF iterations for RT propagation steps (totstep > 0). Nonpositive values reuse scf_nmax.";
+        item.default_value = "-1";
+        item.unit = "";
+        item.set_availability("basis_type==lcao and esolver_type==tddft");
+        read_sync_int(input.td_scf_nmax);
+        this->add_item(item);
+    }
+    {
         Input_Item item("td_orthonormalize_every");
         item.annotation = "Accepted electronic propagation steps between occupied-block orthonormalizations";
         item.category = "Real-Time TDDFT (LCAO)";

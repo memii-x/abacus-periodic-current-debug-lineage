@@ -90,6 +90,9 @@ class TDFieldManager
     /** @brief Return the direction-summed sampled electric field in Hartree atomic units. */
     const ModuleBase::Vector3<double>& efield_ha() const;
 
+    /** @brief Return whether this manager drives a static homogeneous-gauge bias. */
+    bool is_static_hg() const { return static_hg_; }
+
   private:
     void restart_rows_to(std::ostream& file) const;
     TDFieldManager(bool enabled,
@@ -118,6 +121,8 @@ class TDFieldManager
     ModuleBase::Vector3<double> A_right_ha_;
     ModuleBase::Vector3<double> A_prop_ha_;
     ModuleBase::Vector3<double> efield_ha_;
+    ModuleBase::Vector3<double> bias_ha_;
+    bool static_hg_ = false;
     void sample_field(const int step);
     void select_A_prop();
     void advance_interval(const int left_step, const int sample_step, const int activation_step);

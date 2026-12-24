@@ -44,6 +44,123 @@ void ReadInput::item_elec_stru()
     }
     // Electronic Structure
     {
+        Input_Item item("scf_algorithm");
+        item.annotation = "Electronic self-consistency algorithm";
+        item.category = "Electronic structure";
+        item.type = "String";
+        item.description = "diagonalization, hg_it (imaginary time), or hg_rt (verify a stationary binary field state for real time).";
+        item.default_value = "diagonalization";
+        read_sync_string(input.scf_algorithm);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            const Input_para& in = para.input;
+#if !defined(__MPI) || !defined(__MKL)
+            if (in.scf_algorithm == "hg_it" || in.scf_algorithm == "hg_rt" || in.hg_symmetry)
+            {
+                ModuleBase::WARNING_QUIT("scf_algorithm", "HG calculations require MPI and MKL.");
+            }
+#endif
+            if (in.scf_algorithm != "diagonalization" && in.scf_algorithm != "hg_it" && in.scf_algorithm != "hg_rt")
+            {
+                ModuleBase::WARNING_QUIT("scf_algorithm", "Choose diagonalization, hg_it or hg_rt.");
+            }
+            if ((in.scf_algorithm == "hg_it" || in.scf_algorithm == "hg_rt") && in.shg_imag_time)
+            {
+                ModuleBase::WARNING_QUIT("scf_algorithm", "Do not combine scf_algorithm hg_it/hg_rt with shg_imag_time.");
+            }
+            if (in.scf_algorithm == "hg_rt")
+            {
+                if (in.esolver_type != "tddft" || in.basis_type != "lcao" || in.calculation != "md"
+                    || in.init_wfc != "file" || in.init_wfc_file_format != "binary" || in.hg_symmetry
+                    || in.td_stype != 2 || in.init_vecpot_file || in.mdp.md_restart
+                    || in.hg_field_cart().norm() == 0.0 || in.gint_precision != "double"
+                    || in.propagator != 3 || in.symmetry != "-1" || !in.fixed_atoms
+                    || in.td_fixed_sewing_frame || in.td_kpoint_symmetry || in.td_sewing_diagnostics)
+                {
+                    ModuleBase::WARNING_QUIT("hg_rt", "Use fresh full-mesh fixed-ion (fixed_atoms 1) LCAO tddft MD, "
+                        "binary file orbitals, double precision, symmetry -1, td_stype 2, CN and a nonzero matching hg_dc_field.");
+                }
+                return;
+            }
+            if (in.scf_algorithm == "hg_it"
+                && (in.basis_type != "lcao" || (in.esolver_type != "ksdft" && in.esolver_type != "tddft")))
+            {
+                ModuleBase::WARNING_QUIT("scf_algorithm", "HG imaginary time requires LCAO KS orbitals.");
+            }
+            if (in.scf_algorithm == "hg_it" && in.calculation != "scf" && in.calculation != "relax"
+                && in.calculation != "md")
+            {
+                ModuleBase::WARNING_QUIT("scf_algorithm", "HG-IT accepts scf, fixed-cell relax or md.");
+            }
+            if (in.static_hg() && (in.td_vext || in.td_stype != 0))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "scf_algorithm", "Use hg_dc_field for static bias. The td_* waveform requires esolver_type tddft.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("hg_dc_field");
+        item.annotation = "Periodic homogeneous Cartesian DC field";
+        item.category = "Electronic structure";
+        item.type = "Real vector";
+        item.unit = "V/Angstrom";
+        item.default_value = "0 0 0";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            if (item.str_values.size() != 3)
+            {
+                ModuleBase::WARNING_QUIT("hg_dc_field", "Expected three signed Cartesian components in V/Angstrom.");
+            }
+            for (int i = 0; i < 3; ++i)
+            {
+                para.input.hg_dc_field[i] = std::stod(item.str_values[i]);
+                if (!std::isfinite(para.input.hg_dc_field[i]))
+                {
+                    ModuleBase::WARNING_QUIT("hg_dc_field", "Field components must be finite.");
+                }
+            }
+        };
+        sync_doublevec(input.hg_dc_field, 3, 0.0);
+        item.check_value = [](const Input_Item&, const Parameter& para) {
+            if (para.input.hg_field_cart().norm() != 0.0
+                && ((para.input.scf_algorithm != "hg_it" && para.input.scf_algorithm != "hg_rt")
+                    || para.input.efield_flag || para.input.gate_flag))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "hg_dc_field", "A periodic DC bias requires hg_it/hg_rt and its bulk-field boundary condition.");
+            }
+        };
+        this->add_item(item);
+    }
+    {
+        Input_Item item("hg_it_step");
+        item.annotation = "Preconditioned HG imaginary-time step";
+        item.category = "Electronic structure";
+        item.type = "Real";
+        item.default_value = "0.5";
+        read_sync_double(input.hg_it_step);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("hg_it_thr");
+        item.annotation = "Maximum occupied-subspace residual per k point";
+        item.category = "Electronic structure";
+        item.type = "Real";
+        item.unit = "Ry";
+        item.default_value = "1e-7";
+        read_sync_double(input.hg_it_thr);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("hg_symmetry");
+        item.annotation = "Spatial subgroup flag for HG orbital update (0 for full mesh)";
+        item.category = "Electronic structure";
+        item.type = "Boolean";
+        item.default_value = "False";
+        read_sync_bool(input.hg_symmetry);
+        this->add_item(item);
+    }
+    {
         Input_Item item("ks_solver");
         item.annotation = "cg; dav; lapack; genelpa; elpa; scalapack_gvx; cusolver";
         item.category = "Electronic structure";
@@ -81,6 +198,11 @@ Then the user has to correct the input file and restart the calculation.)";
         item.unit = "";
         read_sync_string(input.ks_solver);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (para.input.ks_solver == "default"
+                && (para.input.scf_algorithm == "hg_it" || para.input.scf_algorithm == "hg_rt"))
+            {
+                para.input.ks_solver = "scalapack_gvx";
+            }
             if (para.input.ks_solver == "default")
             {
                 if (para.input.basis_type == "pw")
@@ -525,6 +647,12 @@ Mode 2 also uses this local map for the LDA contribution. Other spin configurati
         item.default_value = "gauss";
         item.unit = "";
         read_sync_string(input.smearing_method);
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (!item.is_read() && (para.input.scf_algorithm == "hg_it" || para.input.scf_algorithm == "hg_rt"))
+            {
+                para.input.smearing_method = "fixed";
+            }
+        };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> methods = {"gauss", "gaussian",
                                                       "fd", "fermi-dirac",

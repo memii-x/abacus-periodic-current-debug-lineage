@@ -53,6 +53,8 @@ struct FSCalcConfig
     module_rt::OverlapForceObserver overlap_observer;
     bool rt_tddft;
     bool allow_zone_readout;
+    bool static_hg;
+    ModuleBase::Vector3<double> hg_field_ry_bohr;
 };
 
 // Force/stress component matrices assembled by getForceStress. Grouping them

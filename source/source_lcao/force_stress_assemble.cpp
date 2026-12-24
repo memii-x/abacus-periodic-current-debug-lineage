@@ -76,12 +76,13 @@ void sum_force_terms(const int iat,
                    + parts.fscc(iat, i)    // self consistent corretion force (pw)
                    + parts.fpothybrid(iat, i); // pulay force for hybrid gauge rt-tddft
 
+    const Input_para& inp = PARAM.inp;
     // Force contribution from DFT+U, Quxin add on 20201029
-    if (PARAM.inp.dft_plus_u)
+    if (inp.dft_plus_u)
     {
         fcs(iat, i) += parts.force_u(iat, i);
     }
-    if (PARAM.inp.sc_mag_switch)
+    if (inp.sc_mag_switch)
     {
         fcs(iat, i) += parts.force_dspin(iat, i);
     }
@@ -98,28 +99,28 @@ void sum_force_terms(const int iat,
         fcs(iat, i) += parts.force_vdw(iat, i);
     }
     // E-field force
-    if (PARAM.inp.efield_flag)
+    if (inp.efield_flag)
     {
         fcs(iat, i) += parts.fefield(iat, i);
     }
-    // E-field force of tddft
-    if (PARAM.inp.esolver_type == "tddft")
+    // E-field force of tddft or static HG
+    if (inp.esolver_type == "tddft" || inp.static_hg())
     {
         fcs(iat, i) += parts.fefield_tddft(iat, i);
     }
     // Gate field force
-    if (PARAM.inp.gate_flag)
+    if (inp.gate_flag)
     {
         fcs(iat, i) += parts.fgate(iat, i);
     }
     // implicit solvation model
-    if (PARAM.inp.imp_sol)
+    if (inp.imp_sol)
     {
         fcs(iat, i) += parts.fsol(iat, i);
     }
 #ifdef __MLALGO
     // mohan add 2021-08-04
-    if (PARAM.inp.deepks_scf)
+    if (inp.deepks_scf)
     {
         fcs(iat, i) += parts.fvnl_dalpha(iat, i);
     }
@@ -189,51 +190,53 @@ void print_force_parts(const UnitCell& ucell,
         }
     }
 
-    GlobalV::ofs_running << "\n PARTS OF FORCE: " << std::endl;
-    GlobalV::ofs_running << std::setiosflags(std::ios::showpos);
-    GlobalV::ofs_running << std::setiosflags(std::ios::fixed) << std::setprecision(8) << std::endl;
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "OVERLAP    FORCE", parts.foverlap, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "TVNL_DPHI  force", parts.ftvnl_dphi, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "VNL_DBETA  force", parts.fvnl_dbeta, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "T_VNL      FORCE", ftvnl, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "VL_dPHI    FORCE", parts.fvl_dphi, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "VL_dVL     FORCE", parts.fvl_dvl, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "EWALD      FORCE", parts.fewalds, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "NLCC       FORCE", parts.fcc, false);
-    ModuleIO::print_force(GlobalV::ofs_running, ucell, "SCC        FORCE", parts.fscc, false);
-    if (PARAM.inp.efield_flag)
+    const Input_para& inp = PARAM.inp;
+    auto& ofs = GlobalV::ofs_running;
+    ofs << "\n PARTS OF FORCE: " << std::endl;
+    ofs << std::setiosflags(std::ios::showpos);
+    ofs << std::setiosflags(std::ios::fixed) << std::setprecision(8) << std::endl;
+    ModuleIO::print_force(ofs, ucell, "OVERLAP    FORCE", parts.foverlap, false);
+    ModuleIO::print_force(ofs, ucell, "TVNL_DPHI  force", parts.ftvnl_dphi, false);
+    ModuleIO::print_force(ofs, ucell, "VNL_DBETA  force", parts.fvnl_dbeta, false);
+    ModuleIO::print_force(ofs, ucell, "T_VNL      FORCE", ftvnl, false);
+    ModuleIO::print_force(ofs, ucell, "VL_dPHI    FORCE", parts.fvl_dphi, false);
+    ModuleIO::print_force(ofs, ucell, "VL_dVL     FORCE", parts.fvl_dvl, false);
+    ModuleIO::print_force(ofs, ucell, "EWALD      FORCE", parts.fewalds, false);
+    ModuleIO::print_force(ofs, ucell, "NLCC       FORCE", parts.fcc, false);
+    ModuleIO::print_force(ofs, ucell, "SCC        FORCE", parts.fscc, false);
+    if (inp.efield_flag)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "EFIELD     FORCE", parts.fefield, false);
+        ModuleIO::print_force(ofs, ucell, "EFIELD     FORCE", parts.fefield, false);
     }
-    if (PARAM.inp.esolver_type == "tddft")
+    if (inp.esolver_type == "tddft" || inp.static_hg())
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "EFIELD_TDDFT     FORCE", parts.fefield_tddft, false);
+        ModuleIO::print_force(ofs, ucell, "EFIELD_TDDFT     FORCE", parts.fefield_tddft, false);
     }
-    if (PARAM.inp.gate_flag)
+    if (inp.gate_flag)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "GATEFIELD     FORCE", parts.fgate, false);
+        ModuleIO::print_force(ofs, ucell, "GATEFIELD     FORCE", parts.fgate, false);
     }
-    if (PARAM.inp.imp_sol)
+    if (inp.imp_sol)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "IMP_SOL     FORCE", parts.fsol, false);
+        ModuleIO::print_force(ofs, ucell, "IMP_SOL     FORCE", parts.fsol, false);
     }
     if (vdw_result != nullptr)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "VDW        FORCE", parts.force_vdw, false);
+        ModuleIO::print_force(ofs, ucell, "VDW        FORCE", parts.force_vdw, false);
     }
-    if (PARAM.inp.dft_plus_u)
+    if (inp.dft_plus_u)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "DFT+U      FORCE", parts.force_u, false);
+        ModuleIO::print_force(ofs, ucell, "DFT+U      FORCE", parts.force_u, false);
     }
-    if (PARAM.inp.sc_mag_switch)
+    if (inp.sc_mag_switch)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "DeltaSpin  FORCE", parts.force_dspin, false);
+        ModuleIO::print_force(ofs, ucell, "DeltaSpin  FORCE", parts.force_dspin, false);
     }
 #ifdef __MLALGO
     // caoyu add 2021-06-03
-    if (PARAM.inp.deepks_scf)
+    if (inp.deepks_scf)
     {
-        ModuleIO::print_force(GlobalV::ofs_running, ucell, "DeePKS     FORCE", parts.fvnl_dalpha, true);
+        ModuleIO::print_force(ofs, ucell, "DeePKS     FORCE", parts.fvnl_dalpha, true);
     }
 #endif
 }
@@ -326,7 +329,34 @@ void assemble_print_force(const UnitCell& ucell,
         }
         net_force[i] = sum;
     }
-    if (remove_mean)
+    if (input.static_hg() && input.hg_field_ry_bohr().norm() > 0.0)
+    {
+        // A uniform displacement is a removable coordinate only if the entire
+        // corresponding axis is mobile. Fixed sites must keep their reaction force.
+        ModuleIO::print_force(GlobalV::ofs_running, ucell, "HG-RAW-FORCE (eV/Angstrom)", fcs, false);
+        if (input.calculation == "relax" && remove_mean)
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                bool free_axis = true;
+                for (int t = 0; t < ucell.ntype; ++t)
+                {
+                    for (int a = 0; a < ucell.atoms[t].na; ++a)
+                    {
+                        free_axis = free_axis && ucell.atoms[t].mbl[a][d] != 0;
+                    }
+                }
+                if (free_axis)
+                {
+                    for (int a = 0; a < nat; ++a)
+                    {
+                        fcs(a, d) -= net_force[d] / nat;
+                    }
+                }
+            }
+        }
+    }
+    else if (remove_mean)
     {
         ModuleBase::remove_net_force(nat, fcs);
     }

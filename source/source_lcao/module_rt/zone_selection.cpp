@@ -144,8 +144,14 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     const bool supported_u = !input.dft_plus_u
         || zone_policy::static_onsite_u(input.dft_plus_u, input.yukawa_potential,
                                         input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
+    const bool spinor_hg_u = input.nspin == 4 && input.dft_plus_u == 1
+        && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt");
     if (input.nspin == 4)
     {
+        if (spinor_hg_u)
+        {
+            return false;
+        }
         const bool spinor_basis = spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin);
         const bool ordinary_full_bz = !input.shg_imag_time && input.symmetry == "-1";
         const bool cpu_double = input.precision == "double" && input.gint_precision == "double";
@@ -224,6 +230,8 @@ bool available(const Request& facts, Frame frame)
     const bool supported_u = !in.dft_plus_u
         || zone_policy::static_onsite_u(in.dft_plus_u, in.yukawa_potential,
                                         in.uramping_eV, in.occ_mat_ctrl, in.mixing_dftu);
+    const bool spinor_hg_u = in.nspin == 4 && in.dft_plus_u == 1
+        && (in.scf_algorithm == "hg_it" || in.scf_algorithm == "hg_rt");
     if (!facts.scalar)
     {
         const bool spinor_basis = spinor_policy::spinor_wavefunction(in.nspin, in.lspinorb, in.noncolin);
@@ -237,7 +245,7 @@ bool available(const Request& facts, Frame frame)
             && (in.smearing_method == "fixed"
                 || (zone_policy::nonnegative_smearing(in.smearing_method)
                     && facts.orthonormalize && facts.frozen));
-        const bool semilocal_closed = supported_u && !in.deepks_scf && !in.sc_mag_switch
+        const bool semilocal_closed = supported_u && !spinor_hg_u && !in.deepks_scf && !in.sc_mag_switch
             && !in.cal_stress && !in.imp_sol && !in.rdmft
             && facts.semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
@@ -262,8 +270,11 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     const Frame frame = representation(facts);
     const bool compatible = available(facts, frame);
     const bool allow_native = facts.scalar;
-    // Legacy U and DeePKS read DMK before the accepted columns return.
-    const bool needs_trial_dmk = (input.dft_plus_u == 2 && input.occ_mat_ctrl != 2) || input.deepks_scf;
+    // Legacy U, spinor HG+U and DeePKS read DMK before the accepted columns return.
+    const bool spinor_hg_u = input.nspin == 4 && input.dft_plus_u == 1
+        && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt");
+    const bool needs_trial_dmk = (input.dft_plus_u == 2 && input.occ_mat_ctrl != 2)
+        || spinor_hg_u || input.deepks_scf;
     const auto& options = facts.options;
     const char* option = options.zone.get();
     const std::string mode = option ? option : "off";

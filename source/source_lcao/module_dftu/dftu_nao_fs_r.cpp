@@ -3,6 +3,7 @@
 ///
 /// See dftu_nao_fs_r.h for the mathematical formula and detailed documentation.
 
+#include "source_lcao/module_dftu/dftu_spinor_state.h"
 #include "dftu_nao_fs_r.h"
 #include "dftu_nao_for_r.h"
 #include "dftu_nao_str_r.h"
@@ -95,7 +96,9 @@ std::vector<std::unordered_map<int, std::vector<double>>> build_nlm(
 
 /// @brief accumulate force and stress contributions from all (ad1, ad2)
 ///        adjacent-atom pairs of one Hubbard atom iat0.
-void acc_fs_pairs(const UnitCell* ucell,
+void acc_fs_pairs(const SpinorState* spinor,
+                  const int width,
+                  const UnitCell* ucell,
                   const Parallel_Orbitals* pv,
                   const int iat0,
                   const int T0,
@@ -130,6 +133,19 @@ void acc_fs_pairs(const UnitCell* ucell,
             ModuleBase::Vector3<int> R_vector(R_index2[0] - R_index1[0],
                                               R_index2[1] - R_index1[1],
                                               R_index2[2] - R_index1[2]);
+            if (spinor)
+            {
+                const hamilt::BaseMatrix<std::complex<double>>* block
+                    = spinor->density.find_matrix(iat1, iat2, R_vector.x, R_vector.y, R_vector.z);
+                if (block)
+                {
+                    hamilt::spinor_hubbard::derivative(
+                        width, pv->get_indexes_row(iat1), pv->get_indexes_col(iat2), nlm_tot[ad1], nlm_tot[ad2],
+                        block->get_pointer(), spinor->potential.at(iat0), dis1, dis2, force_tmp1, force_tmp2,
+                        cal_stress ? stress_local.data() : nullptr);
+                }
+                continue;
+            }
             std::vector<const hamilt::BaseMatrix<double>*> tmp(nspin, nullptr);
             tmp[0] = dmR[0]->find_matrix(iat1, iat2, R_vector[0], R_vector[1], R_vector[2]);
             if (nspin == 2)
@@ -235,14 +251,18 @@ void cal_fs_nao_r_impl(const UnitCell* ucell,
             auto nlm_tot = build_nlm(ucell, intor, pv, iat0, T0, target_L, adjs);
 
             // first iteration to calculate occupation matrix
-            std::vector<double> occ(tlp1 * tlp1 * nspin, 0);
-            dftu->occmat().get_flat(iat0, target_L, occ);
+            std::vector<double> pot_onsite;
+            if (!dftu->spinor_state)
+            {
+                std::vector<double> occ(tlp1 * tlp1 * nspin, 0);
+                dftu->occmat().get_flat(iat0, target_L, occ);
 
-            // calculate pot_onsite
-            const double u_value = dftu->get_u_current(T0);
-            std::vector<double> pot_onsite(occ.size());
-            double eu_tmp = 0;
-            cal_pot_onsite(occ, tlp1, u_value, &pot_onsite[0], eu_tmp);
+                // calculate pot_onsite
+                const double u_value = dftu->get_u_current(T0);
+                pot_onsite.resize(occ.size());
+                double eu_tmp = 0;
+                cal_pot_onsite(occ, tlp1, u_value, &pot_onsite[0], eu_tmp);
+            }
 
             // second iteration to calculate force and stress
             // calculate Force for atom J
@@ -253,7 +273,7 @@ void cal_fs_nao_r_impl(const UnitCell* ucell,
             //     U*(1/2*delta(m, m')-occ(m, m'))<chi_m'|phi_{J,R'}>
             //   + <phi_{I,R}|chi_m> U*(1/2*delta(m, m')-occ(m, m'))
             //     d<chi_m'|phi_{J,R'}>/d tau_{J,alpha} * tau_{J,beta} ] for each pair of <IJR> atoms
-            acc_fs_pairs(ucell, pv, iat0, T0, adjs, nlm_tot, pot_onsite,
+            acc_fs_pairs(dftu->spinor_state.get(), tlp1, ucell, pv, iat0, T0, adjs, nlm_tot, pot_onsite,
                          dmR, nspin, cal_force, cal_stress, force_local, stress_local);
         }
 #pragma omp critical
@@ -274,7 +294,7 @@ void cal_fs_nao_r_impl(const UnitCell* ucell,
 
     if (cal_force)
     {
-        reduce_force_impl(force, nspin);
+        reduce_force_impl(force, dftu->spinor_state ? 1 : nspin);
     }
 
     // stress renormalization

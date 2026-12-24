@@ -18,6 +18,8 @@
 
 struct ExxDensityFrame;
 struct LCAOForceParts;
+class TD_info;
+namespace elecstate { class TDFieldManager; }
 namespace module_rt { struct OverlapForceView; }
 
 //-----------------------------------
@@ -38,6 +40,8 @@ class ESolver_KS_LCAO : public ESolver_KS
 
     void before_all_runners(BaseCell& basecell, const Input_para& inp) override;
 
+    void runner(BaseCell& basecell, const int istep) override;
+
     double cal_energy() override;
 
     void cal_force(BaseCell& basecell, ModuleBase::matrix& force) override;
@@ -47,6 +51,16 @@ class ESolver_KS_LCAO : public ESolver_KS
     void after_all_runners(BaseCell& basecell) override;
 
   protected:
+    void solve_hg(UnitCell& cell, int istep);
+    void solve_hg_material(UnitCell& cell, int istep);
+
+    // Static A=0 hybrid-gauge field and AO geometry state for scf_algorithm=hg_it.
+    std::shared_ptr<elecstate::TDFieldManager> hg_field_;
+    std::unique_ptr<TD_info> hg_geometry_;
+    ModuleBase::Vector3<double> hg_ionic_phase_;
+    ModuleBase::Vector3<double> hg_electronic_phase_;
+    std::vector<ModuleBase::Vector3<double>> hg_previous_positions_;
+
     void cal_force_with_views(BaseCell& basecell, ModuleBase::matrix& force,
         module_dm::Setup_DM<TK>& density, const psi::Psi<TK>* states,
         const K_Vectors& points, hamilt::Hamilt<TK>* hamiltonian,
@@ -118,5 +132,11 @@ class ESolver_KS_LCAO : public ESolver_KS
     
     GintPrecisionController gint_precision_controller_;
 };
+#if defined(__MPI) && defined(__MKL)
+template <>
+void ESolver_KS_LCAO<std::complex<double>, double>::solve_hg(UnitCell&, int);
+template <>
+void ESolver_KS_LCAO<std::complex<double>, std::complex<double>>::solve_hg(UnitCell&, int);
+#endif
 } // namespace ModuleESolver
 #endif

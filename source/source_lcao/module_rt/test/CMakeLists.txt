@@ -18,6 +18,14 @@ AddTest(
   TARGET MODULE_LCAO_hubbard_current_test
   SOURCES test_hubbard_current.cpp ../hubbard_current.cpp
 )
+AddTest(
+  TARGET MODULE_LCAO_hg_merge_contract_test
+  LIBS parameter base device
+  SOURCES test_hg_merge_contract.cpp
+    ../../../source_estate/module_pot/td_field_manager.cpp
+    ../../../source_estate/module_pot/td_field_profiles.cpp
+    ../hubbard_current.cpp
+)
 # This native-owner integration test needs the production object's complete
 # link closure, but excludes the executable's main.cpp. The property is
 # resolved after source/CMakeLists.txt has assembled that closure.

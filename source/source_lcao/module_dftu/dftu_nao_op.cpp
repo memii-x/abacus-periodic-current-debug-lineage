@@ -1,3 +1,4 @@
+#include "source_lcao/module_dftu/dftu_spinor_state.h"
 #include "source_lcao/module_rt/accepted.h"
 #include "fstream"
 #include "dftu_nao_op.h"
@@ -21,6 +22,60 @@
 #include "dftu_nao_ijr.h"
 #include "dftu_nao_pots.h"
 #include "source_lcao/module_rt/project.h"
+
+namespace
+{
+using SpinMatrix = hamilt::spinor_hubbard::Matrix;
+using Overlaps = std::unordered_map<int, std::vector<double>>;
+
+void add_spinor(
+    Plus_U_Base &state,
+    const UnitCell &cell,
+    int atom,
+    int width,
+    double u,
+    const AdjacentAtomInfo &neighbors,
+    const DFTU_LCAO::NlmTot &integrals,
+    const Parallel_Orbitals &pv,
+    hamilt::HContainer<std::complex<double>> *hr,
+    std::vector<std::complex<double>> &pot_out)
+{
+    SpinMatrix occupation(4 * width * width);
+    DFTU_LCAO::for_adj_pair(
+        cell, atom, neighbors, integrals,
+        [&](int i, int j, const ModuleBase::Vector3<int> &r, const Overlaps &left, const Overlaps &right)
+        {
+            const hamilt::BaseMatrix<std::complex<double>> *block =
+                state.spinor_state->density.find_matrix(i, j, r.x, r.y, r.z);
+            if (block)
+            {
+                hamilt::spinor_hubbard::project(
+                    width, pv.get_indexes_row(i), pv.get_indexes_col(j), left, right, block->get_pointer(), occupation);
+            }
+        });
+    Parallel_Reduce::reduce_all(occupation.data(), occupation.size());
+    SpinMatrix &potential = state.spinor_state->potential.at(atom);
+    const double correction = hamilt::spinor_hubbard::potential(occupation, width, u, potential);
+    state.set_energy(state.get_energy() + correction);
+    pot_out = potential;
+    DFTU_LCAO::accumulate_hr_for_iat0(cell, hr, integrals, atom, neighbors, pv, potential);
+}
+
+void add_spinor(
+    Plus_U_Base &,
+    const UnitCell &,
+    int,
+    int,
+    double,
+    const AdjacentAtomInfo &,
+    const DFTU_LCAO::NlmTot &,
+    const Parallel_Orbitals &,
+    hamilt::HContainer<double> *,
+    std::vector<double> &)
+{
+    ModuleBase::WARNING_QUIT("DFTU", "A spinor potential requires complex real-space matrix elements.");
+}
+} // namespace
 
 template <typename TK, typename TR>
 hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::DFTU_onsite(HS_Matrix_K<TK>* hsk_in,
@@ -125,7 +180,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
     // left by the preceding step must not replace a projection of that DMR.
     const bool use_saved_occupation = !this->dmr_is_full_bz_ && this->dftu->is_occmat_ready();
 
-    if (dmr_null && !use_saved_occupation)
+    if (dmr_null && !use_saved_occupation && !this->dftu->spinor_state)
     {
         return;
     }
@@ -144,7 +199,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
     // atom below) via the same D(k) restoration EXX already uses for its own
     // real-space density matrix (ModuleSymmetry::Symmetry_rotation::restore_dm).
     std::unique_ptr<module_dm::DensityMatrix<TK, double>> dmr_sym;
-    if (!this->dmr_is_full_bz_ && !use_saved_occupation && this->kv_ != nullptr
+    if (!this->dftu->spinor_state && !this->dmr_is_full_bz_ && !use_saved_occupation && this->kv_ != nullptr
         && ModuleSymmetry::Symmetry::symm_flag == 1
         && !this->kv_->kstars.empty())
     {
@@ -194,6 +249,14 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         const int target_L = this->dftu->get_l_channel(T0);
         const int tlp1 = 2 * target_L + 1;
         AdjacentAtomInfo& adjs = this->adjs_all[atom_index++];
+
+        if (this->dftu->spinor_state)
+        {
+            add_spinor(
+                *this->dftu, *this->ucell, iat0, tlp1, this->dftu->get_u_current(T0), adjs, this->nlm_tot, *pv,
+                this->hR, this->potentials_[this->current_spin][iat0]);
+            continue;
+        }
 
         const int spin_fold = (this->nspin == 4) ? 4 : 1;
         std::vector<double> occ(tlp1 * tlp1 * spin_fold, 0.0);

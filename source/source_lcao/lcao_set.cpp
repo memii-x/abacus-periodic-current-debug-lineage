@@ -27,7 +27,7 @@ void LCAO_domain::set_psi_occ_dm_chg(
     Setup_Psi<TK>::allocate_psi(psi, kv, pv, inp);
 
     //! 2) read psi from file
-    if (inp.init_wfc == "file" && inp.esolver_type != "tddft")
+    if (inp.init_wfc == "file" && inp.esolver_type != "tddft" && !inp.static_hg())
     {
         const bool binary = inp.init_wfc_file_format == "binary";
         int file_step = -1;

@@ -45,6 +45,108 @@
 #include "source_lcao/module_rt/force_rt_overlap.h"
 #include "source_lcao/module_rt/td_info.h"
 
+#if defined(__MPI) && defined(__MKL)
+#include "module_rt/link_gradient.h"
+namespace
+{
+using Complex = std::complex<double>;
+std::vector<int> static_hg_occupied(const elecstate::ElecState* pelec, const K_Vectors& kv, const int nspin)
+{
+    const int channels = nspin == 2 ? 2 : 1;
+    const int spatial_points = kv.get_nks() / channels;
+    std::vector<int> occupied(channels, 0);
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        const int first = spin * spatial_points;
+        int o = 0;
+        while (o < pelec->wg.nc && pelec->wg(first, o) > 0.5 * kv.wk[first])
+        {
+            ++o;
+        }
+        occupied[spin] = o;
+    }
+    return occupied;
+}
+
+void stationary_links(UnitCell& cell,
+                      const Grid_Driver& gd,
+                      Parallel_Orbitals& pv,
+                      const LCAO_Orbitals& orb,
+                      const K_Vectors& kv,
+                      const psi::Psi<Complex>& psi,
+                      TD_info& td,
+                      hamilt::Hamilt<Complex>& ham,
+                      const ModuleBase::Vector3<double>& e,
+                      const std::vector<int>& occupied,
+                      ModuleBase::matrix& out)
+{
+    hg_fft::FieldMesh mesh(cell, kv, e / e.norm());
+    hg_link::Links links(occupied, cell, gd, orb, kv, pv, mesh, e.norm());
+    const int n = pv.get_global_row_size();
+    const int channels = static_cast<int>(occupied.size());
+    const int spatial_points = kv.get_nks() / channels;
+    int my_rank = 0;
+    int nproc = 1;
+    MPI_Comm_rank(pv.comm(), &my_rank);
+    MPI_Comm_size(pv.comm(), &nproc);
+    links.load([&](int k, Complex* c, int count) {
+        for (int j = 0; j < pv.ncol_bands; ++j)
+        {
+            const int gcol = pv.local2global_col(j);
+            if (gcol < count)
+            {
+                for (int i = 0; i < pv.nrow; ++i)
+                {
+                    c[pv.local2global_row(i) + static_cast<size_t>(n) * gcol] = psi(k, j, i);
+                }
+            }
+        }
+    });
+    std::vector<hg_link::Mat> h0(kv.get_nks());
+    for (int k = 0; k < kv.get_nks(); ++k)
+    {
+        ham.updateHk(k);
+        hamilt::MatrixBlock<Complex> h;
+        hamilt::MatrixBlock<Complex> s;
+        ham.matrix(h, s);
+        hg_link::Mat v(static_cast<size_t>(pv.nloc));
+        td.fold_dipole(kv.kvec_d[k], v.data(), pv.nrow);
+        h0[k].resize(static_cast<size_t>(n) * n);
+        for (int j = 0; j < pv.ncol; ++j)
+        {
+            const int gcol = pv.local2global_col(j);
+            for (int i = 0; i < pv.nrow; ++i)
+            {
+                const size_t at = i + static_cast<size_t>(j) * pv.nrow;
+                h0[k][pv.local2global_row(i) + static_cast<size_t>(n) * gcol] = h.p[at] - v[at];
+            }
+        }
+        hg_link::sum(h0[k]);
+        if ((k % spatial_points) % nproc != my_rank)
+        {
+            hg_link::Mat().swap(h0[k]);
+        }
+    }
+    links.forces(h0, out);
+}
+
+void stationary_links(UnitCell&,
+                      const Grid_Driver&,
+                      Parallel_Orbitals&,
+                      const LCAO_Orbitals&,
+                      const K_Vectors&,
+                      const psi::Psi<double>&,
+                      TD_info&,
+                      hamilt::Hamilt<double>&,
+                      const ModuleBase::Vector3<double>&,
+                      const std::vector<int>&,
+                      ModuleBase::matrix&)
+{
+    hg_link::ensure(false);
+}
+} // namespace
+#endif
+
 
 // mohan add 2025-11-04
 template <>
@@ -320,6 +422,15 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
             two_center_bundle.overlap_orb_beta.get());
         tmp_nonlocal.cal_force_stress(isforce, isstress, dmR, parts.fvnl_dbeta, sparts.svnl_dbeta);
         
+#if defined(__MPI) && defined(__MKL)
+        if (isforce && td_stype == 2 && cfg.static_hg && cfg.hg_field_ry_bohr.norm() > 0.0)
+        {
+            const std::vector<int> occupied = static_hg_occupied(pelec, kv, cfg.nspin);
+            stationary_links(ucell, gd, pv, orb, kv, *psi, *TD_info::td_vel_op, *p_hamilt,
+                             cfg.hg_field_ry_bohr, occupied, parts.foverlap);
+        }
+        else
+#endif
         if(td_stype == 2)
         {
             hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<T, double>> tmp_hybrid(
@@ -393,6 +504,15 @@ void Force_Stress_LCAO<T>::cal_operator_fs(UnitCell& ucell,
             // Dress once, using the same endpoint phase as the Pauli DMR.
             const auto& phase = TD_info::td_vel_op->get_phase_hybrid();
             dmat.dm->cal_dmr_full(&tmp_dmr, -1, phase);
+#if defined(__MPI) && defined(__MKL)
+            if (isforce && cfg.static_hg && cfg.hg_field_ry_bohr.norm() > 0.0)
+            {
+                const std::vector<int> occupied = static_hg_occupied(pelec, kv, cfg.nspin);
+                stationary_links(ucell, gd, pv, orb, kv, *psi, *TD_info::td_vel_op, *p_hamilt,
+                                 cfg.hg_field_ry_bohr, occupied, parts.foverlap);
+            }
+            else
+#endif
             if (isforce)
             {
                 hamilt::TD_pot_hybrid<hamilt::OperatorLCAO<std::complex<double>, std::complex<double>>> tmp_hybrid(

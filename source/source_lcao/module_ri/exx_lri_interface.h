@@ -86,6 +86,13 @@ public:
                       const Parallel_Orbitals& pv,
                       const ModuleSymmetry::Symmetry_rotation* p_symrot = nullptr);
 
+    /// @brief Evaluate exchange on the supplied density without updating SCF mixing history.
+    void cal_exx_fixed_density(const module_dm::DensityMatrix<T, double>& dm,
+                               const UnitCell& ucell,
+                               const K_Vectors& kv,
+                               const Parallel_Orbitals& pv,
+                               const int nspin);
+
     /// @brief: in cal_exx_force: Exx_LRI::cal_exx_force()
     void cal_exx_force(const int& nat);
 
