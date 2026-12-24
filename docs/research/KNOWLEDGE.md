@@ -172,3 +172,9 @@ pseudopotential effect.
 
 - [TD10 开发共识与排错](../../../../studies/rt-code-maintenance/td10-development.md)由主题写者维护。比较时配对体系、原子数、实际 k 点、核数、时窗、阈值和存档节奏，推进与整次分别计时。[v0.3.1 规模扫描](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/full/README.md)只看 23 组推进，64 核有 21 组快于 32 核，中位 1.172 倍，选单轨速度和整机吞吐时分开判断。
 - Hub v3.7.7 从 Windows 默认 WSL 发行版与已运行列表判断能否读取，关机沿用缓存。仅为查看状态不唤起 WSL。[看板入口](../../../../studies/rt-run-monitor/README.md)
+
+### 12/24 排错与阅读入口
+
+- [开发指南](../../../../studies/rt-code-maintenance/td10-development.md)区分输出策略、传播条件与存档兼容性。out_freq_elec 按自洽迭代计数，estep_per_md 为电子步与离子步关系。拒绝试算不能推进时钟或发布端点。参考[输出和续算审查](../../../../studies/rt-code-maintenance/td10-architecture/gemini-round2.md)。
+- 核速度相位要同步处理轨道、非局域赝势与连接项，中心位移导数只计一次。[单中心氮模型](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/window/velocity-boost/README.md)与[空间块一阶余项](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/window/velocity-phase.md)限协变性和近似诊断。周期体系用 [CLAIMS](CLAIMS.md) 所列三组对照。
+- Hub v3.7.8 在 125 核数字步及输入，235 由 PBS 输出、回执与 START_CASE 追子目录。初帧不计作已推进的一步，电子迭代单独显示。[监控入口](../../../../studies/rt-run-monitor/README.md)

@@ -1,8 +1,8 @@
 # 当前研究状态
 
-更新：2026-12-21。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
+更新：2026-12-24。此页只放跨任务启动所需的状态和导航；逐项证据以 [CLAIMS.md](CLAIMS.md)、[RUNS.tsv](RUNS.tsv)、[AUDIT_GAPS.md](AUDIT_GAPS.md) 为准。此前按日期累计的原文保存在 [2026-09-28 前状态快照](history/CURRENT-through-2026-09-28.md)，其中旧调度状态不能当作今天的状态。
 
-[12/21 增量审计](audits/2026-12-21-unified-project-memory-audit.md) · [12/17 增量审计](audits/2026-12-17-unified-project-memory-audit.md) · [12/14 增量审计](audits/2026-12-14-unified-project-memory-audit.md) · [12/10 审计](audits/2026-12-10-unified-project-memory-audit.md) · [12/3增量审计](audits/2026-12-03-unified-project-memory-audit.md)；[12/2认领核查](audits/2026-12-02-authorized-sync-and-claims.md)。
+[12/24 增量审计](audits/2026-12-24-unified-project-memory-audit.md) · [12/21 增量审计](audits/2026-12-21-unified-project-memory-audit.md) · [12/17 增量审计](audits/2026-12-17-unified-project-memory-audit.md) · [12/14 增量审计](audits/2026-12-14-unified-project-memory-audit.md) · [12/10 审计](audits/2026-12-10-unified-project-memory-audit.md) · [12/3增量审计](audits/2026-12-03-unified-project-memory-audit.md)；[12/2认领核查](audits/2026-12-02-authorized-sync-and-claims.md)。
 
 ## 科学主线
 
@@ -70,5 +70,7 @@
 - **E02 sHG** 用户选 B，自动 Wilson 选支保留，历史基准按分支分开。纯虚时、离子回退和跨胞修复后，移动种子接续已到 08a3dd71。[方法与版本](VERSION_LINEAGE.md) · [工程验证](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/ENERGY_BRANCH.md)。
 - **R07 CoF₂ 含场弛豫** 生产采用 57638.159 的 de11020d 终态。737388 复用该构型的加密单点超过原力阈值，未隔离初猜和极化分支。外部构型 737430 硬件中断，唯一重试 737579 同样超阈值，见 [静态力复核](CLAIMS.md)。旧 737313/314 不重提。[逐原子力](../../../../data/cof2-bias-photomagnetism/rt-mobile-533/force-grid144/dense/force-comparison.csv) · [缺口](AUDIT_GAPS.md)。
 - **R07 CoF₂ 可动离子** 12/18，01a23b3c 已交付[100 fs 自旋对照](../../../../analysis/excitation-spectra/cof2-bias-photomagnetism/rt-mobile-533/REPORT.md)。两轨末窗接近，未见持续增强。轨道矩的零场标定未通过，先对齐投影定义，见[缺口](AUDIT_GAPS.md)。57638.177/.178 在 40 fs 接续至 .179/.180。12/18 释放 cu05 分配 57638，737350 保持停止，737364 仅作零场对照。
-- **E02 可动离子加速** 12/21，01a273d1 已交付 [TD10 v0.5.4 组内试用包](../../../../data/rt-code-maintenance/td10-v5-4/README.md)。[第二阶段预览](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/stage2/README.md)在 AlN 和 AlAs 强场短测有收益，CoF₂ 和 AlP 暂无同等收益。后续核独立材料及力精度。[两原子 AlAs 64 k 对照](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/beta03/alas64.md)见 [CLAIMS](CLAIMS.md)。125 的 58735 保留，外层暂停，AlN 长测停止，GPU 旧队列仍暂停。
+- **E02 TD10**　12/24 13:39，125 cu06 的 58735 外层仍为 STOPPED，保留节点。01a273d1 的 v0.6 CPU 探索暂停。01a29874 交付的 [816d9881 内部候选](../../../../submissions/rt-code-maintenance/td10-integrity/joint-layout/README.md)没有替换生产包。v1.0 暂缓发布，[b04 返工交接](../../../../submissions/td10-v1-repair/b04-review/README.md)后由 8d24fd3e 接手源码和 cu06 调度。等待后继独立验收，不重复启动。GPU 旧队列保持暂停。
+- **E02 电流与速度相位**　01a29d38 完成周期 AlN 2 fs 三组对照。[原报告](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/window/velocity-boost/three-way/README.md)与[读出边界](CLAIMS.md)分列，先前 GCC 构建的结果只留作诊断。
+- **E02 光学对照**　01a273d1 的[夜测 28 组](../../../../submissions/td10-optics-20261222/night23/results/复核.md)已交付。原停测范围保持不动。
 - **R07 SnSe** 12 组静态与 Berry、反场和真空对照、D3(BJ) 弛豫及 [q48/q96 层谱](../../../../analysis/excitation-spectra/snse-bias-ferroelectric/vdw-relax/README.md) 已交付。旧强反差随构型改变明显衰减。保留弱双色候选，等激发数的受力判别待决定。58295 未启动即取消。

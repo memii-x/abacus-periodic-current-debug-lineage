@@ -237,3 +237,9 @@ PT：65b→ecb overlap support→438诊断→01d repeat→37ce frozen-gap→1a63
 
 - [P61](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/p61/README.md)至 [P96](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/p96/README.md)为阶段工程对照。0fcc2dc1 沿用至 v0.1。v0.2 的 125、WSL 实测与 235 启动检查分列。v0.3→v0.3.1 增加固定帧助手及自动布局，v0.4 系列处理线程、跨布局读档和输出。v0.5.0/1 共用求解器，v0.5.2/3 调整布局并显式保留平均力选项。[版本差异](../../../../data/rt-code-maintenance/td10-v5-4/Changes.md)
 - [v0.5.4 构建与运行](../../../../submissions/rt-code-maintenance/td10-v54/submission-receipt.json) f7dd8083 增加标量高斯冻结占据的中间预测。60ed9266 仅为布局预览。[第二阶段构建](../../../../submissions/rt-code-maintenance/td10-stage2/b601/receipt.json) 3a1cbd07 与组内包分别核对两个远端分支，[实际测试](../../../../submissions/rt-code-maintenance/td10-stage2/submission-receipt.json)限 125，未替换组内版。
+
+### 12/24 TD10 与 AlN 独立线
+
+- [v0.6 探索](../../../../analysis/rt-code-maintenance/shg-imagtime-parallel/pure-imaginary-time/cof2-mobile-cpu-20261214/night19/window/README.md) 46bdfeda 暂停。四批重构 776cd8fb → ea071336 → e8dc55d0 → d4aa869c，依次处理故障恢复、接受态提交、试算隔离与势预测。[v1 验证](../../../../submissions/rt-code-maintenance/td10-integrity/v1/README.md) aa335241 → d5dda298，后续内部推荐 816d9881，运行对象来自 3bdc2048。5d878ab2 为独立试验。
+- [返工 b01](../../../../submissions/td10-v1-repair/README.md) 5c4e0b41 → [b02](../../../../submissions/td10-v1-repair/b02/README.md) 26c559a9 → b04 3d382dda，cc532164 为夹具修订。12/24 核远端后继 ef8bb9f7，仅作版本定位。生产包未切换。
+- AlN 从 5c1a3b56 的仅投影子试验到 be9e8a52 径向积分修正、79bfc650 三组初态检查与 705c7e85 实算。[235 构建与输入](../../../../submissions/rt-code-maintenance/aln-velocity-current/final235/main-submission.json)。独立分支，不改主线默认。
