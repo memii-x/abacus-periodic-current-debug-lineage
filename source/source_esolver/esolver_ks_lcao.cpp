@@ -143,6 +143,7 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
     {
         this->hg_field_ = elecstate::create_td_field_manager(inp);
         this->hg_field_->prepare_sample(0);
+        this->pelec->pot->set_td_field_manager(this->hg_field_);
         elecstate::H_TDDFT_pw::set_field_state(*this->hg_field_);
     }
 

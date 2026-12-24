@@ -1216,7 +1216,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
     work.propagate = input.init_wfc == "file" ? this->totstep > TD_info::estep_shift : this->totstep >= 1;
     const bool ordinary = options.ordinary;
 #ifdef __MPI
-    if (!work.propagate && this->totstep == 0 && input.init_wfc == "file")
+    if (!work.propagate && this->totstep == 0 && input.init_wfc == "file"
+        && input.scf_algorithm != "hg_it" && input.scf_algorithm != "hg_rt")
     {
         // This loop mixes the input density but never evolves or
         // diagonalizes the file orbitals. The TD phase and geometry stay
@@ -1788,10 +1789,14 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         this->commit_rt_endpoint(ucell, 0, this->niter, readers, scc_view, accepted_at, work.io,
                                  this->psi != nullptr, this->dmat.dm != nullptr);
         this->deliver_rt_endpoint(ucell, readers, work, predictor);
-        scf_log << std::scientific << std::setprecision(14)
-                << "HG_RT_ACCEPT step 0 drho " << this->drho
-                << " iterations " << this->niter
-                << std::defaultfloat << std::endl;
+        const auto accepted_field_ry = td_field_manager_->efield_ha() * 2.0;
+        const auto& accepted_a_ha = td_field_manager_->A_state_ha();
+        scf_log << std::setprecision(15)
+                << "HG_RT_ACCEPT step 0 E_Ry_bohr "
+                << accepted_field_ry.x << " " << accepted_field_ry.y << " " << accepted_field_ry.z
+                << " A_state_ha " << accepted_a_ha.x << " " << accepted_a_ha.y << " " << accepted_a_ha.z
+                << " A_norm " << accepted_a_ha.norm()
+                << " iterations " << this->niter << std::endl;
         return true;
     }
     configure_trials(ucell, work, scf_log);
@@ -1799,11 +1804,15 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     deliver_rt_endpoint(ucell, readers, work, predictor);
     if (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt")
     {
-        scf_log << std::scientific << std::setprecision(14)
+        const auto accepted_field_ry = td_field_manager_->efield_ha() * 2.0;
+        const auto& accepted_a_ha = td_field_manager_->A_state_ha();
+        scf_log << std::setprecision(15)
                 << "HG_RT_ACCEPT step " << this->totstep
-                << " drho " << this->drho
-                << " iterations " << this->niter
-                << std::defaultfloat << std::endl;
+                << " E_Ry_bohr " << accepted_field_ry.x << " " << accepted_field_ry.y << " " << accepted_field_ry.z
+                << " A_state_ha " << accepted_a_ha.x << " " << accepted_a_ha.y << " " << accepted_a_ha.z
+                << " A_norm " << accepted_a_ha.norm()
+                << " drho " << std::scientific << this->drho << std::defaultfloat
+                << " iterations " << this->niter << std::endl;
     }
     return true;
 }
