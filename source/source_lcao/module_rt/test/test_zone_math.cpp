@@ -1307,7 +1307,8 @@ TEST(ZoneMath, SpinorComplexDensityExtractMatchesConjugateFirstConvention)
     ASSERT_EQ(local1.size(), 8u);
     EXPECT_THROW(map0.extract_complex(ZoneBlocks(4), local0), std::invalid_argument);
 
-    const ZoneScalar phase_p1 = std::polar(1.0, 0.25 * ModuleBase::TWO_PI + 0.17 * 2.0);
+    const double two_pi = 2.0 * std::acos(-1.0);
+    const ZoneScalar phase_p1 = std::polar(1.0, 0.25 * two_pi + 0.17 * 2.0);
     const ZoneScalar phase_m1 = std::conj(phase_p1);
     // Block (0,0) at R=(0,0,0): local0[0..3]
     for (int i = 0; i < 2; ++i)
