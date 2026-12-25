@@ -2782,7 +2782,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     {
         const char* requested = request ? request : "off";
         std::cout << "RT_INTERVAL_POLICY first=" << this->totstep + 1
-                  << " polynomial=" << history << " micro=" << interval.micro
+                  << " polynomial=" << static_cast<bool>(history) << " micro=" << interval.micro
                   << " handoff=" << static_cast<int>(interval.handoff)
                   << " requested=" << requested << " reason=" << interval.reason
                   << " current=" << interval.read_current << std::endl;
