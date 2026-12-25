@@ -343,6 +343,9 @@ def prepare():
     else:
         require(not yes(info,"td_fixed_sewing_frame") and not yes(info,"td_kpoint_symmetry"),
                 "Use --fixed-frame for supported native scalar frames. Other symmetry modes need dedicated restart.")
+    require(info.get("scf_algorithm","diagonalization").lower()!="imag_time"
+            and inp.get("scf_algorithm","diagonalization").lower()!="imag_time",
+            "md_restart is not supported for scf_algorithm=imag_time handoff runs.")
     for key in ("out_app_flag","gamma_only","init_vecpot_file"):
         require(info.get(key,"0").lower() in ("0","false"),key+" needs its dedicated restart procedure.")
     spin=int(info["nspin"])
@@ -385,7 +388,7 @@ def prepare():
     files=[]
     step=int(marker.split()[0])
     generation=None
-    if not native and not args.fixed_frame and spin in (1,2):
+    if not args.fixed_frame and spin in (1,2):
         generation=read_generation(out,marker,int(info["estep_per_md"]),spin)
     if generation:
         require(info.get("dft_functional","pbe").lower()=="pbe" and not yes(info,"mixing_tau"),
@@ -397,26 +400,12 @@ def prepare():
     else:
         field=text(out/"Restart_td.txt")
         charge=out/(suffix+"-CHARGE-DENSITY.restart")
-        if not native or charge.exists():
-            files.append(present(charge))
+        files.append(present(charge))
     clock=next((fields(x) for x in field.splitlines() if fields(x)),[])
     q=step*int(info["estep_per_md"])
     require(q>0 and len(clock)>=3 and list(map(int,clock[:3]))==[q,q-1,2],
             "Missing or mismatched ionic and electronic checkpoints.")
     require(args.frames>step+1,"Choose a target md_nstep above %d."%(step+1))
-    if native:
-        stride=int(info["estep_per_md"])
-        last=(args.frames-1)*stride
-        require(last<=int(info["td_tend"]),
-                "The target exceeds the original external-field time range.")
-        stops=declared.get("td_heavi_t0",resolved.get("td_heavi_t0",[]))
-        require(stops and all(float(t)>last for t in stops),
-                "The target reaches the end of a static bias. Keep all bias steps after the target.")
-        period=int(inp.get("out_freq_td",info.get("out_freq_td","0")))
-        every=int(inp.get("md_restartfreq",info.get("md_restartfreq","0")))
-        require(period>0 and (every<=0 or every*stride%period==0),
-                "Wavefunction and ionic checkpoint times must coincide at each saved MD step.")
-        files.extend(native_files(out,q))
     geom=present(out/"STRU"/("STRU_MD_%d"%step))
     cart=None
     if not args.fixed_frame and info.get("symmetry")=="-1":
@@ -471,7 +460,7 @@ def prepare():
             return value
         old=(base/value).resolve()
         return Path(os.path.relpath(old,dest)).as_posix()+"/"
-    updates={"md_nstep":str(args.frames),"md_restart":"1","init_chg":"atomic" if args.fixed_frame or native or not charge else "file",
+    updates={"md_nstep":str(args.frames),"md_restart":"1","init_chg":"atomic" if args.fixed_frame or not charge else "file",
              "init_wfc":"file binary","read_file_dir":"./seed/","stru_file":"STRU",
              "kpoint_file":"KPT","pseudo_dir":resource("pseudo_dir"),"orbital_dir":resource("orbital_dir")}
     for key in ("pseudo_dir","orbital_dir"):

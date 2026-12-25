@@ -267,6 +267,7 @@ bool density_checkpoint(const Input& in)
     const bool gaussian = gaussian_smearing(in.smearing_method);
     const bool supported = in.nspin == 1 ? fixed || gaussian : fixed && !in.noncolin && !in.lspinorb;
     return supported && spatial_input(in) && lower_ascii(in.dft_functional) == "pbe"
+        && in.scf_algorithm != "imag_time"
         && in.cal_force && in.symmetry == "-1"
         && !in.mixing_dmr && !in.mixing_tau && !in.ocp;
 }

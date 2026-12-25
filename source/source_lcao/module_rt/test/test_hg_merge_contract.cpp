@@ -306,6 +306,25 @@ TEST(HgMergeContractTest, FiniteFieldBfgsAndTdGenerationExclusion)
     rt_ord.scf_algorithm = "imag_time";
     EXPECT_FALSE(ModuleIO::TDGeneration::ordinary(rt_ord));
 
+    Input_para rt_chk = rt_ord;
+    rt_chk.basis_type = "lcao";
+    rt_chk.device = "cpu";
+    rt_chk.precision = "double";
+    rt_chk.gint_precision = "double";
+    rt_chk.dft_functional = "pbe";
+    rt_chk.smearing_method = "fixed";
+    rt_chk.propagator = 3;
+    rt_chk.td_orthonormalize = true;
+    rt_chk.td_orthonormalize_every = 1;
+    rt_chk.cal_force = true;
+    rt_chk.symmetry = "-1";
+    rt_chk.kpar = 1;
+    rt_chk.bndpar = 1;
+    rt_chk.scf_algorithm = "diagonalization";
+    EXPECT_TRUE(module_rt::zone_policy::density_checkpoint(rt_chk));
+    rt_chk.scf_algorithm = "imag_time";
+    EXPECT_FALSE(module_rt::zone_policy::density_checkpoint(rt_chk));
+
     Input_para rt_spinor;
     rt_spinor.esolver_type = "tddft";
     rt_spinor.calculation = "md";
