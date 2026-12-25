@@ -343,14 +343,6 @@ def prepare():
     else:
         require(not yes(info,"td_fixed_sewing_frame") and not yes(info,"td_kpoint_symmetry"),
                 "Use --fixed-frame for supported native scalar frames. Other symmetry modes need dedicated restart.")
-    native=yes(info,"shg_imag_time")
-    require(native==yes(inp,"shg_imag_time"),"The imaginary-time seed flag changed.")
-    if native:
-        require(not args.fixed_frame and info.get("nspin")=="4" and yes(info,"dft_plus_u")
-                and yes(info,"lspinorb") and info.get("dft_functional","").lower() in semilocal
-                and not yes(info,"mixing_tau")
-                and info.get("init_chg")=="atomic" and not yes(info,"fixed_atoms")
-                and info.get("symmetry")=="-1","Use the original native SOC+U mobile restart procedure.")
     for key in ("out_app_flag","gamma_only","init_vecpot_file"):
         require(info.get(key,"0").lower() in ("0","false"),key+" needs its dedicated restart procedure.")
     spin=int(info["nspin"])
@@ -376,8 +368,6 @@ def prepare():
           "fixed_atoms md_type smearing_method smearing_sigma nupdown mixing_tau td_orthonormalize "
           "td_orthonormalize_every td_vext td_tstart td_tend td_vext_dire td_ttype "
           "td_ion_release_step td_kpoint_symmetry td_fixed_sewing_frame out_app_flag gamma_only").split()
-    if native:
-        keys.extend("onsite_radius nb2d orbital_corr hubbard_u shg_imag_field shg_imag_field_unit chg_extrap".split())
     keys.extend(k for k in declared if k.startswith(("td_gauss_","td_erf_","td_heavi_","td_trap_","td_trigo_")))
     for key in keys:
         if key in declared and key in resolved:

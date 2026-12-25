@@ -3216,7 +3216,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
 
     // Natural SCC increments exist only for a requested force calculation.
     // State/H/S diagnostics remain available for no-force hybrid propagation.
-    const bool mobile = readers.mobile_spinor;
     const bool replay = readers.replay;
     ModuleBase::matrix potential_before;
     ModuleBase::matrix charge_before;
@@ -3275,9 +3274,8 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
                                                        input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
         const bool spatial = (input.nspin == 1 || input.nspin == 2) && supported_u;
         const bool spinor = input.nspin == 4
-            && ((route.fast() && mobile && use_td_moving_gauge)
-                || (module_rt::spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin)
-                    && supported_u));
+            && module_rt::spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin)
+            && supported_u;
         // Keep the frozen positive-weight owner export separate from trial eligibility.
         const bool frozen = module_rt::zone_policy::nonnegative_smearing(input.smearing_method)
             && input.td_orthonormalize && this->fixed_occupied_set_.ready();
@@ -3352,7 +3350,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
     auto& route = *handoff_;
     auto& log = io.log;
     const auto& endpoint_directory = io.output;
-    const bool mobile = readers.mobile_spinor;
     const bool replay = readers.replay;
     const bool detail = execution_->final_trace;
     auto* scc = readers.native_scc ? &before : nullptr;
@@ -3410,7 +3407,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
             const double total_energy = this->pelec->f_en.etot;
             hubbard.reset(new module_rt::NativeEndpointDftuView{
                 *this->dmat.dm->get_dmr_ptr(1), module_rt::capture_native_endpoint_dftu(
-                ucell, this->kv, mobile ? this->kv : *this->rt_full_grid_, *this->td_field_manager_,
+                ucell, this->kv, *this->rt_full_grid_, *this->td_field_manager_,
                 *this->dftu_, this->inp_->onsite_radius, total_energy)});
         }
         module_rt::restore_native_endpoint_hs(this->inp_->read_file_dir, istep,
@@ -3581,7 +3578,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
             const double total_energy = this->pelec->f_en.etot;
             hubbard.reset(new module_rt::NativeEndpointDftuView{
                 *this->dmat.dm->get_dmr_ptr(1), module_rt::capture_native_endpoint_dftu(
-                ucell, this->kv, mobile ? this->kv : *this->rt_full_grid_, *this->td_field_manager_,
+                ucell, this->kv, *this->rt_full_grid_, *this->td_field_manager_,
                 *this->dftu_, this->inp_->onsite_radius, total_energy)});
         }
         module_rt::write_native_endpoint_hs(endpoint_directory, istep, *h, *s,

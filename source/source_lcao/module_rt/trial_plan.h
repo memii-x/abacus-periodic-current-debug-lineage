@@ -65,7 +65,6 @@ struct ExecutionOptions
     bool replace_dmr;
     bool ordinary;
     bool spatial;
-    bool native_soc;
     bool mixing_supported;
     bool local_field_supported;
     explicit ExecutionOptions(const Input_para& input);
@@ -94,7 +93,6 @@ struct EndpointReaders
     Density density = Density::None;
     bool periodic = false;
     bool final_substep = false;
-    bool mobile_spinor = false;
     bool replay = false;
     bool save_native = false;
     bool onsite = false;

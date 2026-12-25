@@ -24,7 +24,6 @@ ExecutionOptions::ExecutionOptions(const Input_para& input)
 {
     ordinary = zone_policy::ordinary_grid(input);
     spatial = zone_policy::spatial_input(input);
-    native_soc = false;
     const bool fixed = input.td_fixed_sewing_frame && input.fixed_atoms;
     const bool semilocal = zone_policy::semilocal_functional(input.dft_functional);
     mixing_supported = (ordinary || fixed) && input.calculation == "md" && input.esolver_type == "tddft"
@@ -81,7 +80,6 @@ EndpointReaders EndpointReaders::plan(const Input_para& input, const Step& step)
     readers.periodic = ModuleIO::td_output_due(step.q, input.out_freq_td);
     readers.final_substep = step.last;
     readers.two_spins = input.nspin == 2;
-    readers.mobile_spinor = false;
     readers.native_history = input.td_fixed_sewing_frame && (input.nspin == 4 || step.exchange);
     readers.replay = step.q == step.shift && ModuleRT::native_fixed_frame_restart(input);
     readers.save_native = readers.native_history && readers.periodic;

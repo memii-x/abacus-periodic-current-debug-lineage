@@ -244,7 +244,7 @@ bool available(const Request& facts, Frame frame)
             && facts.semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
             spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
-        return (facts.options.native_soc && !spinor_hg_u_mixing_dmr) || (ordinary_spinor && local);
+        return ordinary_spinor && local;
     }
     const bool fixed = frame != Frame::None && (!facts.options.automatic || zone_policy::automatic_frame(in));
     return facts.cpu && local && supported_u && in.propagator == 3 && facts.orthonormalize

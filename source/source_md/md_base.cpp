@@ -255,36 +255,6 @@ void MD_base::write_restart(const std::string& global_out_dir)
 }
 
 
-// Publish only after the last kick. The next electronic output may overwrite
-// Restart_td.txt before the next MD checkpoint, so commit its clock with the
-// step pointer. H/S, WFC and STRU already have step-indexed names.
-void MD_base::write_mobile_restart(const std::string& directory, const std::string& structure,
-                                   const int electronic_steps, const int release_step) const
-{
-    int failed = 0;
-    if (my_rank == 0)
-    {
-        try
-        {
-            const std::string path = directory + "Restart_md.txt";
-            const std::string temp = path + ".tmp";
-            unitcell::write_spinor_structure(structure, mdcell.backing_unitcell(), true);
-            std::ifstream clock(directory + "Restart_td.txt");
-            std::ofstream out(temp);
-            out << std::setprecision(std::numeric_limits<double>::max_digits10)
-                << step_ + step_rst_ << '\n' << md_tfirst << '\n'
-                << "RT_NVE_1 " << electronic_steps << ' ' << release_step << '\n' << clock.rdbuf();
-            out.close();
-            if (!out || clock.bad() || std::rename(temp.c_str(), path.c_str()) != 0) { failed = 1; }
-        }
-        catch (const std::exception&) { failed = 1; }
-    }
-#ifdef __MPI
-    Parallel_Reduce::reduce_max(failed);
-#endif
-    if (failed) { throw std::runtime_error("Cannot commit mobile RT structure and clock"); }
-}
-
 // Called by the root after the force, both kicks, the structure write and
 // all deferred electronic writers. Later SCF steps can truncate the ordinary
 // backup in place, so the committed bytes cannot be a hard link to it.
