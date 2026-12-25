@@ -97,6 +97,27 @@ class Sweep
     void commit_initial();
     bool try_propose(double step_size, const Push &, double &max_ortho);
     void commit_accepted(const std::vector<double> &weights, double &s_dot_s, double &s_dot_y, double &y_dot_y);
+    void commit_accepted_lbfgs(
+        const std::vector<double> &weights,
+        double &s_dot_s,
+        double &s_dot_y,
+        double &y_dot_y,
+        double &y_dot_my);
+    void push_lbfgs_pair(int max_history);
+    void lbfgs_clear();
+    void lbfgs_init_q();
+    double lbfgs_dot_s_q(int idx, const std::vector<double> &weights) const;
+    double lbfgs_dot_y_q(int idx, const std::vector<double> &weights) const;
+    void lbfgs_axpy_q_y(int idx, double coeff);
+    void lbfgs_axpy_q_s(int idx, double coeff);
+    void lbfgs_apply_precond(double gamma);
+    void lbfgs_finalize_p(
+        const std::vector<double> &weights,
+        double &slope,
+        double &step_norm,
+        double &r_norm2,
+        double &p_norm2);
+    void lbfgs_use_steepest(const std::vector<double> &weights, double &slope, double &step_norm);
     void restore_accepted();
 
   private:

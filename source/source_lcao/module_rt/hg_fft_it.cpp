@@ -599,16 +599,46 @@ struct Sweep::Data
     std::unique_ptr<StringFFT> fft;
     std::vector<Matrix> extra;
     std::vector<Matrix> trial_c;
+    std::vector<Matrix> trial_r;
     std::vector<Matrix> trial_d;
     std::vector<Matrix> cached_s;
     std::vector<Matrix> accepted_c;
+    std::vector<Matrix> accepted_r;
     std::vector<Matrix> accepted_d;
+    std::vector<Matrix> search_p;
+    std::vector<Matrix> last_s;
+    std::vector<Matrix> last_y;
+    std::vector<Matrix> work_q;
+    std::vector<std::vector<Matrix>> hist_s;
+    std::vector<std::vector<Matrix>> hist_y;
 
+    Matrix apply_precond_slot(size_t slot, const Z *c_base, const Matrix &vec) const;
     SweepResult step(const Pull &pull, const Push &push, bool update);
     GradientInfo evaluate_gradient(const Pull &pull, const std::vector<double> &weights, std::vector<double> &ekb_out);
     void commit_initial();
     bool try_propose(double step_size, const Push &push, double &max_ortho);
     void commit_accepted(const std::vector<double> &weights, double &s_dot_s, double &s_dot_y, double &y_dot_y);
+    void commit_accepted_lbfgs(
+        const std::vector<double> &weights,
+        double &s_dot_s,
+        double &s_dot_y,
+        double &y_dot_y,
+        double &y_dot_my);
+    void push_lbfgs_pair(int max_history);
+    void lbfgs_clear();
+    void lbfgs_init_q();
+    double lbfgs_dot_s_q(int idx, const std::vector<double> &weights) const;
+    double lbfgs_dot_y_q(int idx, const std::vector<double> &weights) const;
+    void lbfgs_axpy_q_y(int idx, double coeff);
+    void lbfgs_axpy_q_s(int idx, double coeff);
+    void lbfgs_apply_precond(double gamma);
+    void lbfgs_finalize_p(
+        const std::vector<double> &weights,
+        double &slope,
+        double &step_norm,
+        double &r_norm2,
+        double &p_norm2);
+    void lbfgs_use_steepest(const std::vector<double> &weights, double &slope, double &step_norm);
     void restore_accepted();
 };
 
@@ -697,7 +727,63 @@ void Sweep::commit_accepted(
 {
     data_->commit_accepted(weights, s_dot_s, s_dot_y, y_dot_y);
 }
+void Sweep::commit_accepted_lbfgs(
+    const std::vector<double> &weights,
+    double &s_dot_s,
+    double &s_dot_y,
+    double &y_dot_y,
+    double &y_dot_my)
+{
+    data_->commit_accepted_lbfgs(weights, s_dot_s, s_dot_y, y_dot_y, y_dot_my);
+}
+void Sweep::push_lbfgs_pair(int max_history) { data_->push_lbfgs_pair(max_history); }
+void Sweep::lbfgs_clear() { data_->lbfgs_clear(); }
+void Sweep::lbfgs_init_q() { data_->lbfgs_init_q(); }
+double Sweep::lbfgs_dot_s_q(int idx, const std::vector<double> &weights) const
+{
+    return data_->lbfgs_dot_s_q(idx, weights);
+}
+double Sweep::lbfgs_dot_y_q(int idx, const std::vector<double> &weights) const
+{
+    return data_->lbfgs_dot_y_q(idx, weights);
+}
+void Sweep::lbfgs_axpy_q_y(int idx, double coeff) { data_->lbfgs_axpy_q_y(idx, coeff); }
+void Sweep::lbfgs_axpy_q_s(int idx, double coeff) { data_->lbfgs_axpy_q_s(idx, coeff); }
+void Sweep::lbfgs_apply_precond(double gamma) { data_->lbfgs_apply_precond(gamma); }
+void Sweep::lbfgs_finalize_p(
+    const std::vector<double> &weights,
+    double &slope,
+    double &step_norm,
+    double &r_norm2,
+    double &p_norm2)
+{
+    data_->lbfgs_finalize_p(weights, slope, step_norm, r_norm2, p_norm2);
+}
+void Sweep::lbfgs_use_steepest(const std::vector<double> &weights, double &slope, double &step_norm)
+{
+    data_->lbfgs_use_steepest(weights, slope, step_norm);
+}
 void Sweep::restore_accepted() { data_->restore_accepted(); }
+
+Matrix Sweep::Data::apply_precond_slot(size_t slot, const Z *c_base, const Matrix &vec) const
+{
+    const Reference &ref = reference[slot];
+    const Z *v = ref.v.data();
+    const Z *s = cached_s[slot].data();
+    const Matrix sc = product(n, o, n, s, c_base);
+    const Matrix svec = product(n, o, n, s, vec.data());
+    Matrix precond = product(n, o, n, v, svec.data(), true);
+    for (int col = 0; col < o; ++col)
+    {
+        for (int a = 0; a < n; ++a)
+        {
+            precond[a + static_cast<size_t>(col) * n] /= std::max(0.08, std::abs(ref.e[a] - ref.e[col]));
+        }
+    }
+    Matrix out = product(n, o, n, v, precond.data());
+    horizontal(n, o, c_base, sc.data(), out);
+    return out;
+}
 
 GradientInfo Sweep::Data::evaluate_gradient(
     const Pull &pull,
@@ -709,10 +795,16 @@ GradientInfo Sweep::Data::evaluate_gradient(
     if (trial_c.size() != total_slots)
     {
         trial_c.resize(total_slots);
+        trial_r.resize(total_slots);
         trial_d.resize(total_slots);
         cached_s.resize(total_slots);
         accepted_c.resize(total_slots);
+        accepted_r.resize(total_slots);
         accepted_d.resize(total_slots);
+        search_p.resize(total_slots);
+        last_s.resize(total_slots);
+        last_y.resize(total_slots);
+        work_q.resize(total_slots);
     }
     ekb_out.assign(total_slots * static_cast<size_t>(b), 0.);
     double max_residual = 0.;
@@ -810,6 +902,7 @@ GradientInfo Sweep::Data::evaluate_gradient(
             local_slope += -2. * weights[k] * r_dot_sd;
 
             trial_c[slot].assign(c, c + nb);
+            trial_r[slot].swap(r);
             trial_d[slot].swap(delta);
             cached_s[slot].assign(s, s + nn);
         }
@@ -834,6 +927,8 @@ GradientInfo Sweep::Data::evaluate_gradient(
 
 void Sweep::Data::commit_initial()
 {
+    hist_s.clear();
+    hist_y.clear();
     for (size_t work = 0; work < work_count; ++work)
     {
         if (rank != static_cast<int>(work % ranks))
@@ -844,7 +939,9 @@ void Sweep::Data::commit_initial()
         {
             const size_t slot = work * static_cast<size_t>(nz) + j;
             accepted_c[slot] = trial_c[slot];
+            accepted_r[slot] = trial_r[slot];
             accepted_d[slot] = trial_d[slot];
+            search_p[slot] = trial_d[slot];
         }
     }
 }
@@ -865,10 +962,10 @@ bool Sweep::Data::try_propose(double step_size, const Push &push, double &max_or
         {
             const size_t slot = work * static_cast<size_t>(nz) + j;
             Matrix c_trial = accepted_c[slot];
-            const Matrix &d_acc = accepted_d[slot];
+            const Matrix &p_acc = search_p[slot];
             for (size_t i = 0; i < no; ++i)
             {
-                c_trial[i] -= step_size * d_acc[i];
+                c_trial[i] -= step_size * p_acc[i];
             }
             double err = 0.;
             if (!try_retract(n, b, c_trial.data(), cached_s[slot].data(), err))
@@ -958,9 +1055,313 @@ void Sweep::Data::commit_accepted(
     y_dot_y += local_dots[2];
 }
 
+void Sweep::Data::commit_accepted_lbfgs(
+    const std::vector<double> &weights,
+    double &s_dot_s,
+    double &s_dot_y,
+    double &y_dot_y,
+    double &y_dot_my)
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    double local_dots[4] = {0., 0., 0., 0.};
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const int k = strings[work][j];
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            Matrix disp(no);
+            Matrix diff(no);
+            for (size_t i = 0; i < no; ++i)
+            {
+                disp[i] = trial_c[slot][i] - accepted_c[slot][i];
+                diff[i] = trial_r[slot][i] - accepted_r[slot][i];
+            }
+            const Matrix s_disp = product(n, o, n, cached_s[slot].data(), disp.data());
+            const Matrix s_diff = product(n, o, n, cached_s[slot].data(), diff.data());
+            const Matrix m_diff = apply_precond_slot(slot, trial_c[slot].data(), diff);
+            const Matrix s_mdiff = product(n, o, n, cached_s[slot].data(), m_diff.data());
+            double ss = 0.;
+            double sy = 0.;
+            double yy = 0.;
+            double ymy = 0.;
+            for (size_t i = 0; i < no; ++i)
+            {
+                ss += std::real(std::conj(disp[i]) * s_disp[i]);
+                sy += std::real(std::conj(disp[i]) * s_diff[i]);
+                yy += std::real(std::conj(diff[i]) * s_diff[i]);
+                ymy += std::real(std::conj(diff[i]) * s_mdiff[i]);
+            }
+            const double w = weights[k];
+            local_dots[0] += w * ss;
+            local_dots[1] += w * sy;
+            local_dots[2] += w * yy;
+            local_dots[3] += w * ymy;
+            last_s[slot].swap(disp);
+            last_y[slot].swap(diff);
+            accepted_c[slot] = trial_c[slot];
+            accepted_r[slot] = trial_r[slot];
+            accepted_d[slot] = trial_d[slot];
+            search_p[slot] = trial_d[slot];
+        }
+    }
+    Parallel_Reduce::reduce_all(local_dots, 4);
+    s_dot_s += local_dots[0];
+    s_dot_y += local_dots[1];
+    y_dot_y += local_dots[2];
+    y_dot_my += local_dots[3];
+}
+
+void Sweep::Data::push_lbfgs_pair(int max_history)
+{
+    if (max_history <= 0)
+    {
+        return;
+    }
+    if (static_cast<int>(hist_s.size()) >= max_history)
+    {
+        hist_s.erase(hist_s.begin());
+        hist_y.erase(hist_y.begin());
+    }
+    hist_s.push_back(last_s);
+    hist_y.push_back(last_y);
+}
+
+void Sweep::Data::lbfgs_clear()
+{
+    hist_s.clear();
+    hist_y.clear();
+}
+
+void Sweep::Data::lbfgs_init_q()
+{
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            work_q[slot] = accepted_r[slot];
+        }
+    }
+}
+
+double Sweep::Data::lbfgs_dot_s_q(int idx, const std::vector<double> &weights) const
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    double local_dot = 0.;
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const int k = strings[work][j];
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            const Matrix &sv = hist_s[idx][slot];
+            const Matrix sq = product(n, o, n, cached_s[slot].data(), work_q[slot].data());
+            double val = 0.;
+            for (size_t i = 0; i < no; ++i)
+            {
+                val += std::real(std::conj(sv[i]) * sq[i]);
+            }
+            local_dot += weights[k] * val;
+        }
+    }
+    Parallel_Reduce::reduce_all(local_dot);
+    return local_dot;
+}
+
+double Sweep::Data::lbfgs_dot_y_q(int idx, const std::vector<double> &weights) const
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    double local_dot = 0.;
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const int k = strings[work][j];
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            const Matrix &yv = hist_y[idx][slot];
+            const Matrix sq = product(n, o, n, cached_s[slot].data(), work_q[slot].data());
+            double val = 0.;
+            for (size_t i = 0; i < no; ++i)
+            {
+                val += std::real(std::conj(yv[i]) * sq[i]);
+            }
+            local_dot += weights[k] * val;
+        }
+    }
+    Parallel_Reduce::reduce_all(local_dot);
+    return local_dot;
+}
+
+void Sweep::Data::lbfgs_axpy_q_y(int idx, double coeff)
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            const Matrix &yv = hist_y[idx][slot];
+            Matrix &qv = work_q[slot];
+            for (size_t i = 0; i < no; ++i)
+            {
+                qv[i] += coeff * yv[i];
+            }
+        }
+    }
+}
+
+void Sweep::Data::lbfgs_axpy_q_s(int idx, double coeff)
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            const Matrix &sv = hist_s[idx][slot];
+            Matrix &qv = work_q[slot];
+            for (size_t i = 0; i < no; ++i)
+            {
+                qv[i] += coeff * sv[i];
+            }
+        }
+    }
+}
+
+void Sweep::Data::lbfgs_apply_precond(double gamma)
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            Matrix z = apply_precond_slot(slot, accepted_c[slot].data(), work_q[slot]);
+            for (size_t i = 0; i < no; ++i)
+            {
+                z[i] *= gamma;
+            }
+            work_q[slot].swap(z);
+        }
+    }
+}
+
+void Sweep::Data::lbfgs_finalize_p(
+    const std::vector<double> &weights,
+    double &slope,
+    double &step_norm,
+    double &r_norm2,
+    double &p_norm2)
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    double local_sums[3] = {0., 0., 0.};
+    double local_max_norm = 0.;
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const int k = strings[work][j];
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            const Matrix sc = product(n, o, n, cached_s[slot].data(), accepted_c[slot].data());
+            Matrix p = work_q[slot];
+            horizontal(n, o, accepted_c[slot].data(), sc.data(), p);
+            const Matrix sp = product(n, o, n, cached_s[slot].data(), p.data());
+            const Matrix sr = product(n, o, n, cached_s[slot].data(), accepted_r[slot].data());
+            double r_sp = 0.;
+            double r_sr = 0.;
+            double p_sp = 0.;
+            for (size_t i = 0; i < no; ++i)
+            {
+                r_sp += std::real(std::conj(accepted_r[slot][i]) * sp[i]);
+                r_sr += std::real(std::conj(accepted_r[slot][i]) * sr[i]);
+                p_sp += std::real(std::conj(p[i]) * sp[i]);
+            }
+            const double w = weights[k];
+            local_sums[0] += -2. * w * r_sp;
+            local_sums[1] += w * std::max(0., r_sr);
+            local_sums[2] += w * std::max(0., p_sp);
+            local_max_norm = std::max(local_max_norm, std::sqrt(std::max(0., p_sp) / o));
+            search_p[slot].swap(p);
+        }
+    }
+    Parallel_Reduce::reduce_all(local_sums, 3);
+    Parallel_Reduce::reduce_max(local_max_norm);
+    slope += local_sums[0];
+    r_norm2 += local_sums[1];
+    p_norm2 += local_sums[2];
+    step_norm = std::max(step_norm, local_max_norm);
+}
+
+void Sweep::Data::lbfgs_use_steepest(const std::vector<double> &weights, double &slope, double &step_norm)
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    double local_slope = 0.;
+    double local_max_norm = 0.;
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const int k = strings[work][j];
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            search_p[slot] = accepted_d[slot];
+            const Matrix sp = product(n, o, n, cached_s[slot].data(), search_p[slot].data());
+            double r_sp = 0.;
+            double p_sp = 0.;
+            for (size_t i = 0; i < no; ++i)
+            {
+                r_sp += std::real(std::conj(accepted_r[slot][i]) * sp[i]);
+                p_sp += std::real(std::conj(search_p[slot][i]) * sp[i]);
+            }
+            local_slope += -2. * weights[k] * r_sp;
+            local_max_norm = std::max(local_max_norm, std::sqrt(std::max(0., p_sp) / o));
+        }
+    }
+    Parallel_Reduce::reduce_all(local_slope);
+    Parallel_Reduce::reduce_max(local_max_norm);
+    slope += local_slope;
+    step_norm = std::max(step_norm, local_max_norm);
+}
+
 void Sweep::Data::restore_accepted()
 {
-    // accepted_c and accepted_d remain untouched during rejected proposals.
+    // accepted_c, accepted_r, accepted_d and search_p remain untouched during rejected proposals.
 }
 
 SweepResult Sweep::Data::step(const Pull &pull, const Push &push, bool update)

@@ -619,8 +619,118 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             }
         }
         Snapshot accepted_snap = capture_snapshot();
-        double next_step = std::max(1.0e-6, std::min(10.0, in.hg_it_step));
+        constexpr int lbfgs_max_hist = 8;
+        std::vector<double> hist_rho;
+        double lbfgs_gamma = 1.0;
         double max_ortho = 0.0;
+        auto reset_lbfgs = [&]()
+        {
+            hist_rho.clear();
+            lbfgs_gamma = 1.0;
+            for (auto &s : sweep)
+            {
+                if (s)
+                {
+                    s->lbfgs_clear();
+                }
+            }
+        };
+        auto build_search_direction = [&](double &dir_slope, double &dir_step_norm) -> bool
+        {
+            dir_slope = 0.0;
+            dir_step_norm = 0.0;
+            if (hist_rho.empty())
+            {
+                for (int spin = 0; spin < channels; ++spin)
+                {
+                    if (sweep[spin])
+                    {
+                        sweep[spin]->lbfgs_use_steepest(spin_weights[spin], dir_slope, dir_step_norm);
+                    }
+                }
+                return false;
+            }
+            const int m = static_cast<int>(hist_rho.size());
+            std::vector<double> alpha_hist(m, 0.0);
+            for (auto &s : sweep)
+            {
+                if (s)
+                {
+                    s->lbfgs_init_q();
+                }
+            }
+            for (int j = m - 1; j >= 0; --j)
+            {
+                double sq = 0.0;
+                for (int spin = 0; spin < channels; ++spin)
+                {
+                    if (sweep[spin])
+                    {
+                        sq += sweep[spin]->lbfgs_dot_s_q(j, spin_weights[spin]);
+                    }
+                }
+                alpha_hist[j] = hist_rho[j] * sq;
+                for (auto &s : sweep)
+                {
+                    if (s)
+                    {
+                        s->lbfgs_axpy_q_y(j, -alpha_hist[j]);
+                    }
+                }
+            }
+            for (auto &s : sweep)
+            {
+                if (s)
+                {
+                    s->lbfgs_apply_precond(lbfgs_gamma);
+                }
+            }
+            for (int j = 0; j < m; ++j)
+            {
+                double yq = 0.0;
+                for (int spin = 0; spin < channels; ++spin)
+                {
+                    if (sweep[spin])
+                    {
+                        yq += sweep[spin]->lbfgs_dot_y_q(j, spin_weights[spin]);
+                    }
+                }
+                const double beta = hist_rho[j] * yq;
+                const double coeff = alpha_hist[j] - beta;
+                for (auto &s : sweep)
+                {
+                    if (s)
+                    {
+                        s->lbfgs_axpy_q_s(j, coeff);
+                    }
+                }
+            }
+            double r_norm2 = 0.0;
+            double p_norm2 = 0.0;
+            for (int spin = 0; spin < channels; ++spin)
+            {
+                if (sweep[spin])
+                {
+                    sweep[spin]->lbfgs_finalize_p(spin_weights[spin], dir_slope, dir_step_norm, r_norm2, p_norm2);
+                }
+            }
+            const double cos_floor = -1.0e-12 * std::sqrt(std::max(0.0, r_norm2 * p_norm2));
+            if (!std::isfinite(dir_slope) || !std::isfinite(dir_step_norm) || dir_slope >= cos_floor)
+            {
+                reset_lbfgs();
+                dir_slope = 0.0;
+                dir_step_norm = 0.0;
+                for (int spin = 0; spin < channels; ++spin)
+                {
+                    if (sweep[spin])
+                    {
+                        sweep[spin]->lbfgs_use_steepest(spin_weights[spin], dir_slope, dir_step_norm);
+                    }
+                }
+                return false;
+            }
+            return true;
+        };
 
         for (niter = 1; niter <= in.scf_nmax; ++niter)
         {
@@ -637,142 +747,182 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     }
                 }
                 accepted_snap = capture_snapshot();
-                next_step = std::max(1.0e-6, std::min(10.0, in.hg_it_step));
+                reset_lbfgs();
                 tail_iterations = 0;
             }
             const bool orbital_converged = accepted.residual <= in.hg_it_thr;
-            double trial_step = next_step;
-            constexpr double max_orbital_step = 0.35;
-            if (accepted.step_norm > 0.0 && trial_step * accepted.step_norm > max_orbital_step)
-            {
-                trial_step = std::max(1.0e-6, max_orbital_step / accepted.step_norm);
-            }
+            double dir_slope = 0.0;
+            double dir_step_norm = 0.0;
+            bool using_lbfgs = build_search_direction(dir_slope, dir_step_norm);
             const double energy_roundoff = 2.0e-15 * (1.0 + std::abs(accepted.enthalpy));
             const double tail_energy_budget = 64.0 * energy_roundoff;
-            const bool small_prediction = -trial_step * accepted.slope <= tail_energy_budget;
             const double rescue_residual = std::min(2.0e-6, 10.0 * in.hg_it_thr);
             const bool continuing_tail = tail_iterations > 0 && accepted.residual <= rescue_residual;
-            bool residual_tail = (accepted.slope >= 0.0)
-                || (small_prediction && (orbital_converged
-                    || (in.hg_it_thr < 2.0e-7 && accepted.residual <= 2.0e-7) || continuing_tail));
 
             bool step_accepted = false;
             int energy_rejections = 0;
             int residual_rejections = 0;
             int domain_rejections = 0;
             int iter_backtracks = 0;
-            double accepted_alpha = trial_step;
-            double last_alpha = trial_step;
+            double accepted_alpha = 1.0;
+            double last_alpha = 1.0;
             double last_dF = 0.0;
+            bool residual_tail = false;
             VariationalState trial;
 
-            for (double alpha = trial_step; alpha >= 1.0e-10; )
+            for (int attempt_dir = 0; attempt_dir < 2 && !step_accepted; ++attempt_dir)
             {
-                last_alpha = alpha;
-                double reduced_step = 0.5 * alpha;
-                bool proposed_ok = true;
-                for (int spin = 0; spin < channels; ++spin)
+                if (attempt_dir == 1)
                 {
-                    if (!sweep[spin])
+                    if (!using_lbfgs)
                     {
-                        continue;
-                    }
-                    const int offset = spin * spatial_points;
-                    const auto store = [&](int k, const Z *c, const double *e) { push(offset + k, c, e); };
-                    if (!sweep[spin]->try_propose(alpha, store, max_ortho))
-                    {
-                        proposed_ok = false;
                         break;
                     }
-                }
-                if (!proposed_ok)
-                {
-                    ++domain_rejections;
-                    ++iter_backtracks;
-                    restore_psi_and_rho(accepted_snap);
-                    alpha = reduced_step;
-                    continue;
-                }
-                update_state(false, true);
-                if (!eval_variational(trial, &accepted))
-                {
-                    ++domain_rejections;
-                    ++iter_backtracks;
-                    restore_psi_and_rho(accepted_snap);
-                    alpha = reduced_step;
-                    continue;
-                }
-                last_dF = trial.enthalpy - accepted.enthalpy;
-                const double armijo_rhs = accepted.enthalpy + 1.0e-4 * alpha * accepted.slope;
-                const bool within_roundoff = -alpha * accepted.slope <= 2.0 * energy_roundoff;
-                const bool residual_reduced = trial.residual < accepted.residual;
-                const bool stable_at_floor = orbital_converged
-                    && trial.residual <= std::min(in.hg_it_thr, std::max(1.05 * accepted.residual, 1.0e-12));
-                const bool tail_descent = stable_at_floor
-                    || trial.residual <= (1.0 - 1.0e-4 * std::min(1.0, alpha)) * accepted.residual;
-                const bool tail_accepted = tail_descent && last_dF <= tail_energy_budget;
-                const bool armijo_accepted = trial.enthalpy <= armijo_rhs + energy_roundoff
-                    && (orbital_converged ? stable_at_floor : (!within_roundoff || residual_reduced));
-
-                if (residual_tail ? tail_accepted : armijo_accepted)
-                {
-                    double s_dot_s = 0.0;
-                    double s_dot_y = 0.0;
-                    double y_dot_y = 0.0;
+                    reset_lbfgs();
+                    using_lbfgs = false;
+                    dir_slope = 0.0;
+                    dir_step_norm = 0.0;
                     for (int spin = 0; spin < channels; ++spin)
                     {
                         if (sweep[spin])
                         {
-                            sweep[spin]->commit_accepted(spin_weights[spin], s_dot_s, s_dot_y, y_dot_y);
+                            sweep[spin]->lbfgs_use_steepest(spin_weights[spin], dir_slope, dir_step_norm);
                         }
                     }
-                    constexpr double bb_step_max = 200.0;
-                    next_step = std::min(bb_step_max, 2.0 * alpha);
-                    const double curvature_scale = std::sqrt(std::max(0.0, s_dot_s * y_dot_y));
-                    if (s_dot_y > 1.0e-12 * curvature_scale && std::isfinite(s_dot_y))
-                    {
-                        // Alternate long BB1 and conservative BB2 in the soft-mode tail
-                        // so stiff modes stay damped while soft magnetic/U modes converge rapidly.
-                        const bool use_bb2 = residual_tail && (niter % 2 == 0) && y_dot_y > 0.0;
-                        const double bb = use_bb2 ? (s_dot_y / y_dot_y) : (s_dot_s / s_dot_y);
-                        if (std::isfinite(bb) && bb > 0.0)
-                        {
-                            next_step = std::max(1.0e-6, std::min(bb_step_max, bb));
-                        }
-                    }
-                    accepted = std::move(trial);
-                    accepted_snap = capture_snapshot();
-                    accepted_alpha = alpha;
-                    tail_iterations += static_cast<int>(residual_tail);
-                    step_accepted = true;
-                    break;
-                }
-                if (!residual_tail && !orbital_converged && energy_rejections >= 2 && domain_rejections == 0
-                    && accepted.residual <= rescue_residual && small_prediction
-                    && std::abs(last_dF) <= tail_energy_budget)
-                {
-                    residual_tail = true;
                     restore_psi_and_rho(accepted_snap);
-                    alpha = trial_step;
-                    continue;
+                    energy_rejections = 0;
+                    residual_rejections = 0;
+                    domain_rejections = 0;
                 }
-                if (!residual_tail && trial.enthalpy > armijo_rhs + energy_roundoff)
+                double trial_step = using_lbfgs ? 1.0 : std::max(1.0e-6, std::min(10.0, in.hg_it_step));
+                constexpr double max_orbital_step = 0.35;
+                if (dir_step_norm > 0.0 && trial_step * dir_step_norm > max_orbital_step)
                 {
-                    ++energy_rejections;
-                    const double curvature = last_dF - alpha * accepted.slope;
-                    if (curvature > 0.0 && std::isfinite(curvature) && -alpha * accepted.slope > 100.0 * energy_roundoff)
+                    trial_step = std::max(1.0e-6, max_orbital_step / dir_step_norm);
+                }
+                const bool small_prediction = -trial_step * dir_slope <= tail_energy_budget;
+                residual_tail = (dir_slope >= 0.0)
+                    || (small_prediction && (orbital_converged
+                        || (in.hg_it_thr < 2.0e-7 && accepted.residual <= 2.0e-7) || continuing_tail));
+
+                for (double alpha = trial_step; alpha >= 1.0e-10; )
+                {
+                    last_alpha = alpha;
+                    double reduced_step = 0.5 * alpha;
+                    bool proposed_ok = true;
+                    for (int spin = 0; spin < channels; ++spin)
                     {
-                        const double interpolated = -0.5 * accepted.slope * alpha * alpha / curvature;
-                        reduced_step = std::max(0.1 * alpha, std::min(0.5 * alpha, interpolated));
+                        if (!sweep[spin])
+                        {
+                            continue;
+                        }
+                        const int offset = spin * spatial_points;
+                        const auto store = [&](int k, const Z *c, const double *e) { push(offset + k, c, e); };
+                        if (!sweep[spin]->try_propose(alpha, store, max_ortho))
+                        {
+                            proposed_ok = false;
+                            break;
+                        }
                     }
+                    if (!proposed_ok)
+                    {
+                        ++domain_rejections;
+                        ++iter_backtracks;
+                        restore_psi_and_rho(accepted_snap);
+                        alpha = reduced_step;
+                        continue;
+                    }
+                    update_state(false, true);
+                    if (!eval_variational(trial, &accepted))
+                    {
+                        ++domain_rejections;
+                        ++iter_backtracks;
+                        restore_psi_and_rho(accepted_snap);
+                        alpha = reduced_step;
+                        continue;
+                    }
+                    last_dF = trial.enthalpy - accepted.enthalpy;
+                    const double armijo_rhs = accepted.enthalpy + 1.0e-4 * alpha * dir_slope;
+                    const bool within_roundoff = -alpha * dir_slope <= 2.0 * energy_roundoff;
+                    const bool residual_reduced = trial.residual < accepted.residual;
+                    const bool stable_at_floor = orbital_converged
+                        && trial.residual <= std::min(in.hg_it_thr, std::max(1.05 * accepted.residual, 1.0e-12));
+                    const bool tail_descent = stable_at_floor
+                        || trial.residual <= (1.0 - 1.0e-4 * std::min(1.0, alpha)) * accepted.residual;
+                    const bool tail_accepted = tail_descent && last_dF <= tail_energy_budget;
+                    const bool armijo_accepted = trial.enthalpy <= armijo_rhs + energy_roundoff
+                        && (orbital_converged ? stable_at_floor : (!within_roundoff || residual_reduced));
+
+                    if (residual_tail ? tail_accepted : armijo_accepted)
+                    {
+                        double s_dot_s = 0.0;
+                        double s_dot_y = 0.0;
+                        double y_dot_y = 0.0;
+                        double y_dot_my = 0.0;
+                        for (int spin = 0; spin < channels; ++spin)
+                        {
+                            if (sweep[spin])
+                            {
+                                sweep[spin]->commit_accepted_lbfgs(
+                                    spin_weights[spin], s_dot_s, s_dot_y, y_dot_y, y_dot_my);
+                            }
+                        }
+                        const double curvature_scale = std::sqrt(std::max(0.0, s_dot_s * y_dot_y));
+                        if (s_dot_y > 1.0e-12 * curvature_scale && y_dot_my > 1.0e-30
+                            && std::isfinite(s_dot_y) && std::isfinite(y_dot_my))
+                        {
+                            if (static_cast<int>(hist_rho.size()) >= lbfgs_max_hist)
+                            {
+                                hist_rho.erase(hist_rho.begin());
+                            }
+                            hist_rho.push_back(1.0 / s_dot_y);
+                            lbfgs_gamma = std::max(1.0e-4, std::min(200.0, s_dot_y / y_dot_my));
+                            for (auto &s : sweep)
+                            {
+                                if (s)
+                                {
+                                    s->push_lbfgs_pair(lbfgs_max_hist);
+                                }
+                            }
+                        }
+                        else if (s_dot_y <= 0.0)
+                        {
+                            reset_lbfgs();
+                        }
+                        accepted = std::move(trial);
+                        accepted_snap = capture_snapshot();
+                        accepted_alpha = alpha;
+                        tail_iterations += static_cast<int>(residual_tail);
+                        step_accepted = true;
+                        break;
+                    }
+                    if (!residual_tail && !orbital_converged && energy_rejections >= 2 && domain_rejections == 0
+                        && accepted.residual <= rescue_residual && small_prediction
+                        && std::abs(last_dF) <= tail_energy_budget)
+                    {
+                        residual_tail = true;
+                        restore_psi_and_rho(accepted_snap);
+                        alpha = trial_step;
+                        continue;
+                    }
+                    if (!residual_tail && trial.enthalpy > armijo_rhs + energy_roundoff)
+                    {
+                        ++energy_rejections;
+                        const double curvature = last_dF - alpha * dir_slope;
+                        if (curvature > 0.0 && std::isfinite(curvature) && -alpha * dir_slope > 100.0 * energy_roundoff)
+                        {
+                            const double interpolated = -0.5 * dir_slope * alpha * alpha / curvature;
+                            reduced_step = std::max(0.1 * alpha, std::min(0.5 * alpha, interpolated));
+                        }
+                    }
+                    else
+                    {
+                        ++residual_rejections;
+                    }
+                    ++iter_backtracks;
+                    restore_psi_and_rho(accepted_snap);
+                    alpha = reduced_step;
                 }
-                else
-                {
-                    ++residual_rejections;
-                }
-                ++iter_backtracks;
-                restore_psi_and_rho(accepted_snap);
-                alpha = reduced_step;
             }
 
             total_backtracks += iter_backtracks;
@@ -791,7 +941,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     log << std::scientific << std::setprecision(10)
                         << "HG_LS_FAILED iter " << niter << " residual_Ry " << accepted.residual
                         << " drho " << drho << " enthalpy_Ry " << accepted.enthalpy
-                        << " slope " << accepted.slope << " last_step " << last_alpha
+                        << " slope " << dir_slope << " last_step " << last_alpha
                         << " last_dF " << last_dF << " energy_rej " << energy_rejections
                         << " residual_rej " << residual_rejections << " domain_rej " << domain_rejections
                         << std::defaultfloat << std::endl;
@@ -816,7 +966,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     }
                 }
                 accepted_snap = capture_snapshot();
-                next_step = std::max(1.0e-6, std::min(10.0, in.hg_it_step));
+                reset_lbfgs();
                 tail_iterations = 0;
             }
             const bool pass = (!in.dft_plus_u || dftu.u_converged()) && !increased_precision
@@ -827,7 +977,8 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     << " residual_Ry " << accepted.residual << " drho " << drho
                     << " enthalpy_Ry " << accepted.enthalpy << " dF_Ry " << last_dF
                     << " step " << accepted_alpha << " evals " << eval_count
-                    << " backtracks " << iter_backtracks << " tail " << static_cast<int>(residual_tail)
+                    << " backtracks " << iter_backtracks << " lbfgs_m " << hist_rho.size()
+                    << " tail " << static_cast<int>(residual_tail)
                     << std::defaultfloat << std::endl;
             }
             if (pass)
