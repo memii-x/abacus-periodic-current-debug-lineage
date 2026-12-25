@@ -403,3 +403,20 @@ TEST_F(ParameterHelpTest, GenerateYamlBlockScalar) {
     EXPECT_NE(output.find("description: |"), std::string::npos)
         << "YAML output must use block scalar syntax (|) for descriptions";
 }
+
+TEST_F(ParameterHelpTest, UnifiedImagTimeParametersAreDocumented)
+{
+    const auto algo = ModuleIO::ParameterHelp::get_metadata("scf_algorithm");
+    EXPECT_EQ(algo.type, "String");
+    EXPECT_EQ(algo.default_value, "diagonalization");
+    EXPECT_NE(algo.description.find("imag_time"), std::string::npos);
+
+    const auto method = ModuleIO::ParameterHelp::get_metadata("imag_time_method");
+    EXPECT_EQ(method.type, "String");
+    EXPECT_EQ(method.default_value, "wilson");
+    EXPECT_NE(method.description.find("fft"), std::string::npos);
+
+    const auto field = ModuleIO::ParameterHelp::get_metadata("static_efield");
+    EXPECT_EQ(field.unit, "V/Angstrom");
+    EXPECT_EQ(field.default_value, "0 0 0");
+}

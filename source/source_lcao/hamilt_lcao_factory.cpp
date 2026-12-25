@@ -317,7 +317,7 @@ LcaoOpsBundle<TK, TR> build_multik_ops(const UnitCell& ucell,
                                                                          &ucell, orb, &grid_d);
         ops->add(td_nonlocal);
     }
-    if ((inp.esolver_type == "tddft" && inp.td_stype == 2) || inp.static_hg())
+    if ((inp.esolver_type == "tddft" && inp.td_stype == 2) || inp.static_imag_time())
     {
         Operator<TK>* td_pot_hybrid = new TD_pot_hybrid<OperatorLCAO<TK, TR>>(hsk,
                                                                               kv, hR, sR,

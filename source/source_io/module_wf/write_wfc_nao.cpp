@@ -220,7 +220,7 @@ static bool write_complex_file(const std::string& name,
     }
     else
     {
-        ofs << std::setprecision(PARAM.inp.scf_algorithm == "hg_it" ? 25 : 8);
+        ofs << std::setprecision(PARAM.inp.static_imag_time() ? 25 : 8);
         ofs << ik + 1 << " (index of k points)" << std::endl;
         ofs << kvec_c.x << " " << kvec_c.y << " " << kvec_c.z << std::endl;
         ofs << nbands << " (number of bands)" << std::endl;

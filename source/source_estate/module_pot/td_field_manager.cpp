@@ -434,7 +434,7 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
         fields.push_back(TDField(input.td_vext_dire.at(field_index) - 1, std::move(profile), subdivisions));
     }
 
-    const int gauge = input.static_hg() ? 2 : input.td_stype;
+    const int gauge = input.static_imag_time() ? 2 : input.td_stype;
     std::shared_ptr<TDFieldManager> manager(new TDFieldManager(input.td_vext,
                                                                gauge,
                                                                input.td_tstart,
@@ -443,8 +443,8 @@ std::shared_ptr<TDFieldManager> create_td_field_manager(const Input_para& input)
                                                                input.td_lcut1,
                                                                input.td_lcut2,
                                                                std::move(fields)));
-    manager->static_hg_ = input.static_hg();
-    manager->bias_ha_ = input.hg_field_ry_bohr() * 0.5;
+    manager->static_hg_ = input.static_imag_time();
+    manager->bias_ha_ = input.static_efield_ry_bohr() * 0.5;
     return manager;
 }
 

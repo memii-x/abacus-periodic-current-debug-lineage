@@ -73,7 +73,7 @@ template<class Input>
 bool hg_spinor_u(const Input& in)
 {
     return in.nspin == 4 && in.dft_plus_u == 1
-        && (in.scf_algorithm == "hg_it" || in.scf_algorithm == "hg_rt");
+        && in.scf_algorithm == "imag_time";
 }
 
 template<class Input>

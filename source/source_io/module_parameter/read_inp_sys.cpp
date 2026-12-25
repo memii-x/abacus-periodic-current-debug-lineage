@@ -316,7 +316,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
             {
                 para.input.symmetry = "0";
             }
-            if ((para.input.esolver_type == "tddft" || para.input.static_hg()) && !restricted_rt)
+            if ((para.input.esolver_type == "tddft" || para.input.static_imag_time()) && !restricted_rt)
             {
                 para.input.symmetry = "-1";
             }

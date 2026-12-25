@@ -35,7 +35,7 @@ struct TDGeneration
         return in.mdp.md_restart && in.mdp.md_type == "nve" && in.esolver_type == "tddft"
             && in.td_stype == 2 && !in.td_fixed_sewing_frame && !in.td_kpoint_symmetry
             && (in.nspin == 1 || in.nspin == 2)
-            && in.scf_algorithm != "hg_it" && in.scf_algorithm != "hg_rt";
+            && in.scf_algorithm != "imag_time";
     }
 
     // Archival checkpoint and direct-coordinate replay contract for ordinary
@@ -51,7 +51,7 @@ struct TDGeneration
         }
         const bool semilocal = functional == "pbe" || functional == "pbesol" || functional == "lda"
             || functional == "pz" || functional == "pwlda";
-        return in.scf_algorithm != "hg_it" && in.scf_algorithm != "hg_rt"
+        return in.scf_algorithm != "imag_time"
             && in.nspin == 4 && (in.lspinorb || in.noncolin) && !in.dft_plus_u
             && in.device == "cpu" && in.precision == "double" && in.gint_precision == "double"
             && in.basis_type == "lcao" && in.esolver_type == "tddft" && in.calculation == "md"

@@ -22,39 +22,47 @@ TEST(HgMergeContractTest, InputParameterHelpersAndDefaults)
 {
     Input_para inp;
     EXPECT_EQ(inp.scf_algorithm, "diagonalization");
-    EXPECT_FALSE(inp.static_hg());
-    EXPECT_FALSE(inp.hg_symmetry);
+    EXPECT_EQ(inp.imag_time_method, "wilson");
+    EXPECT_FALSE(inp.uses_imag_time());
+    EXPECT_FALSE(inp.static_imag_time());
+    EXPECT_FALSE(inp.rt_imag_time());
     EXPECT_FALSE(inp.td_lowdin);
     EXPECT_EQ(inp.td_scf_nmax, -1);
-    EXPECT_DOUBLE_EQ(inp.hg_it_step, 0.5);
-    EXPECT_DOUBLE_EQ(inp.hg_it_thr, 1.0e-7);
+    EXPECT_DOUBLE_EQ(inp.imag_time_step, 0.5);
+    EXPECT_DOUBLE_EQ(inp.imag_time_thr, 1.0e-7);
 
     inp.esolver_type = "ksdft";
-    inp.scf_algorithm = "hg_it";
-    inp.hg_dc_field = {0.0, 0.0, 0.2};
-    EXPECT_TRUE(inp.static_hg());
+    inp.scf_algorithm = "imag_time";
+    inp.static_efield = {0.0, 0.0, 0.2};
+    EXPECT_TRUE(inp.uses_imag_time());
+    EXPECT_TRUE(inp.static_imag_time());
+    EXPECT_FALSE(inp.rt_imag_time());
 
-    const ModuleBase::Vector3<double> field_cart = inp.hg_field_cart();
+    const ModuleBase::Vector3<double> field_cart = inp.static_efield_cart();
     EXPECT_DOUBLE_EQ(field_cart.x, 0.0);
     EXPECT_DOUBLE_EQ(field_cart.y, 0.0);
     EXPECT_DOUBLE_EQ(field_cart.z, 0.2);
 
     const double expected_z = 0.2 * ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV;
-    const ModuleBase::Vector3<double> field_ry = inp.hg_field_ry_bohr();
+    const ModuleBase::Vector3<double> field_ry = inp.static_efield_ry_bohr();
     EXPECT_NEAR(field_ry.z, expected_z, 1.0e-15);
 
     inp.esolver_type = "tddft";
-    inp.scf_algorithm = "hg_rt";
-    EXPECT_FALSE(inp.static_hg());
-    EXPECT_NEAR(inp.hg_field_ry_bohr().z, expected_z, 1.0e-15);
+    EXPECT_TRUE(inp.uses_imag_time());
+    EXPECT_FALSE(inp.static_imag_time());
+    EXPECT_TRUE(inp.rt_imag_time());
+    EXPECT_NEAR(inp.static_efield_ry_bohr().z, expected_z, 1.0e-15);
+
+    inp.imag_time_method = "fft";
+    EXPECT_EQ(inp.imag_time_method, "fft");
 }
 
 TEST(HgMergeContractTest, TdFieldManagerStaticHgAndDcBiasAdvance)
 {
     Input_para static_inp;
     static_inp.esolver_type = "ksdft";
-    static_inp.scf_algorithm = "hg_it";
-    static_inp.hg_dc_field = {0.1, -0.05, 0.2};
+    static_inp.scf_algorithm = "imag_time";
+    static_inp.static_efield = {0.1, -0.05, 0.2};
     static_inp.mdp.md_dt = 0.05;
     static_inp.estep_per_md = 1;
 
@@ -63,15 +71,15 @@ TEST(HgMergeContractTest, TdFieldManagerStaticHgAndDcBiasAdvance)
     EXPECT_TRUE(static_mgr->is_static_hg());
     EXPECT_EQ(static_mgr->gauge(), 2);
     static_mgr->prepare_sample(0);
-    const ModuleBase::Vector3<double> expected_ha = static_inp.hg_field_ry_bohr() * 0.5;
+    const ModuleBase::Vector3<double> expected_ha = static_inp.static_efield_ry_bohr() * 0.5;
     EXPECT_NEAR((static_mgr->efield_ha() - expected_ha).norm(), 0.0, 1.0e-15);
 
     Input_para rt_inp;
     rt_inp.esolver_type = "tddft";
-    rt_inp.scf_algorithm = "hg_rt";
+    rt_inp.scf_algorithm = "imag_time";
     rt_inp.td_stype = 2;
     rt_inp.td_vext = 0;
-    rt_inp.hg_dc_field = {0.0, 0.0, 0.15};
+    rt_inp.static_efield = {0.0, 0.0, 0.15};
     rt_inp.mdp.md_dt = 0.02;
     rt_inp.estep_per_md = 1;
 
@@ -81,7 +89,7 @@ TEST(HgMergeContractTest, TdFieldManagerStaticHgAndDcBiasAdvance)
     EXPECT_EQ(rt_mgr->gauge(), 2);
 
     rt_mgr->prepare_arrival(0);
-    const ModuleBase::Vector3<double> rt_bias_ha = rt_inp.hg_field_ry_bohr() * 0.5;
+    const ModuleBase::Vector3<double> rt_bias_ha = rt_inp.static_efield_ry_bohr() * 0.5;
     EXPECT_NEAR((rt_mgr->efield_ha() - rt_bias_ha).norm(), 0.0, 1.0e-15);
     EXPECT_NEAR(rt_mgr->A_state_ha().norm(), 0.0, 1.0e-15);
     EXPECT_NEAR(rt_mgr->A_prop_ha().norm(), 0.0, 1.0e-15);
@@ -276,7 +284,7 @@ TEST(HgMergeContractTest, FiniteFieldBfgsAndTdGenerationExclusion)
     inp.relax_method = {"bfgs", "2"};
     EXPECT_FALSE(inp.uses_imag_time_bfgs());
 
-    inp.scf_algorithm = "hg_it";
+    inp.scf_algorithm = "imag_time";
     EXPECT_TRUE(inp.uses_imag_time_bfgs());
 
     inp.calculation = "scf";
@@ -295,7 +303,7 @@ TEST(HgMergeContractTest, FiniteFieldBfgsAndTdGenerationExclusion)
     rt_ord.nspin = 1;
     rt_ord.scf_algorithm = "diagonalization";
     EXPECT_TRUE(ModuleIO::TDGeneration::ordinary(rt_ord));
-    rt_ord.scf_algorithm = "hg_rt";
+    rt_ord.scf_algorithm = "imag_time";
     EXPECT_FALSE(ModuleIO::TDGeneration::ordinary(rt_ord));
 
     Input_para rt_spinor;
@@ -320,13 +328,11 @@ TEST(HgMergeContractTest, FiniteFieldBfgsAndTdGenerationExclusion)
     rt_spinor.smearing_method = "fixed";
     rt_spinor.scf_algorithm = "diagonalization";
     EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(rt_spinor));
-    rt_spinor.scf_algorithm = "hg_rt";
-    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(rt_spinor));
-    rt_spinor.scf_algorithm = "hg_it";
+    rt_spinor.scf_algorithm = "imag_time";
     EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(rt_spinor));
 
     rt_spinor.dft_plus_u = 1;
-    rt_spinor.scf_algorithm = "hg_rt";
+    rt_spinor.scf_algorithm = "imag_time";
     EXPECT_TRUE(module_rt::zone_policy::hg_spinor_u(rt_spinor));
     EXPECT_FALSE(module_rt::zone_policy::hg_spinor_u_mixing_dmr(rt_spinor));
     rt_spinor.mixing_restart = 1e-3;

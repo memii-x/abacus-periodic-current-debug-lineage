@@ -733,3 +733,104 @@ TEST(ReadInpTDDFT, Batch2OperatorTraitsStaticOnsiteUAndPositiveSmearing)
         EXPECT_FALSE(zp::frozen_positive_smearing(rejected, 1, true, true));
     }
 }
+
+TEST(ReadInpTDDFT, UnifiedImagTimeParametersValidation)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    input.basis_type = "lcao";
+    input.esolver_type = "ksdft";
+    input.calculation = "scf";
+    input.scf_algorithm = "imag_time";
+    input.imag_time_method = "wilson";
+    input.static_efield = {0.0, 0.0, 0.0};
+    input.imag_time_step = 0.5;
+    input.imag_time_thr = 1.0e-7;
+
+    bool checked_algo = false;
+    bool checked_method = false;
+    bool checked_field = false;
+    bool checked_step = false;
+    bool checked_thr = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        const auto& item = entry.second;
+        if (entry.first == "scf_algorithm")
+        {
+            checked_algo = true;
+            // Static E=0 and relax under imag_time are valid.
+            item.check_value(item, parameters);
+            input.calculation = "relax";
+            item.check_value(item, parameters);
+            input.calculation = "scf";
+            // Retired hg_it / hg_rt values are rejected.
+            input.scf_algorithm = "hg_it";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.scf_algorithm = "hg_rt";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            // Valid tddft handoff under scf_algorithm = imag_time.
+            input.scf_algorithm = "imag_time";
+            input.esolver_type = "tddft";
+            input.calculation = "md";
+            input.init_wfc = "file";
+            input.init_wfc_file_format = "binary";
+            input.td_stype = 2;
+            input.gint_precision = "double";
+            input.propagator = 3;
+            input.symmetry = "-1";
+            input.fixed_atoms = true;
+            item.check_value(item, parameters);
+            // Restore static defaults for subsequent checks.
+            input.esolver_type = "ksdft";
+            input.calculation = "scf";
+            input.td_stype = 0;
+        }
+        else if (entry.first == "imag_time_method")
+        {
+            checked_method = true;
+            input.imag_time_method = "wilson";
+            item.check_value(item, parameters);
+            input.imag_time_method = "fft";
+            item.check_value(item, parameters);
+            input.imag_time_method = "invalid";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.imag_time_method = "wilson";
+        }
+        else if (entry.first == "static_efield")
+        {
+            checked_field = true;
+            input.static_efield = {0.0, 0.0, 0.1};
+            input.scf_algorithm = "imag_time";
+            item.check_value(item, parameters);
+            input.scf_algorithm = "diagonalization";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.scf_algorithm = "imag_time";
+            input.efield_flag = true;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.efield_flag = false;
+            input.static_efield = {0.0, 0.0, 0.0};
+        }
+        else if (entry.first == "imag_time_step")
+        {
+            checked_step = true;
+            item.check_value(item, parameters);
+            input.imag_time_step = 0.0;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.imag_time_step = 0.5;
+        }
+        else if (entry.first == "imag_time_thr")
+        {
+            checked_thr = true;
+            item.check_value(item, parameters);
+            input.imag_time_thr = -1.0e-7;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.imag_time_thr = 1.0e-7;
+        }
+    }
+    EXPECT_TRUE(checked_algo);
+    EXPECT_TRUE(checked_method);
+    EXPECT_TRUE(checked_field);
+    EXPECT_TRUE(checked_step);
+    EXPECT_TRUE(checked_thr);
+}

@@ -640,7 +640,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         td_p->set_A_prop(restart_step, td_field_manager_->A_state_ha());
     }
 
-    if (this->inp_->init_wfc == "file" && this->inp_->scf_algorithm != "hg_rt")
+    if (this->inp_->init_wfc == "file" && !this->inp_->rt_imag_time())
     {
         const bool check_k = inp.mdp.md_restart && inp.td_stype == 2 && inp.kpar == 1
             && inp.init_wfc_file_format == "binary" && !inp.td_fixed_sewing_frame && !inp.td_kpoint_symmetry;
@@ -1141,7 +1141,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
     const bool ordinary = options.ordinary;
 #ifdef __MPI
     if (!work.propagate && this->totstep == 0 && input.init_wfc == "file"
-        && input.scf_algorithm != "hg_it" && input.scf_algorithm != "hg_rt")
+        && !input.uses_imag_time())
     {
         // This loop mixes the input density but never evolves or
         // diagonalizes the file orbitals. The TD phase and geometry stay
@@ -1675,19 +1675,18 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     const module_rt::EndpointReaders::Step timing{totstep, TD_info::estep_shift, step.final(),
         use_td_moving_gauge, this->exx_info_.info_global.cal_exx, response_worker, step.defer_fixed, step.next_overwrites};
     auto readers = module_rt::EndpointReaders::plan(input, timing);
-    const bool hg_initial = this->totstep == 0
-        && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt");
+    const bool hg_initial = this->totstep == 0 && input.rt_imag_time();
     if (hg_initial)
     {
         const bool matched_field
-            = (td_field_manager_->efield_ha() * 2.0 - input.hg_field_ry_bohr()).norm() < 1e-10
+            = (td_field_manager_->efield_ha() * 2.0 - input.static_efield_ry_bohr()).norm() < 1e-10
               && td_field_manager_->A_state_ha().norm() < 1e-12
               && td_field_manager_->A_prop_ha().norm() < 1e-12;
         if (!matched_field)
         {
             ModuleBase::WARNING_QUIT(
                 "HG-RT",
-                "Initial HG RT frame requires A=0 and total E(0) equal to hg_dc_field.");
+                "Initial imag_time RT frame requires A=0 and total E(0) equal to static_efield.");
         }
         TD_info::evolve_once = true;
         this->p_hamilt->refresh(true);
@@ -1725,7 +1724,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
     configure_trials(ucell, work, scf_log);
     if (!solve_rt_trials(ucell, istep, work, readers, interval, predictor)) { return false; }
     deliver_rt_endpoint(ucell, readers, work, predictor);
-    if (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt")
+    if (input.rt_imag_time())
     {
         const auto accepted_field_ry = td_field_manager_->efield_ha() * 2.0;
         const auto& accepted_a_ha = td_field_manager_->A_state_ha();
@@ -2097,7 +2096,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::solve_rt_trials(
     {
         scf_log.flush();
         if (input.td_kpoint_symmetry || input.td_fixed_sewing_frame
-            || input.scf_algorithm == "hg_rt")
+            || input.rt_imag_time())
         {
             throw std::runtime_error("Restricted RT SCF did not converge; refusing to advance an unaccepted endpoint");
         }
@@ -3274,7 +3273,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     {
         return;
     }
-    bool collective = restricted || this->inp_->scf_algorithm == "hg_rt";
+    bool collective = restricted || this->inp_->rt_imag_time();
 #ifdef __MPI
     collective = collective || this->zone_ != nullptr;
 #endif

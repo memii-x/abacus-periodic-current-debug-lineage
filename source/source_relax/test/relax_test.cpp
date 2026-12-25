@@ -354,7 +354,7 @@ TEST_F(Test_SETGRAD, StaticFieldPreservesMobilityWithoutCrystalProjection)
 {
     inp.esolver_type = "ksdft";
     inp.calculation = "relax";
-    inp.scf_algorithm = "hg_it";
+    inp.scf_algorithm = "imag_time";
     ucell.symm.all_mbl = true;
     ucell.symm.nrotk = 2;
     const int old_flag = ModuleSymmetry::Symmetry::symm_flag;

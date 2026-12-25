@@ -72,15 +72,17 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     const int nk = kv.get_nks();
     const int n = pv.get_global_row_size();
     const int nb = in.nbands;
-    const bool handoff = in.scf_algorithm == "hg_rt";
+    const bool handoff = in.rt_imag_time();
+    const bool use_wilson = in.imag_time_method == "wilson";
     const int capacity = in.nspin == 1 ? 2 : 1;
     const int channels = in.nspin == 2 ? 2 : 1;
     const int spatial_points = nk / channels;
-    require_hg(!in.hg_symmetry, "Use hg_symmetry 0 in the merged TD10 HG-IT/HG-RT path.");
+    require_hg(in.imag_time_method == "wilson" || in.imag_time_method == "fft",
+               "imag_time_method must be wilson or fft.");
     require_hg(in.nspin == 1 || in.nspin == 2 || in.nspin == 4, "Unsupported HG spin representation.");
     require_hg(
-        channels == 1 || in.static_hg() || (in.esolver_type == "tddft" && istep == 0),
-        "Collinear HG-IT is implemented for static KS and the initial RT frame.");
+        channels == 1 || in.static_imag_time() || (in.esolver_type == "tddft" && istep == 0),
+        "Collinear imag_time is implemented for static KS and the initial RT frame.");
     require_hg(
         in.smearing_method == "fixed" && !in.ocp && nb <= n && in.nelec > 0 && in.nelec < capacity * channels * n,
         "HG-IT requires an integer-occupied insulator with an empty AO complement.");
@@ -102,9 +104,9 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             && in.kpar == 1 && in.bndpar == 1 && nk == kv.get_nkstot() && !in.gamma_only && in.device != "gpu",
         "HG-IT requires a column-major complex-k CPU BLACS layout in one k pool.");
     require_hg(
-        in.hg_it_step > 0 && std::isfinite(in.hg_it_step) && in.hg_it_thr > 0 && std::isfinite(in.hg_it_thr) &&
-            in.scf_nmax > 0,
-        "Invalid HG iteration parameters.");
+        in.imag_time_step > 0 && std::isfinite(in.imag_time_step) && in.imag_time_thr > 0
+            && std::isfinite(in.imag_time_thr) && in.scf_nmax > 0,
+        "Invalid imag_time iteration parameters.");
     require_hg(!in.deepks_scf && !in.rdmft, "Available HG energy and force terms cover LDA, GGA, Hubbard U and HSE.");
     require_hg(
         in.dft_plus_u != 2, "Use dft_plus_u 1 for HG. The legacy Mulliken operator is only assembled at k points.");
@@ -113,13 +115,13 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         "HG ion forces use fixed Hubbard parameters; density-dependent Yukawa U requires a response force.");
     require_hg(
         !in.dft_plus_u || (in.occ_mat_ctrl == 0 && (handoff || !in.mixing_dftu)),
-        "HG-IT requires occ_mat_ctrl 0 and mixing_dftu 0.");
+        "imag_time requires occ_mat_ctrl 0 and mixing_dftu 0.");
     require_hg(!in.sc_mag_switch, "HG ion forces do not include a constrained magnetic-moment functional.");
-    const Vec applied = in.hg_field_cart();
+    const Vec applied = in.static_efield_cart();
     const double amplitude = applied.norm();
     const Vec unit = amplitude > 0.0 ? applied / amplitude : Vec{};
-    const double field = in.hg_field_ry_bohr().norm();
-    require_hg(!in.cal_stress, "HG-IT supports fixed-cell energies and forces; HG cell stress is not implemented.");
+    const double field = in.static_efield_ry_bohr().norm();
+    require_hg(!in.cal_stress, "imag_time supports fixed-cell energies and forces; cell stress is not implemented.");
     hg_fft::FieldMesh mesh(cell, kv, unit);
     auto &ham = *static_cast<hamilt::Hamilt<Z> *>(p_hamilt);
     auto &st = *pelec;
@@ -133,14 +135,14 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     {
         require_hg(
             exx_nao.exc && !this->exx_info_.info_ri.real_number,
-            "Use complex RI exchange (exx_real_number 0) with HG-IT.");
+            "Use complex RI exchange (exx_real_number 0) with imag_time.");
     }
 #endif
     if (root)
     {
-        log << std::setprecision(14) << "HG_SCF_START ionic_step " << (istep + 1) << " E_V_A " << applied.x << " "
-            << applied.y << " " << applied.z << " field_axes " << mesh.axes.size() << " selfconsistent_exx " << hybrid
-            << std::endl;
+        log << std::setprecision(14) << "HG_SCF_START ionic_step " << (istep + 1) << " method " << in.imag_time_method
+            << " E_V_A " << applied.x << " " << applied.y << " " << applied.z << " field_axes " << mesh.axes.size()
+            << " selfconsistent_exx " << hybrid << std::endl;
     }
 
     auto pack_orbitals = [&](int k, Z *out, int columns)
@@ -161,6 +163,11 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         }
     };
     std::unique_ptr<hg_link::Links> links;
+    // Strip TD_pot_hybrid's intra-cell dipole during cold zero-field seeding and
+    // throughout Wilson-link optimization/handoff (links supply the full finite-field
+    // term). In FFT mode, TD_pot_hybrid provides the intra-cell dipole while StringFFT
+    // supplies i * E * dP/dk.
+    bool strip_dipole = field > 0. && (in.static_imag_time() || handoff);
     auto pull = [&](int k, Z *h, Z *s, Z *c)
     {
         ham.updateHk(k);
@@ -181,7 +188,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 s[dst] = sk.p[src];
             }
         }
-        if (h && field > 0. && (in.static_hg() || handoff))
+        if (h && strip_dipole)
         {
             require_hg(TD_info::td_vel_op != nullptr && bool(TD_info::td_vel_op->fold_dipole),
                        "Missing static hybrid-gauge dipole operator.");
@@ -225,7 +232,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             }
         }
     };
-    bool transport_previous = in.static_hg() && istep > 0 && hg_previous_positions_.size() == static_cast<size_t>(cell.nat);
+    bool transport_previous = in.static_imag_time() && istep > 0 && hg_previous_positions_.size() == static_cast<size_t>(cell.nat);
     if (transport_previous)
     {
         int atom = 0;
@@ -250,7 +257,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         // An RT handoff consumes exactly one flat, unindexed binary endpoint.
         const auto files = handoff ? material_frame::WaveFiles{PARAM.globalv.global_readin_dir, -1, true}
                                    : material_frame::initial_wave_files(PARAM.globalv.global_readin_dir, kv, in.nspin);
-        require_hg(!handoff || files.binary, "Use the unique unindexed binary endpoint for hg_rt.");
+        require_hg(!handoff || files.binary, "Use the unique unindexed binary endpoint for imag_time tddft handoff.");
         if (files.binary)
         {
             material_frame::load(
@@ -381,24 +388,32 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     };
     // From an atomic/charge seed the first input also defines the frozen
     // preconditioner. A restored orbital state already supplies its own density.
-    const bool use_variational_bb = !handoff && (field == 0.0 || in.static_hg());
+    const bool use_variational_bb = !handoff && (field == 0.0 || use_wilson);
     niter = 0;
     update_state(!use_variational_bb && !orbital_restart && !transport_previous, false);
     hg_fft::Options options;
-    options.step = in.hg_it_step;
+    options.step = in.imag_time_step;
     // At zero field the k blocks separate for fixed H and a stationary
     // block can wait for the next density. FFT-coupled blocks advance together.
-    options.tolerance = field == 0.0 ? in.hg_it_thr : 0.0;
+    options.tolerance = field == 0.0 ? in.imag_time_thr : 0.0;
     const auto &primary = mesh.families.front();
     options.fft_centers = primary.ao_centers;
     std::vector<hg_fft::Direction> transverse(mesh.families.begin() + 1, mesh.families.end());
-    if (field > 0. && (in.static_hg() || handoff))
+    if (field > 0. && use_wilson && (in.static_imag_time() || handoff))
     {
         links.reset(new hg_link::Links(occupied, cell, gd, orb_, kv, pv, mesh, field));
         transverse.clear();
         if (root)
         {
             log << "HG_LINK_GRADIENT active nspin " << in.nspin << std::endl;
+        }
+    }
+    else if (field > 0.)
+    {
+        strip_dipole = false;
+        if (root)
+        {
+            log << "HG_FFT_GRADIENT active nspin " << in.nspin << " axes " << mesh.axes.size() << std::endl;
         }
     }
     using Sweeps = std::vector<std::unique_ptr<hg_fft::Sweep>>;
@@ -452,10 +467,10 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     };
     Sweeps sweep = make_sweeps();
     // Residual-feedback adaptive step with snapshot rollback protection (unified for nspin 1/2/4).
-    double current_step = in.hg_it_step;
-    const double step_min = std::min(in.hg_it_step, 1.0e-3);
-    const double step_max = std::min(1.5, 2.0 * in.hg_it_step);
-    const double feedback_floor = std::min(0.10, in.hg_it_step / 4.0);
+    double current_step = in.imag_time_step;
+    const double step_min = std::min(in.imag_time_step, 1.0e-3);
+    const double step_max = std::min(1.5, 2.0 * in.imag_time_step);
+    const double feedback_floor = std::min(0.10, in.imag_time_step / 4.0);
     auto apply_step = [&](double next_step)
     {
         current_step = std::max(step_min, std::min(step_max, next_step));
@@ -542,15 +557,15 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     {
         // The incoming occupied manifold is immutable. Rebuild density, potential, U and
         // the stationarity residual, but never advance or re-fill the saved orbitals.
-        require_hg(orbital_restart && (field == 0.0 || links) && !hybrid && (!in.dft_plus_u || dftu.u_converged()),
-                   "hg_rt requires a full-mesh stationary seed and fixed interactions");
+        require_hg(orbital_restart && (field == 0.0 || !use_wilson || links) && !hybrid && (!in.dft_plus_u || dftu.u_converged()),
+                   "imag_time tddft handoff requires a full-mesh stationary seed and fixed interactions");
         const double r0 = step(sweep, false);
         if (root)
         {
-            log << "HG_HANDOFF_CHECK residual_Ry " << std::setprecision(15) << r0 << " limit_Ry " << in.hg_it_thr
+            log << "HG_HANDOFF_CHECK residual_Ry " << std::setprecision(15) << r0 << " limit_Ry " << in.imag_time_thr
                 << std::endl;
         }
-        require_hg(std::isfinite(r0) && r0 <= in.hg_it_thr,
+        require_hg(std::isfinite(r0) && r0 <= in.imag_time_thr,
                    "The input state is not stationary for this field, geometry or Hamiltonian");
         conv_esolver = true;
         if (root)
@@ -773,13 +788,13 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 reset_lbfgs();
                 tail_iterations = 0;
             }
-            const bool orbital_converged = accepted.residual <= in.hg_it_thr;
+            const bool orbital_converged = accepted.residual <= in.imag_time_thr;
             double dir_slope = 0.0;
             double dir_step_norm = 0.0;
             bool using_lbfgs = build_search_direction(dir_slope, dir_step_norm);
             const double energy_roundoff = 2.0e-15 * (1.0 + std::abs(accepted.enthalpy));
             const double tail_energy_budget = 64.0 * energy_roundoff;
-            const double rescue_residual = std::min(2.0e-6, 10.0 * in.hg_it_thr);
+            const double rescue_residual = std::min(2.0e-6, 10.0 * in.imag_time_thr);
             const bool continuing_tail = tail_iterations > 0 && accepted.residual <= rescue_residual;
 
             bool step_accepted = false;
@@ -817,7 +832,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     residual_rejections = 0;
                     domain_rejections = 0;
                 }
-                double trial_step = using_lbfgs ? 1.0 : std::max(1.0e-6, std::min(10.0, in.hg_it_step));
+                double trial_step = using_lbfgs ? 1.0 : std::max(1.0e-6, std::min(10.0, in.imag_time_step));
                 constexpr double max_orbital_step = 0.35;
                 if (dir_step_norm > 0.0 && trial_step * dir_step_norm > max_orbital_step)
                 {
@@ -826,7 +841,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 const bool small_prediction = -trial_step * dir_slope <= tail_energy_budget;
                 residual_tail = (dir_slope >= 0.0)
                     || (small_prediction && (orbital_converged
-                        || (in.hg_it_thr < 2.0e-7 && accepted.residual <= 2.0e-7) || continuing_tail));
+                        || (in.imag_time_thr < 2.0e-7 && accepted.residual <= 2.0e-7) || continuing_tail));
 
                 for (double alpha = trial_step; alpha >= 1.0e-10; )
                 {
@@ -869,7 +884,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     const bool within_roundoff = -alpha * dir_slope <= 2.0 * energy_roundoff;
                     const bool residual_reduced = trial.residual < accepted.residual;
                     const bool stable_at_floor = orbital_converged
-                        && trial.residual <= std::min(in.hg_it_thr, std::max(1.05 * accepted.residual, 1.0e-12));
+                        && trial.residual <= std::min(in.imag_time_thr, std::max(1.05 * accepted.residual, 1.0e-12));
                     const bool tail_descent = stable_at_floor
                         || trial.residual <= (1.0 - 1.0e-4 * std::min(1.0, alpha)) * accepted.residual;
                     const bool tail_accepted = tail_descent && last_dF <= tail_energy_budget;
@@ -994,7 +1009,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 tail_iterations = 0;
             }
             const bool pass = (!in.dft_plus_u || dftu.u_converged()) && !increased_precision
-                && accepted.residual <= in.hg_it_thr && drho <= in.scf_thr;
+                && accepted.residual <= in.imag_time_thr && drho <= in.scf_thr;
             if (root)
             {
                 log << std::scientific << std::setprecision(14) << "HG_SCF_ITER " << niter
@@ -1053,7 +1068,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         Snapshot before = capture_snapshot();
         const double residual = run_sweeps(sweep, true);
         const bool spiked = has_snapshot && !retrying && (!std::isfinite(residual) ||
-                            residual > std::max(1.5 * prev_residual, 10.0 * in.hg_it_thr));
+                            residual > std::max(1.5 * prev_residual, 10.0 * in.imag_time_thr));
         if (spiked)
         {
             require_hg(current_step > step_min && backtracks < 8, "HG step rejected after exhausted retries");
@@ -1071,10 +1086,10 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             continue;
         }
         const double step_used = current_step;
-        update_state(true, field == 0.0 || residual <= in.hg_it_thr);
+        update_state(true, field == 0.0 || residual <= in.imag_time_thr);
         if (!retrying)
         {
-            if (prev_residual > 0. && residual <= in.hg_it_thr && residual >= 0.98 * prev_residual &&
+            if (prev_residual > 0. && residual <= in.imag_time_thr && residual >= 0.98 * prev_residual &&
                 drho > in.scf_thr && drho >= 0.96 * prev_drho && current_step > step_min)
             {
                 good_streak = 0;
@@ -1121,7 +1136,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             prev_drho = -1.0;
             good_streak = 0;
         }
-        const bool pass = (!in.dft_plus_u || dftu.u_converged()) && !increased_precision && residual <= in.hg_it_thr &&
+        const bool pass = (!in.dft_plus_u || dftu.u_converged()) && !increased_precision && residual <= in.imag_time_thr &&
                           drho <= in.scf_thr;
         if (root)
         {
@@ -1133,7 +1148,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             // The exact, unmixed density and exchange have just been rebuilt.
             // Check the actual returned orbitals without retracting or advancing them.
             const double accepted = step(sweep, false);
-            if (accepted <= in.hg_it_thr)
+            if (accepted <= in.imag_time_thr)
             {
                 conv_esolver = true;
                 if (root)
@@ -1163,7 +1178,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         }
     }
     // Use native H here: the reported internal energy subtracts the dipole trace once.
-    if (links)
+    if (field > 0. || handoff)
     {
         for (int k = 0; k < nk; ++k)
         {
@@ -1198,7 +1213,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     {
         log << std::setprecision(14) << "HG_SCF_CONVERGED " << niter << " Eexx_Ry " << st.f_en.exx << std::endl;
     }
-    if (in.static_hg() && mesh.axes.empty())
+    if (in.static_imag_time() && mesh.axes.empty())
     {
         hg_previous_positions_.clear();
         for (int t = 0; t < cell.ntype; ++t)
@@ -1237,7 +1252,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             }
             reduced_electronic[a] = phase;
         }
-        if (in.static_hg())
+        if (in.static_imag_time())
         {
             TD_info *field_geometry = TD_info::td_vel_op;
             require_hg(field_geometry && bool(field_geometry->fold_dipole), "Missing static dipole operator.");
@@ -1284,7 +1299,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             hg_electronic_phase_ = reduced_electronic;
             const Vec dipole = (hg_electronic_phase_ + hg_ionic_phase_) * cell.latvec * cell.lat0;
             const double internal = st.f_en.etot - dipole_energy;
-            st.f_en.etot = internal - in.hg_field_ry_bohr() * dipole;
+            st.f_en.etot = internal - in.static_efield_ry_bohr() * dipole;
             if (root)
             {
                 log << "HG_FIXED_FIELD internal_Ry " << internal << " dipole_operator_Ry " << dipole_energy

@@ -99,7 +99,7 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
 
     // Keep the grid Hamiltonian and its derivative on the same spline for
     // static finite fields and their real-time seed readers.
-    if (inp.scf_algorithm == "hg_it" || inp.scf_algorithm == "hg_rt")
+    if (inp.uses_imag_time())
     {
         for (int it = 0; it < ucell.ntype; ++it)
         {
@@ -140,7 +140,7 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
           two_center_bundle_, inp.dft_functional, inp.rdmft_power_alpha, this->exx_info_);
     }
 
-    if (inp.static_hg())
+    if (inp.static_imag_time())
     {
         this->hg_field_ = elecstate::create_td_field_manager(inp);
         this->hg_field_->prepare_sample(0);
@@ -419,10 +419,10 @@ void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBas
                         PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
                         PARAM.globalv.gamma_only_pw, force_observer, overlap_observer,
                         this->inp_->esolver_type == "tddft", allow_zone_readout,
-                        this->inp_->static_hg(), this->inp_->hg_field_ry_bohr()};
+                        this->inp_->static_imag_time(), this->inp_->static_efield_ry_bohr()};
 
     const int active_td_stype
-        = (this->inp_->static_hg() && this->inp_->hg_field_ry_bohr().norm() > 0.0)
+        = (this->inp_->static_imag_time() && this->inp_->static_efield_ry_bohr().norm() > 0.0)
               ? 2
               : this->inp_->td_stype;
 
@@ -842,7 +842,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg(UnitCell&, int)
 template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::finish_ionic_trial(UnitCell&, const int, const bool accepted)
 {
-    if (!this->inp_ || !this->inp_->static_hg() || this->psi == nullptr || this->pelec == nullptr)
+    if (!this->inp_ || !this->inp_->static_imag_time() || this->psi == nullptr || this->pelec == nullptr)
     {
         return;
     }
@@ -883,7 +883,7 @@ void ESolver_KS_LCAO<TK, TR>::finish_ionic_trial(UnitCell&, const int, const boo
 template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::runner(BaseCell& basecell, const int istep)
 {
-    if (!this->inp_->static_hg())
+    if (!this->inp_->static_imag_time())
     {
         ESolver_KS::runner(basecell, istep);
         return;

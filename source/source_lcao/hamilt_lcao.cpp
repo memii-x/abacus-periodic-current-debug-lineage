@@ -89,7 +89,7 @@ HamiltLCAO<TK, TR>::HamiltLCAO(const UnitCell& ucell,
         if (inp.imp_sol)     { pot_register_in.push_back("surchem"); }
         if (inp.efield_flag) { pot_register_in.push_back("efield"); }
         if (inp.gate_flag)   { pot_register_in.push_back("gatefield"); }
-        if (inp.esolver_type == "tddft" || inp.static_hg()) { pot_register_in.push_back("tddft"); }
+        if (inp.esolver_type == "tddft" || inp.static_imag_time()) { pot_register_in.push_back("tddft"); }
         if (inp.ml_exx) { pot_register_in.push_back("ml_exx"); } // sunliang
     }
 

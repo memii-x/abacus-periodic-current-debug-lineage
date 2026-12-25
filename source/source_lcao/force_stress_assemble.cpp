@@ -104,7 +104,7 @@ void sum_force_terms(const int iat,
         fcs(iat, i) += parts.fefield(iat, i);
     }
     // E-field force of tddft or static HG
-    if (inp.esolver_type == "tddft" || inp.static_hg())
+    if (inp.esolver_type == "tddft" || inp.static_imag_time())
     {
         fcs(iat, i) += parts.fefield_tddft(iat, i);
     }
@@ -208,7 +208,7 @@ void print_force_parts(const UnitCell& ucell,
     {
         ModuleIO::print_force(ofs, ucell, "EFIELD     FORCE", parts.fefield, false);
     }
-    if (inp.esolver_type == "tddft" || inp.static_hg())
+    if (inp.esolver_type == "tddft" || inp.static_imag_time())
     {
         ModuleIO::print_force(ofs, ucell, "EFIELD_TDDFT     FORCE", parts.fefield_tddft, false);
     }
@@ -329,7 +329,7 @@ void assemble_print_force(const UnitCell& ucell,
         }
         net_force[i] = sum;
     }
-    if (input.static_hg() && input.hg_field_ry_bohr().norm() > 0.0)
+    if (input.static_imag_time() && input.static_efield_ry_bohr().norm() > 0.0)
     {
         // A uniform displacement is a removable coordinate only if the entire
         // corresponding axis is mobile. Fixed sites must keep their reaction force.

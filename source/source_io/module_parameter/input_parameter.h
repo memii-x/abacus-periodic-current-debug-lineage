@@ -80,18 +80,20 @@ struct Input_para
     bool timer_enable_nvtx = false;
 
     // ==============   #Parameters (2.Electronic structure) ===========================
-    std::string scf_algorithm = "diagonalization";     ///< diagonalization, hg_it, or hg_rt
-    std::vector<double> hg_dc_field = {0.0, 0.0, 0.0}; ///< Cartesian DC bias in V/Angstrom
-    double hg_it_step = 0.5;                           ///< preconditioned HG imaginary-time step
-    double hg_it_thr = 1.0e-7;                         ///< occupied residual threshold in Ry
-    bool hg_symmetry = false;                          ///< optional HG spatial symmetry flag (0 for full mesh)
-    bool td_lowdin = false;                            ///< compatibility alias for td_orthonormalize
-    int td_scf_nmax = -1;                              ///< optional RT propagation SCF iteration limit
-    bool static_hg() const { return scf_algorithm == "hg_it" && esolver_type == "ksdft"; }
-    ModuleBase::Vector3<double> hg_field_cart() const { return {hg_dc_field[0], hg_dc_field[1], hg_dc_field[2]}; }
-    ModuleBase::Vector3<double> hg_field_ry_bohr() const
+    std::string scf_algorithm = "diagonalization";       ///< diagonalization or imag_time
+    std::string imag_time_method = "wilson";             ///< wilson (variational links) or fft (spectral derivative)
+    std::vector<double> static_efield = {0.0, 0.0, 0.0}; ///< periodic Cartesian static electric field in V/Angstrom
+    double imag_time_step = 0.5;                         ///< preconditioned imaginary-time trial step
+    double imag_time_thr = 1.0e-7;                       ///< occupied residual threshold in Ry
+    bool td_lowdin = false;                              ///< compatibility alias for td_orthonormalize
+    int td_scf_nmax = -1;                                ///< optional RT propagation SCF iteration limit
+    bool uses_imag_time() const { return scf_algorithm == "imag_time"; }
+    bool static_imag_time() const { return scf_algorithm == "imag_time" && esolver_type == "ksdft"; }
+    bool rt_imag_time() const { return scf_algorithm == "imag_time" && esolver_type == "tddft"; }
+    ModuleBase::Vector3<double> static_efield_cart() const { return {static_efield[0], static_efield[1], static_efield[2]}; }
+    ModuleBase::Vector3<double> static_efield_ry_bohr() const
     {
-        return hg_field_cart() * (ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV);
+        return static_efield_cart() * (ModuleBase::BOHR_TO_A / ModuleBase::Ry_to_eV);
     }
     std::string ks_solver = "default"; ///< xiaohui add 2013-09-01
     std::string basis_type = "pw";     ///< xiaohui add 2013-09-01, for structural adjustment
@@ -182,7 +184,7 @@ struct Input_para
     }
     bool uses_imag_time_bfgs() const
     {
-        return static_hg() && calculation == "relax" && relax_method.size() == 2
+        return static_imag_time() && calculation == "relax" && relax_method.size() == 2
                && relax_method[0] == "bfgs" && relax_method[1] == "2";
     }
     bool relax = false; ///< allow relaxation along the specific direction

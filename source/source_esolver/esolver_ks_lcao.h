@@ -56,7 +56,7 @@ class ESolver_KS_LCAO : public ESolver_KS
     void solve_hg(UnitCell& cell, int istep);
     void solve_hg_material(UnitCell& cell, int istep);
 
-    // Static A=0 hybrid-gauge field and AO geometry state for scf_algorithm=hg_it.
+    // Static A=0 hybrid-gauge field and AO geometry state for scf_algorithm=imag_time.
     std::shared_ptr<elecstate::TDFieldManager> hg_field_;
     std::unique_ptr<TD_info> hg_geometry_;
     ModuleBase::Vector3<double> hg_ionic_phase_;

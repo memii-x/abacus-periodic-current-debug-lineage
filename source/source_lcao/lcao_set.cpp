@@ -26,7 +26,7 @@ void LCAO_domain::set_psi_occ_dm_chg(
     Setup_Psi<TK>::allocate_psi(psi, kv, pv, inp);
 
     //! 2) read psi from file
-    if (inp.init_wfc == "file" && inp.esolver_type != "tddft" && !inp.static_hg())
+    if (inp.init_wfc == "file" && inp.esolver_type != "tddft" && !inp.static_imag_time())
     {
         const bool binary = inp.init_wfc_file_format == "binary";
         if (!ModuleIO::read_wfc_nao(PARAM.globalv.global_readin_dir,

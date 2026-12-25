@@ -79,7 +79,7 @@ void cal_external_field_forces(UnitCell& ucell,
     }
 
     //! atomic forces from E-field of rt-TDDFT or static HG
-    if (inp.esolver_type == "tddft" || inp.static_hg())
+    if (inp.esolver_type == "tddft" || inp.static_imag_time())
     {
         parts.fefield_tddft.create(ucell.nat, 3);
         elecstate::H_TDDFT_pw::compute_force(ucell, parts.fefield_tddft);
