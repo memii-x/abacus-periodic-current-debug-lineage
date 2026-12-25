@@ -179,4 +179,90 @@ TEST(HgMergeContractTest, SpinorHubbardHermiticityForceAndCurrentLayout)
                                        dr1, dr2, fy_orb, fy_proj, nullptr);
     EXPECT_NEAR(fy_orb[0], -0.5 * U, 1.0e-15);
 }
+
+TEST(HgMergeContractTest, DiscreteBerryLinkEnergyMatchesAnalyticGradient)
+{
+    // Verify -w * Im log det(C_l^H B C_r) matches the Wirtinger link gradient
+    // G_l = +i * 0.5 * w * B C_r M^{-1}, G_r = -i * 0.5 * w * B^H C_l M^{-H}
+    // under directional finite differences for a 2-band occupied manifold in n=4 AOs.
+    const int n = 4;
+    const int o = 2;
+    const double weight = 0.73;
+    const std::vector<Complex> b_mat = {
+        Complex(1.0, 0.05),  Complex(0.12, -0.04), Complex(-0.07, 0.02), Complex(0.03, 0.06),
+        Complex(0.08, 0.03), Complex(0.95, -0.02), Complex(0.11, 0.05),  Complex(-0.04, 0.01),
+        Complex(-0.05, 0.04), Complex(0.09, -0.06), Complex(1.02, 0.01), Complex(0.14, -0.03),
+        Complex(0.02, -0.05), Complex(-0.06, 0.03), Complex(0.10, 0.04), Complex(0.98, -0.04)
+    };
+    const std::vector<Complex> c_l = {
+        Complex(0.7, 0.1),  Complex(-0.2, 0.3), Complex(0.4, -0.1), Complex(0.1, 0.5),
+        Complex(-0.3, 0.2), Complex(0.6, -0.1), Complex(0.2, 0.4),  Complex(-0.4, 0.2)
+    };
+    const std::vector<Complex> c_r = {
+        Complex(0.65, -0.15), Complex(0.25, 0.2),  Complex(-0.3, 0.35), Complex(0.2, -0.4),
+        Complex(0.15, 0.4),   Complex(0.55, 0.25), Complex(0.35, -0.2), Complex(0.3, 0.35)
+    };
+    const std::vector<Complex> dc_l = {
+        Complex(0.11, -0.07), Complex(0.05, 0.09),  Complex(-0.08, 0.04), Complex(0.06, -0.03),
+        Complex(-0.04, 0.08), Complex(0.07, -0.06), Complex(0.03, 0.05),  Complex(-0.09, 0.02)
+    };
+    const std::vector<Complex> dc_r = {
+        Complex(-0.06, 0.05), Complex(0.08, -0.04), Complex(0.04, 0.07),  Complex(-0.05, -0.06),
+        Complex(0.09, -0.03), Complex(-0.07, 0.06), Complex(0.05, -0.08), Complex(0.04, 0.07)
+    };
+    auto mat_mul = [](int m, int k_dim, int p, const std::vector<Complex>& a, const std::vector<Complex>& b,
+                      bool adj_a, bool adj_b) {
+        std::vector<Complex> out(static_cast<std::size_t>(m) * p, Complex(0.0, 0.0));
+        for (int j = 0; j < p; ++j)
+        {
+            for (int i = 0; i < m; ++i)
+            {
+                Complex acc(0.0, 0.0);
+                for (int t = 0; t < k_dim; ++t)
+                {
+                    const Complex av = adj_a ? std::conj(a[t + i * k_dim]) : a[i + t * m];
+                    const Complex bv = adj_b ? std::conj(b[j + t * p]) : b[t + j * k_dim];
+                    acc += av * bv;
+                }
+                out[i + j * m] = acc;
+            }
+        }
+        return out;
+    };
+    auto eval_energy = [&](const std::vector<Complex>& cl, const std::vector<Complex>& cr) {
+        const auto bc = mat_mul(n, n, o, b_mat, cr, false, false);
+        const auto m = mat_mul(o, n, o, cl, bc, true, false);
+        const Complex det = m[0] * m[3] - m[1] * m[2];
+        return -weight * std::arg(det);
+    };
+    const auto bc = mat_mul(n, n, o, b_mat, c_r, false, false);
+    const auto m = mat_mul(o, n, o, c_l, bc, true, false);
+    const Complex det = m[0] * m[3] - m[1] * m[2];
+    const std::vector<Complex> inv = {m[3] / det, -m[1] / det, -m[2] / det, m[0] / det};
+    const auto g_l_raw = mat_mul(n, o, o, bc, inv, false, false);
+    const auto bh_cl = mat_mul(n, n, o, b_mat, c_l, true, false);
+    const auto g_r_raw = mat_mul(n, o, o, bh_cl, inv, false, true);
+
+    double analytic_deriv = 0.0;
+    for (std::size_t i = 0; i < c_l.size(); ++i)
+    {
+        const Complex g_l = Complex(0.0, 0.5 * weight) * g_l_raw[i];
+        const Complex g_r = Complex(0.0, -0.5 * weight) * g_r_raw[i];
+        analytic_deriv += 2.0 * std::real(std::conj(dc_l[i]) * g_l + std::conj(dc_r[i]) * g_r);
+    }
+    const double eps = 1.0e-6;
+    std::vector<Complex> cl_p(c_l.size());
+    std::vector<Complex> cl_m(c_l.size());
+    std::vector<Complex> cr_p(c_r.size());
+    std::vector<Complex> cr_m(c_r.size());
+    for (std::size_t i = 0; i < c_l.size(); ++i)
+    {
+        cl_p[i] = c_l[i] + eps * dc_l[i];
+        cl_m[i] = c_l[i] - eps * dc_l[i];
+        cr_p[i] = c_r[i] + eps * dc_r[i];
+        cr_m[i] = c_r[i] - eps * dc_r[i];
+    }
+    const double fd_deriv = (eval_energy(cl_p, cr_p) - eval_energy(cl_m, cr_m)) / (2.0 * eps);
+    EXPECT_NEAR(analytic_deriv, fd_deriv, 1.0e-9);
+}
 } // namespace

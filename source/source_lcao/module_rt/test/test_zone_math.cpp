@@ -1263,6 +1263,80 @@ TEST(ZoneWave, OccupiedOnlyReorderedBlacsAndEmptyKOwner)
     }
     Cblacs_gridexit(context);
 }
+
+TEST(ZoneMath, SpinorComplexDensityExtractMatchesConjugateFirstConvention)
+{
+    // Two ranks split the 4x4 spinor block (atom 0 has 2 spinors, atom 1 has 2 spinors).
+    const std::vector<int> records{
+        8, 2,
+        0, 0, 2, 2, 1, 0, 1, 0, 1, 0, 0, 0,
+        0, 1, 2, 2, 1, 0, 1, 2, 3, 1, 0, 0,
+        8, 2,
+        1, 0, 2, 2, 1, 2, 3, 0, 1, -1, 0, 0,
+        1, 1, 2, 2, 1, 2, 3, 2, 3, 0, 0, 0
+    };
+    const ZoneMap map0(4, records, 0, module_rt::ZoneBasis::Spinor);
+    const ZoneMap map1(4, records, 1, module_rt::ZoneBasis::Spinor);
+    const module_rt::ZoneGeometry graphs{map0, map0, map0, map0, map0};
+    const module_rt::ZoneVector arrival(0.17, 0.0, 0.0);
+    const module_rt::ZonePhases fields{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}, 2.0, arrival, arrival};
+    const module_rt::ZoneDimensions shape{4, 1, 0, 0.1, {{0.25, 0.0, 0.0}}, {1.0}};
+    ZoneBlocks overlap(16, ZoneScalar(0.0, 0.0));
+    overlap[0] = overlap[3] = overlap[12] = overlap[15] = ZoneScalar(1.0, 0.0);
+    const ZoneBlocks zero_h(16, ZoneScalar(0.0, 0.0));
+    const ZoneBlocks left{
+        ZoneScalar(0.5, 0.1), ZoneScalar(-0.2, 0.4),
+        ZoneScalar(0.3, -0.5), ZoneScalar(0.4, 0.2)
+    };
+    double norm = 0.0;
+    for (const auto& c : left) { norm += std::norm(c); }
+    ZoneBlocks unit_left = left;
+    for (auto& c : unit_left) { c /= std::sqrt(norm); }
+    const module_rt::ZoneOperators op{zero_h, overlap, zero_h, overlap};
+    module_rt::ZoneMath math(shape, graphs, fields);
+    module_rt::ZoneTrial trial;
+    trial.keep_density = true;
+    math.propose(op, unit_left, trial);
+    ASSERT_EQ(trial.density.size(), 16u);
+
+    std::vector<ZoneScalar> local0;
+    std::vector<ZoneScalar> local1;
+    map0.extract_complex(trial.density, local0);
+    map1.extract_complex(trial.density, local1);
+    ASSERT_EQ(local0.size(), 8u);
+    ASSERT_EQ(local1.size(), 8u);
+    EXPECT_THROW(map0.extract_complex(ZoneBlocks(4), local0), std::invalid_argument);
+
+    const ZoneScalar phase_p1 = std::polar(1.0, 0.25 * ModuleBase::TWO_PI + 0.17 * 2.0);
+    const ZoneScalar phase_m1 = std::conj(phase_p1);
+    // Block (0,0) at R=(0,0,0): local0[0..3]
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int j = 0; j < 2; ++j)
+        {
+            const ZoneScalar expected = std::conj(unit_left[i]) * unit_left[j];
+            EXPECT_NEAR(std::abs(local0[i * 2 + j] - expected), 0.0, 1.e-13);
+        }
+    }
+    // Block (0,1) at R=(1,0,0): local0[4..7]
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int j = 0; j < 2; ++j)
+        {
+            const ZoneScalar expected = phase_p1 * std::conj(unit_left[i]) * unit_left[2 + j];
+            EXPECT_NEAR(std::abs(local0[4 + i * 2 + j] - expected), 0.0, 1.e-13);
+        }
+    }
+    // Block (1,0) at R=(-1,0,0): local1[0..3]
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int j = 0; j < 2; ++j)
+        {
+            const ZoneScalar expected = phase_m1 * std::conj(unit_left[2 + i]) * unit_left[j];
+            EXPECT_NEAR(std::abs(local1[i * 2 + j] - expected), 0.0, 1.e-13);
+        }
+    }
+}
 #endif
 } // namespace
 

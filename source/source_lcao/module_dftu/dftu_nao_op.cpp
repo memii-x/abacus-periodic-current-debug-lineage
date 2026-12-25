@@ -38,27 +38,55 @@ void add_spinor(
     const DFTU_LCAO::NlmTot &integrals,
     const Parallel_Orbitals &pv,
     hamilt::HContainer<std::complex<double>> *hr,
-    std::vector<std::complex<double>> &pot_out)
+    std::vector<std::complex<double>> &pot_out,
+    std::shared_ptr<project_u::SpinorSites> &sites)
 {
     SpinMatrix occupation(4 * width * width);
-    DFTU_LCAO::for_adj_pair(
-        cell, atom, neighbors, integrals,
-        [&](int i, int j, const ModuleBase::Vector3<int> &r, const Overlaps &left, const Overlaps &right)
-        {
-            const hamilt::BaseMatrix<std::complex<double>> *block =
-                state.spinor_state->density.find_matrix(i, j, r.x, r.y, r.z);
-            if (block)
+    if (!sites)
+    {
+        sites = std::make_shared<project_u::SpinorSites>();
+    }
+    auto &site = sites->by_atom[atom];
+    const auto &density = state.spinor_state->density;
+    bool factored = site.matches(width, state.spinor_state, density, *hr);
+    if (!factored)
+    {
+        factored = site.try_form(cell, pv, neighbors, atom, width, integrals, state.spinor_state, density, *hr);
+    }
+    int all_factored = factored ? 1 : 0;
+    Parallel_Reduce::reduce_min(all_factored);
+    if (all_factored)
+    {
+        site.project(density, occupation);
+    }
+    else
+    {
+        DFTU_LCAO::for_adj_pair(
+            cell, atom, neighbors, integrals,
+            [&](int i, int j, const ModuleBase::Vector3<int> &r, const Overlaps &left, const Overlaps &right)
             {
-                hamilt::spinor_hubbard::project(
-                    width, pv.get_indexes_row(i), pv.get_indexes_col(j), left, right, block->get_pointer(), occupation);
-            }
-        });
-    Parallel_Reduce::reduce_all(occupation.data(), occupation.size());
+                const hamilt::BaseMatrix<std::complex<double>> *block =
+                    density.find_matrix(i, j, r.x, r.y, r.z);
+                if (block)
+                {
+                    hamilt::spinor_hubbard::project(
+                        width, pv.get_indexes_row(i), pv.get_indexes_col(j), left, right, block->get_pointer(), occupation);
+                }
+            });
+        Parallel_Reduce::reduce_all(occupation.data(), occupation.size());
+    }
     SpinMatrix &potential = state.spinor_state->potential.at(atom);
     const double correction = hamilt::spinor_hubbard::potential(occupation, width, u, potential);
     state.set_energy(state.get_energy() + correction);
     pot_out = potential;
-    DFTU_LCAO::accumulate_hr_for_iat0(cell, hr, integrals, atom, neighbors, pv, potential);
+    if (all_factored)
+    {
+        site.apply(*hr, potential);
+    }
+    else
+    {
+        DFTU_LCAO::accumulate_hr_for_iat0(cell, hr, integrals, atom, neighbors, pv, potential);
+    }
 }
 
 void add_spinor(
@@ -71,7 +99,8 @@ void add_spinor(
     const DFTU_LCAO::NlmTot &,
     const Parallel_Orbitals &,
     hamilt::HContainer<double> *,
-    std::vector<double> &)
+    std::vector<double> &,
+    std::shared_ptr<project_u::SpinorSites> &)
 {
     ModuleBase::WARNING_QUIT("DFTU", "A spinor potential requires complex real-space matrix elements.");
 }
@@ -254,7 +283,7 @@ void hamilt::DFTU_onsite<hamilt::OperatorLCAO<TK, TR>>::contributeHR()
         {
             add_spinor(
                 *this->dftu, *this->ucell, iat0, tlp1, this->dftu->get_u_current(T0), adjs, this->nlm_tot, *pv,
-                this->hR, this->potentials_[this->current_spin][iat0]);
+                this->hR, this->potentials_[this->current_spin][iat0], this->spinor_sites_);
             continue;
         }
 

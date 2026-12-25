@@ -50,6 +50,7 @@ class ZoneMap
     void unpack(const std::vector<ZoneScalar>& values, std::vector<ZoneScalar>& out) const;
     void unpack_real(const std::vector<double>& values, std::vector<ZoneScalar>& out) const;
     void extract(const std::vector<double>& global, std::vector<double>& local) const;
+    void extract_complex(const std::vector<ZoneScalar>& global, std::vector<ZoneScalar>& local) const;
     bool collect_changes(const std::vector<double>& previous, const std::vector<double>& current,
                          ZoneChanges& changes) const;
     void apply_changes(ZoneChanges changes, std::vector<ZoneScalar>& out) const;
@@ -75,9 +76,12 @@ template<class T> class ZoneLayout
     const ZoneMap& graph() const { return *map_; }
     const std::vector<int>& keys() const { return local_keys_; }
     void validate(const hamilt::HContainer<T>& local) const;
+    void validate_complex(const hamilt::HContainer<ZoneScalar>& local) const;
     void gather(const hamilt::HContainer<T>& local, std::vector<ZoneScalar>& out) const;
     void distribute(std::vector<double>& contributions, std::vector<double>& local) const;
+    void distribute_complex(const std::vector<ZoneScalar>& contributions, std::vector<ZoneScalar>& local) const;
     std::vector<T> values(const hamilt::HContainer<T>& local) const;
+    std::vector<ZoneScalar> values_complex(const hamilt::HContainer<ZoneScalar>& local) const;
 
   private:
     const Parallel_Orbitals& layout_;

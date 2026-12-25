@@ -92,6 +92,7 @@ class ZoneStep
                                              std::string& last_route);
     ~ZoneStep();
     bool feedback() const { return !check_; }
+    bool has_spinor_density() const { return spinor_u_; }
     // A representative carries a star weight, not the density of its rotated members.
     bool provides_density() const { return feedback() && !representatives_; }
     void begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
@@ -108,11 +109,13 @@ class ZoneStep
     bool representative_dmk(int step, int iteration, const ModuleBase::matrix& weights,
                             const Wave& wave, Density& target, std::ostream& log) const;
     void density(Density& target, int iteration, std::ostream& log);
+    void spinor_density(hamilt::HContainer<ZoneScalar>& target, int iteration, std::ostream& log) const;
     void finish(int iteration, bool accepted, Wave& wave, std::ostream& log, bool keep_columns);
 
   private:
     using Reuse = zone_policy::Reuse;
-    ZoneStep(ac::Result& owner, const ExecutionOptions& options, int step, bool check, Reuse reuse, bool representatives);
+    ZoneStep(ac::Result& owner, const ExecutionOptions& options, int step, bool check, Reuse reuse,
+             bool representatives, bool spinor_u);
     struct State;
     bool dmk_channel(State& channel, int step, int iteration, const ModuleBase::matrix& weights,
                      Density& target, bool compare, std::ostream& log) const;
@@ -134,6 +137,7 @@ class ZoneStep
     bool check_;
     const Reuse reuse_;
     const bool representatives_;
+    const bool spinor_u_;
 };
 } // namespace module_rt
 #endif

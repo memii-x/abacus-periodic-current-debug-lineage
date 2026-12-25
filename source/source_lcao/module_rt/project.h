@@ -179,5 +179,254 @@ template<class R>void reverse(ac::Result& step, const UnitCell& cell,hamilt::HCo
         std::cout<<r.str()<<std::endl;
     }
 }
+
+struct SpinorSite
+{
+    int width = 0;
+    std::size_t density_nnr = 0;
+    std::size_t hr_nnr = 0;
+    const Complex* density_base = nullptr;
+    const Complex* hr_base = nullptr;
+    std::weak_ptr<const DFTU_LCAO::SpinorState> state_owner;
+    bool valid = false;
+    bool disjoint_h = true;
+    std::vector<Slot> slots;
+    Real t;
+    Real partial;
+    static constexpr int block_rows = 2048;
+
+    bool matches(int w,
+                 const std::shared_ptr<DFTU_LCAO::SpinorState>& owner,
+                 const hamilt::HContainer<Complex>& d,
+                 const hamilt::HContainer<Complex>& h) const
+    {
+        return valid && width == w && !state_owner.expired() && state_owner.lock().get() == owner.get()
+            && density_base == d.get_wrapper() && hr_base == h.get_wrapper()
+            && density_nnr == d.get_nnr() && hr_nnr == h.get_nnr();
+    }
+
+    bool try_form(const UnitCell& cell,
+                  const Parallel_Orbitals& pv,
+                  const AdjacentAtomInfo& near,
+                  int center,
+                  int w,
+                  const NlmTot& table,
+                  const std::shared_ptr<DFTU_LCAO::SpinorState>& owner,
+                  const hamilt::HContainer<Complex>& d,
+                  const hamilt::HContainer<Complex>& h)
+    {
+        valid = false;
+        disjoint_h = true;
+        slots.clear();
+        t.clear();
+        partial.clear();
+        width = w;
+        state_owner = owner;
+        density_base = d.get_wrapper();
+        hr_base = h.get_wrapper();
+        density_nnr = d.get_nnr();
+        hr_nnr = h.get_nnr();
+        const std::size_t max_int = static_cast<std::size_t>(std::numeric_limits<int>::max());
+        if (w <= 0 || !owner || density_nnr > max_int || hr_nnr > max_int
+            || (density_nnr > 0 && !density_base) || (hr_nnr > 0 && !hr_base))
+        {
+            return false;
+        }
+        const int w2 = w * w;
+        std::vector<int> lookup(density_nnr, -1);
+        std::vector<unsigned char> seen_h(hr_nnr, 0);
+        bool ok = true;
+        for_adj_pair(cell, center, near, table, [&](int i, int j, const ModuleBase::Vector3<int>& r,
+            const std::unordered_map<int, Real>& a, const std::unordered_map<int, Real>& b) {
+            if (!ok)
+            {
+                return;
+            }
+            const auto* m = d.find_matrix(i, j, r[0], r[1], r[2]);
+            const auto* z = h.find_matrix(i, j, r[0], r[1], r[2]);
+            if (!m && !z)
+            {
+                return;
+            }
+            if (!m || !z)
+            {
+                ok = false;
+                return;
+            }
+            const std::ptrdiff_t di_raw = m->get_pointer() - density_base;
+            const std::ptrdiff_t hi_raw = z->get_pointer() - hr_base;
+            const auto row = pv.get_indexes_row(i);
+            const auto col = pv.get_indexes_col(j);
+            const int n = static_cast<int>(row.size());
+            const int k = static_cast<int>(col.size());
+            if ((n % 2) != 0 || (k % 2) != 0 || di_raw < 0 || hi_raw < 0
+                || static_cast<std::size_t>(di_raw) + static_cast<std::size_t>(n) * k > density_nnr
+                || static_cast<std::size_t>(hi_raw) + static_cast<std::size_t>(n) * k > hr_nnr)
+            {
+                ok = false;
+                return;
+            }
+            const int di = static_cast<int>(di_raw);
+            const int hi = static_cast<int>(hi_raw);
+            for (int x = 0; x < n && ok; x += 2)
+            {
+                if ((row[x] % 2) != 0 || row[x + 1] != row[x] + 1)
+                {
+                    ok = false;
+                    return;
+                }
+                const auto it_left = a.find(row[x]);
+                if (it_left == a.end() || static_cast<int>(it_left->second.size()) < w)
+                {
+                    ok = false;
+                    return;
+                }
+                const auto& left = it_left->second;
+                for (int y = 0; y < k; y += 2)
+                {
+                    if ((col[y] % 2) != 0 || col[y + 1] != col[y] + 1)
+                    {
+                        ok = false;
+                        return;
+                    }
+                    const auto it_right = b.find(col[y]);
+                    if (it_right == b.end() || static_cast<int>(it_right->second.size()) < w)
+                    {
+                        ok = false;
+                        return;
+                    }
+                    const auto& right = it_right->second;
+                    const int p = di + x * k + y;
+                    const int q = hi + x * k + y;
+                    int& at = lookup[p];
+                    if (at < 0)
+                    {
+                        at = static_cast<int>(slots.size());
+                        slots.push_back({p, q, k, k});
+                        t.resize(static_cast<std::size_t>(w2) * slots.size(), 0.0);
+                        if (seen_h[q])
+                        {
+                            disjoint_h = false;
+                        }
+                        else
+                        {
+                            seen_h[q] = 1;
+                        }
+                    }
+                    else if (slots[at].h != q || slots[at].lh != k)
+                    {
+                        ok = false;
+                        return;
+                    }
+                    double* product = t.data() + static_cast<std::size_t>(w2) * at;
+                    for (int l = 0; l < w; ++l)
+                    {
+                        for (int r2 = 0; r2 < w; ++r2)
+                        {
+                            product[l * w + r2] += left[l] * right[r2];
+                        }
+                    }
+                }
+            }
+        });
+        if (!ok)
+        {
+            slots.clear();
+            t.clear();
+            return false;
+        }
+        const std::size_t blocks = (slots.size() + block_rows - 1) / block_rows;
+        partial.resize(static_cast<std::size_t>(8 * w2) * blocks);
+        valid = true;
+        return true;
+    }
+
+    void project(const hamilt::HContainer<Complex>& d, std::vector<Complex>& occ)
+    {
+        const int w2 = width * width;
+        const int n = static_cast<int>(slots.size());
+        const int count = static_cast<int>(partial.size() / static_cast<std::size_t>(8 * w2));
+        const Complex* base = d.get_wrapper();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(count > 1)
+#endif
+        for (int block = 0; block < count; ++block)
+        {
+            const int first = block * block_rows;
+            const int length = std::min(int(block_rows), n - first);
+            alignas(64) double density[8 * block_rows];
+            for (int i = 0; i < length; ++i)
+            {
+                const auto& ix = slots[first + i];
+                const Complex* r = base + ix.d;
+                density[i] = std::real(r[0]);
+                density[i + length] = std::real(r[1]);
+                density[i + 2 * length] = std::real(r[ix.ld]);
+                density[i + 3 * length] = std::real(r[ix.ld + 1]);
+                density[i + 4 * length] = -std::imag(r[0]);
+                density[i + 5 * length] = -std::imag(r[1]);
+                density[i + 6 * length] = -std::imag(r[ix.ld]);
+                density[i + 7 * length] = -std::imag(r[ix.ld + 1]);
+            }
+            BlasConnector::gemm_cm('N', 'N', w2, 8, length, 1.0, t.data() + static_cast<std::size_t>(w2) * first, w2,
+                                   density, length, 0.0, partial.data() + static_cast<std::size_t>(8 * w2) * block, w2);
+        }
+        std::fill(occ.begin(), occ.end(), Complex(0.0, 0.0));
+        for (int block = 0; block < count; ++block)
+        {
+            const double* p = partial.data() + static_cast<std::size_t>(8 * w2) * block;
+            for (int is = 0; is < 4; ++is)
+            {
+                for (int mn = 0; mn < w2; ++mn)
+                {
+                    occ[is * w2 + mn] += Complex(p[is * w2 + mn], p[(4 + is) * w2 + mn]);
+                }
+            }
+        }
+        Parallel_Reduce::reduce_all(occ.data(), static_cast<int>(occ.size()));
+    }
+
+    void apply(hamilt::HContainer<Complex>& h, const std::vector<Complex>& pot) const
+    {
+        const int n = static_cast<int>(slots.size());
+        if (n == 0)
+        {
+            return;
+        }
+        const int w2 = width * width;
+        std::vector<double> v(static_cast<std::size_t>(8 * w2));
+        for (int is = 0; is < 4; ++is)
+        {
+            for (int mn = 0; mn < w2; ++mn)
+            {
+                const Complex val_ij = pot[is * w2 + mn];
+                v[is * w2 + mn] = std::real(val_ij);
+                v[(4 + is) * w2 + mn] = std::imag(val_ij);
+            }
+        }
+        Complex* base = h.get_wrapper();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(disjoint_h && n > block_rows)
+#endif
+        for (int first = 0; first < n; first += block_rows)
+        {
+            const int length = std::min(int(block_rows), n - first);
+            alignas(64) double work[8 * block_rows];
+            BlasConnector::gemm_cm('T', 'N', length, 8, w2, 1.0, t.data() + static_cast<std::size_t>(w2) * first, w2,
+                                   v.data(), w2, 0.0, work, length);
+            for (int i = 0; i < length; ++i)
+            {
+                const auto& ix = slots[first + i];
+                Complex* r = base + ix.h;
+                r[0] += Complex(work[i], work[i + 4 * length]);
+                r[1] += Complex(work[i + length], work[i + 5 * length]);
+                r[ix.lh] += Complex(work[i + 2 * length], work[i + 6 * length]);
+                r[ix.lh + 1] += Complex(work[i + 3 * length], work[i + 7 * length]);
+            }
+        }
+    }
+};
+
+struct SpinorSites { std::map<int, SpinorSite> by_atom; };
 }
 #endif

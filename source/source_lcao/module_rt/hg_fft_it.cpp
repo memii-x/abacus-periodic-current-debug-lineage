@@ -598,8 +598,18 @@ struct Sweep::Data
     std::vector<double> energies;
     std::unique_ptr<StringFFT> fft;
     std::vector<Matrix> extra;
+    std::vector<Matrix> trial_c;
+    std::vector<Matrix> trial_d;
+    std::vector<Matrix> cached_s;
+    std::vector<Matrix> accepted_c;
+    std::vector<Matrix> accepted_d;
 
     SweepResult step(const Pull &pull, const Push &push, bool update);
+    GradientInfo evaluate_gradient(const Pull &pull, const std::vector<double> &weights, std::vector<double> &ekb_out);
+    void commit_initial();
+    bool try_propose(double step_size, const Push &push, double &max_ortho);
+    void commit_accepted(const std::vector<double> &weights, double &s_dot_s, double &s_dot_y, double &y_dot_y);
+    void restore_accepted();
 };
 
 Sweep::Sweep(
@@ -667,6 +677,286 @@ void Sweep::set_step(double step)
     }
 }
 SweepResult Sweep::step(const Pull &pull, const Push &push, bool update) { return data_->step(pull, push, update); }
+GradientInfo Sweep::evaluate_gradient(
+    const Pull &pull,
+    const std::vector<double> &weights,
+    std::vector<double> &ekb_out)
+{
+    return data_->evaluate_gradient(pull, weights, ekb_out);
+}
+void Sweep::commit_initial() { data_->commit_initial(); }
+bool Sweep::try_propose(double step_size, const Push &push, double &max_ortho)
+{
+    return data_->try_propose(step_size, push, max_ortho);
+}
+void Sweep::commit_accepted(
+    const std::vector<double> &weights,
+    double &s_dot_s,
+    double &s_dot_y,
+    double &y_dot_y)
+{
+    data_->commit_accepted(weights, s_dot_s, s_dot_y, y_dot_y);
+}
+void Sweep::restore_accepted() { data_->restore_accepted(); }
+
+GradientInfo Sweep::Data::evaluate_gradient(
+    const Pull &pull,
+    const std::vector<double> &weights,
+    std::vector<double> &ekb_out)
+{
+    const size_t total_slots = work_count * static_cast<size_t>(nz);
+    const size_t no = static_cast<size_t>(n) * o;
+    if (trial_c.size() != total_slots)
+    {
+        trial_c.resize(total_slots);
+        trial_d.resize(total_slots);
+        cached_s.resize(total_slots);
+        accepted_c.resize(total_slots);
+        accepted_d.resize(total_slots);
+    }
+    ekb_out.assign(total_slots * static_cast<size_t>(b), 0.);
+    double max_residual = 0.;
+    double max_step_norm = 0.;
+    double local_slope = 0.;
+    double local_band = 0.;
+    int local_invalid = 0;
+
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        const int owner = static_cast<int>(work % ranks);
+        const size_t packed_size = static_cast<size_t>(nz) * stride;
+        std::fill_n(local.data(), packed_size, zero);
+        for (int j = 0; j < nz; ++j)
+        {
+            Z *buf = local.data() + j * stride;
+            pull(strings[work][j], buf, buf + nn, buf + 2 * nn);
+        }
+        Parallel_Reduce::reduce_root(
+            local.data(), global.data(), static_cast<int>(packed_size), MPI_SUM, owner, MPI_COMM_WORLD);
+        if (rank != owner)
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const int k = strings[work][j];
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            const Z *h = global.data() + j * stride;
+            const Z *s = h + nn;
+            const Z *c = s + nn;
+            Reference &ref = reference[slot];
+            if (ref.e.empty())
+            {
+                ref.initialize(n, h, s);
+            }
+            const Z *v = ref.v.data();
+            const Matrix sc = product(n, o, n, s, c);
+            const Matrix hc_all = product(n, b, n, h, c);
+            double *ek = ekb_out.data() + static_cast<size_t>(k) * b;
+            for (int col = 0; col < b; ++col)
+            {
+                double e_col = 0.;
+                for (int i = 0; i < n; ++i)
+                {
+                    e_col += std::real(std::conj(c[i + static_cast<size_t>(n) * col]) * hc_all[i + static_cast<size_t>(n) * col]);
+                }
+                ek[col] = e_col;
+                if (col < o)
+                {
+                    local_band += weights[k] * e_col;
+                }
+            }
+            Matrix rhs = product(n, o, n, v, hc_all.data(), true);
+            Matrix r = product(n, o, n, v, rhs.data());
+            horizontal(n, o, c, sc.data(), r);
+            Matrix sr = product(n, o, n, s, r.data());
+            double norm2 = 0.;
+            for (size_t i = 0; i < no; ++i)
+            {
+                norm2 += std::real(std::conj(r[i]) * sr[i]);
+            }
+            if (!std::isfinite(norm2) || norm2 < -1e-18)
+            {
+                local_invalid = 1;
+                continue;
+            }
+            const double res = std::sqrt(std::max(0., norm2) / o);
+            max_residual = std::max(max_residual, res);
+
+            Matrix precond = product(n, o, n, v, sr.data(), true);
+            for (int col = 0; col < o; ++col)
+            {
+                for (int a = 0; a < n; ++a)
+                {
+                    precond[a + static_cast<size_t>(col) * n] /= std::max(0.08, std::abs(ref.e[a] - ref.e[col]));
+                }
+            }
+            Matrix delta = product(n, o, n, v, precond.data());
+            horizontal(n, o, c, sc.data(), delta);
+            Matrix sdelta = product(n, o, n, s, delta.data());
+            double dnorm2 = 0.;
+            double r_dot_sd = 0.;
+            for (size_t i = 0; i < no; ++i)
+            {
+                dnorm2 += std::real(std::conj(delta[i]) * sdelta[i]);
+                r_dot_sd += std::real(std::conj(r[i]) * sdelta[i]);
+            }
+            if (!std::isfinite(dnorm2) || dnorm2 < -1e-18 || !std::isfinite(r_dot_sd))
+            {
+                local_invalid = 1;
+                continue;
+            }
+            max_step_norm = std::max(max_step_norm, std::sqrt(std::max(0., dnorm2) / o));
+            local_slope += -2. * weights[k] * r_dot_sd;
+
+            trial_c[slot].assign(c, c + nb);
+            trial_d[slot].swap(delta);
+            cached_s[slot].assign(s, s + nn);
+        }
+    }
+    Parallel_Reduce::reduce_max(local_invalid);
+    if (local_invalid != 0)
+    {
+        fail("non-finite residual or search direction in HG variational evaluation");
+    }
+    Parallel_Reduce::reduce_max(max_residual);
+    Parallel_Reduce::reduce_max(max_step_norm);
+    double sums[2] = {local_slope, local_band};
+    Parallel_Reduce::reduce_all(sums, 2);
+    Parallel_Reduce::reduce_all(ekb_out.data(), static_cast<int>(ekb_out.size()));
+    return {max_residual, sums[0], sums[1], max_step_norm};
+}
+
+void Sweep::Data::commit_initial()
+{
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            accepted_c[slot] = trial_c[slot];
+            accepted_d[slot] = trial_d[slot];
+        }
+    }
+}
+
+bool Sweep::Data::try_propose(double step_size, const Push &push, double &max_ortho)
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    std::vector<Matrix> proposed(work_count * static_cast<size_t>(nz));
+    int local_fail = 0;
+    double local_ortho = 0.;
+    for (size_t work = 0; work < work_count && !local_fail; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            Matrix c_trial = accepted_c[slot];
+            const Matrix &d_acc = accepted_d[slot];
+            for (size_t i = 0; i < no; ++i)
+            {
+                c_trial[i] -= step_size * d_acc[i];
+            }
+            double err = 0.;
+            if (!try_retract(n, b, c_trial.data(), cached_s[slot].data(), err))
+            {
+                local_fail = 1;
+                break;
+            }
+            local_ortho = std::max(local_ortho, err);
+            proposed[slot].swap(c_trial);
+        }
+    }
+    Parallel_Reduce::reduce_all(local_fail);
+    if (local_fail != 0)
+    {
+        return false;
+    }
+    Parallel_Reduce::reduce_max(local_ortho);
+    max_ortho = std::max(max_ortho, local_ortho);
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        const int owner = static_cast<int>(work % ranks);
+        std::fill_n(coeff.data(), static_cast<size_t>(nz) * nb, zero);
+        if (rank == owner)
+        {
+            for (int j = 0; j < nz; ++j)
+            {
+                const size_t slot = work * static_cast<size_t>(nz) + j;
+                std::copy_n(proposed[slot].data(), nb, coeff.data() + j * nb);
+            }
+        }
+        Parallel_Reduce::reduce_all(coeff.data(), static_cast<int>(static_cast<size_t>(nz) * nb));
+        for (int j = 0; j < nz; ++j)
+        {
+            push(strings[work][j], coeff.data() + j * nb, nullptr);
+        }
+    }
+    return true;
+}
+
+void Sweep::Data::commit_accepted(
+    const std::vector<double> &weights,
+    double &s_dot_s,
+    double &s_dot_y,
+    double &y_dot_y)
+{
+    const size_t no = static_cast<size_t>(n) * o;
+    double local_dots[3] = {0., 0., 0.};
+    for (size_t work = 0; work < work_count; ++work)
+    {
+        if (rank != static_cast<int>(work % ranks))
+        {
+            continue;
+        }
+        for (int j = 0; j < nz; ++j)
+        {
+            const int k = strings[work][j];
+            const size_t slot = work * static_cast<size_t>(nz) + j;
+            Matrix disp(no);
+            Matrix diff(no);
+            for (size_t i = 0; i < no; ++i)
+            {
+                disp[i] = trial_c[slot][i] - accepted_c[slot][i];
+                diff[i] = trial_d[slot][i] - accepted_d[slot][i];
+            }
+            const Matrix s_disp = product(n, o, n, cached_s[slot].data(), disp.data());
+            const Matrix s_diff = product(n, o, n, cached_s[slot].data(), diff.data());
+            double ss = 0.;
+            double sy = 0.;
+            double yy = 0.;
+            for (size_t i = 0; i < no; ++i)
+            {
+                ss += std::real(std::conj(disp[i]) * s_disp[i]);
+                sy += std::real(std::conj(disp[i]) * s_diff[i]);
+                yy += std::real(std::conj(diff[i]) * s_diff[i]);
+            }
+            const double w = weights[k];
+            local_dots[0] += w * ss;
+            local_dots[1] += w * sy;
+            local_dots[2] += w * yy;
+            accepted_c[slot] = trial_c[slot];
+            accepted_d[slot] = trial_d[slot];
+        }
+    }
+    Parallel_Reduce::reduce_all(local_dots, 3);
+    s_dot_s += local_dots[0];
+    s_dot_y += local_dots[1];
+    y_dot_y += local_dots[2];
+}
+
+void Sweep::Data::restore_accepted()
+{
+    // accepted_c and accepted_d remain untouched during rejected proposals.
+}
 
 SweepResult Sweep::Data::step(const Pull &pull, const Push &push, bool update)
 {

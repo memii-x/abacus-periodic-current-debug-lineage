@@ -7,7 +7,13 @@
 #include "source_lcao/module_dftu/dftu_nao_adj.h"
 #include "source_cell/module_symmetry/symm_rotation_k.h" // ModuleSymmetry::Symmetry_rotation_k (value member); LibRI-free
 
+#include <memory>
 #include <vector>
+
+namespace project_u
+{
+struct SpinorSites;
+}
 
 class Plus_U_Base;
 class TwoCenterIntegrator;
@@ -109,6 +115,7 @@ class DFTU_onsite<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     /// built lazily (once) the first time it is needed (rebuilt every ionic step).
     ModuleSymmetry::Symmetry_rotation_k symrot_;
     bool symrot_built_ = false;
+    std::shared_ptr<project_u::SpinorSites> spinor_sites_;
 };
 
 } // namespace hamilt

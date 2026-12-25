@@ -196,7 +196,7 @@ class Links
             }
         }
     }
-    bool try_dual(const Edge &e, int spin, const Mat &bc, Mat &inv) const
+    bool try_dual_phase(const Edge &e, int spin, const Mat &bc, Mat &inv, double &phase) const
     {
         const int o = occ[spin];
         inv = mul(o, o, n, c[spin][e.l], bc, true);
@@ -206,6 +206,26 @@ class Links
         {
             return false;
         }
+        int parity = 0;
+        double theta = 0.;
+        for (int i = 0; i < o; ++i)
+        {
+            if (piv[i] != i + 1)
+            {
+                parity ^= 1;
+            }
+            const Z diag = inv[static_cast<size_t>(i) * (o + 1)];
+            if (!std::isfinite(diag.real()) || !std::isfinite(diag.imag()) || std::abs(diag) == 0.)
+            {
+                return false;
+            }
+            theta += std::arg(diag);
+        }
+        if (parity)
+        {
+            theta += ModuleBase::PI;
+        }
+        phase = std::remainder(theta, ModuleBase::TWO_PI);
         if (LAPACKE_zgetri(LAPACK_COL_MAJOR, o, data, o, piv.data()) != 0)
         {
             return false;
@@ -217,6 +237,11 @@ class Links
         }
         return std::isfinite(norm) && norm < 1.e16;
     }
+    bool try_dual(const Edge &e, int spin, const Mat &bc, Mat &inv) const
+    {
+        double phase = 0.;
+        return try_dual_phase(e, spin, bc, inv, phase);
+    }
     Mat dual(const Edge &e, int spin, const Mat &bc) const
     {
         Mat inv;
@@ -224,10 +249,17 @@ class Links
         return inv;
     }
     // For -w Im log det(C_l^H B C_r), incoming and outgoing links have opposite signs.
-    // Returns false across all MPI ranks if any occupied link becomes singular or non-finite.
-    bool try_differentiate()
+    // Returns false across all MPI ranks if any occupied link becomes singular, non-finite,
+    // or crosses a > pi/2 phase jump relative to ref_phases.
+    bool try_differentiate_energy(
+        const std::vector<std::vector<double>> *ref_phases,
+        double ref_energy,
+        double &out_energy,
+        std::vector<std::vector<double>> &out_phases)
     {
         std::vector<std::vector<Mat>> trial(channels);
+        std::vector<std::vector<double>> phases(channels);
+        double local_energy = 0.;
         int local_ok = 1;
         for (int spin = 0; spin < channels; ++spin)
         {
@@ -237,19 +269,38 @@ class Links
                 continue;
             }
             trial[spin].assign(spatial_points, Mat(static_cast<size_t>(n) * o));
+            phases[spin].assign(edges.size(), 0.);
             const size_t no = static_cast<size_t>(n) * o;
-            for (const Edge &e : edges)
+            for (size_t edge_idx = 0; edge_idx < edges.size(); ++edge_idx)
             {
                 if (!local_ok)
                 {
                     break;
                 }
+                const Edge &e = edges[edge_idx];
                 Mat bc = mul(n, o, n, e.b, c[spin][e.r]);
                 Mat inv;
-                if (!try_dual(e, spin, bc, inv))
+                double phase = 0.;
+                if (!try_dual_phase(e, spin, bc, inv, phase))
                 {
                     local_ok = 0;
                     break;
+                }
+                phases[spin][edge_idx] = phase;
+                const double wk_l = kv.wk[spin * spatial_points + e.l];
+                if (ref_phases)
+                {
+                    const double delta = std::remainder(phase - (*ref_phases)[spin][edge_idx], ModuleBase::TWO_PI);
+                    if (!std::isfinite(delta) || std::abs(delta) > 0.5 * ModuleBase::PI)
+                    {
+                        local_ok = 0;
+                        break;
+                    }
+                    local_energy -= wk_l * e.weight * delta;
+                }
+                else
+                {
+                    local_energy -= wk_l * e.weight * phase;
                 }
                 Mat a = mul(n, o, o, bc, inv);
                 Mat b = mul(n, o, o, mul(n, o, n, e.b, c[spin][e.l], true), inv, false, true);
@@ -266,6 +317,11 @@ class Links
         {
             return false;
         }
+        Parallel_Reduce::reduce_all(local_energy);
+        if (!std::isfinite(local_energy))
+        {
+            return false;
+        }
         for (int spin = 0; spin < channels; ++spin)
         {
             for (auto &g : trial[spin])
@@ -274,7 +330,15 @@ class Links
             }
         }
         gradient.swap(trial);
+        out_phases.swap(phases);
+        out_energy = ref_phases ? (ref_energy + local_energy) : local_energy;
         return true;
+    }
+    bool try_differentiate()
+    {
+        double energy = 0.;
+        std::vector<std::vector<double>> phases;
+        return try_differentiate_energy(nullptr, 0., energy, phases);
     }
     void differentiate() { ensure(try_differentiate()); }
     // Sum over the process grid restores G C^H S; G is replicated, S distributed.

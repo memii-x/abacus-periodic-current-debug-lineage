@@ -2769,7 +2769,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     const bool supported_u = !input.dft_plus_u
         || module_rt::zone_policy::static_onsite_u(input.dft_plus_u, input.yukawa_potential,
                                                    input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
-    const bool semilocal_zone = semilocal_xc && supported_u
+    const bool spinor_hg_u_mixing_dmr = input.nspin == 4 && input.dft_plus_u == 1
+        && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt")
+        && input.mixing_restart > 0 && input.mixing_dmr;
+    const bool semilocal_zone = semilocal_xc && supported_u && !spinor_hg_u_mixing_dmr
         && !input.deepks_scf && !input.sc_mag_switch
         && !input.imp_sol && !input.rdmft && !input.cal_stress;
     // Ordinary static onsite +U keeps dmr_is_full_bz=false (saved occ_mat on
@@ -3675,10 +3678,23 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
             {
                 route.local_h = route.map->values(*hr);
             }
+            if (hg_spinor_u && istep > 0)
+            {
+                route.new_energy = route.energy(route.h, this->pv.comm());
+                energy.eband = route.new_energy;
+            }
             route.sparse_time = ac::now() - t;
             route.mark(9);
         }
-        if ((onsite_dftu || this->inp_->shg_imag_time) && !replay)
+        else if (hg_spinor_u && istep > 0 && !replay)
+        {
+            const auto* h = this->Hk_laststep.template data<std::complex<double>>();
+            std::vector<const std::complex<double>*> blocks;
+            for (int k = 0; k < this->kv.get_nks(); ++k) { blocks.push_back(h + k * this->pv.nloc); }
+            energy.eband = ModuleRT::endpoint_band_energy(this->pv, this->dmat.dm->get_dmk_vec(), blocks);
+            route.old_energy = energy.eband;
+        }
+        if ((onsite_dftu || this->inp_->shg_imag_time || (hg_spinor_u && istep > 0)) && !replay)
         {
             energy.deband = this->pelec->cal_delta_eband(ucell);
             energy.calculate_etot();
@@ -4532,6 +4548,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
     if (this->zone_)
     {
         this->zone_->density(*this->dmat.dm, iteration, zone_log);
+        if (this->zone_->has_spinor_density())
+        {
+            if (!this->dftu_->spinor_state)
+            {
+                this->dftu_->spinor_state = std::make_shared<DFTU_LCAO::SpinorState>(
+                    *this->dmat.dm->get_dmr_ptr(1), ucell.nat);
+            }
+            this->zone_->spinor_density(this->dftu_->spinor_state->density, iteration, zone_log);
+            if (this->zone_->provides_density())
+            {
+                this->dftu_->set_occmat_stale();
+            }
+        }
     }
 #endif
 

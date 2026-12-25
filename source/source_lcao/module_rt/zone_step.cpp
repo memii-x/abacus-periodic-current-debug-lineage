@@ -100,6 +100,8 @@ struct ZoneStep::State
     int refreshed = -1;
     ZoneTrial trial;
     std::vector<double> local_density;
+    ZoneBlocks local_complex_density;
+    bool spinor_u = false;
     std::vector<double> energies;
     double dc = 0;
     double de = 0;
@@ -108,10 +110,10 @@ struct ZoneStep::State
     double solve_s = 0.0;
     double distribute_s = 0.0;
 
-    State(const Parallel_Orbitals& ao, ac::Result& owner, const ExecutionOptions& options)
-        : layout(ao), owner_(owner), options_(options)
+    State(const Parallel_Orbitals& ao, ac::Result& owner, const ExecutionOptions& options, bool need_spinor_u)
+        : layout(ao), owner_(owner), options_(options), spinor_u(need_spinor_u)
     {
-        trial.keep_density = owner.active();
+        trial.keep_density = owner.active() || spinor_u;
     }
 
     bool resident = false;
@@ -400,6 +402,14 @@ struct ZoneStep::State
             {
                 ok = ok && std::isfinite(v);
             }
+            if (spinor_u && !representatives)
+            {
+                ok = ok && trial.density.size() == static_cast<std::size_t>(d->graph().size());
+                for (const ZoneScalar& v : trial.density)
+                {
+                    ok = ok && std::isfinite(v.real()) && std::isfinite(v.imag());
+                }
+            }
         }
         catch (const std::exception& cause)
         {
@@ -418,6 +428,10 @@ struct ZoneStep::State
         }
         const auto before_exchange = Clock::now();
         d->distribute(trial.pauli, local_density);
+        if (spinor_u)
+        {
+            d->distribute_complex(trial.density, local_complex_density);
+        }
         if (real_h)
         {
             solve_s = std::chrono::duration<double>(before_exchange - start).count() - gather_s;
@@ -428,14 +442,16 @@ struct ZoneStep::State
     }
 };
 
-ZoneStep::ZoneStep(ac::Result& owner, const ExecutionOptions& options, int step, bool check, Reuse reuse, bool representatives)
-    : owner_(owner), options_(options), step_(step), check_(check), reuse_(reuse), representatives_(representatives) {}
+ZoneStep::ZoneStep(ac::Result& owner, const ExecutionOptions& options, int step, bool check, Reuse reuse,
+                   bool representatives, bool spinor_u)
+    : owner_(owner), options_(options), step_(step), check_(check), reuse_(reuse),
+      representatives_(representatives), spinor_u_(spinor_u) {}
 ZoneStep::~ZoneStep() = default;
 
 void ZoneStep::begin(const ZoneSetup& setup, const ZoneBanks& banks, const Wave& previous,
                      const hamilt::HContainer<ZoneScalar>& old_h, const hamilt::HContainer<ZoneScalar>& old_s)
 {
-    state_.reset(new State(setup.layout, owner_, options_));
+    state_.reset(new State(setup.layout, owner_, options_, spinor_u_));
     State& t = *state_;
     const auto start=ac::now();auto& a=owner_;
     t.initialize(setup, banks, previous);
@@ -540,7 +556,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
         {
             const auto* old_h = &banks.history.hamiltonian(spin, step_ - 1, banks.source);
             const auto copied = Clock::now();
-            channels_.emplace_back(new State(setup.layout, owner_, options_));
+            channels_.emplace_back(new State(setup.layout, owner_, options_, false));
             State& t = *channels_.back();
             t.spin = spin;
             t.nk = total / spins;
@@ -921,6 +937,60 @@ void ZoneStep::density(Density& target, int iteration, std::ostream& log)
                 view->pairs = &state.d->graph().pairs();
                 view->check = !flags[1];
             }
+        }
+    }
+}
+
+void ZoneStep::spinor_density(hamilt::HContainer<ZoneScalar>& target, int iteration, std::ostream& log) const
+{
+    if (!state_ || !state_->spinor_u || !state_->pending || !state_->delivered || state_->iteration != iteration)
+    {
+        throw std::logic_error("Mismatched zone trial spinor density");
+    }
+    const State& t = *state_;
+    if (check_)
+    {
+        const std::vector<ZoneScalar> ref = t.d->values_complex(target);
+        collective(ref.size() == t.local_complex_density.size(), "Zone reference spinor DMR");
+        double diff = 0.0;
+        for (std::size_t j = 0; j < ref.size(); ++j)
+        {
+            const double delta = std::abs(t.local_complex_density[j] - ref[j]);
+            diff = std::isfinite(delta) ? std::max(diff, delta) : std::numeric_limits<double>::infinity();
+        }
+        Parallel_Reduce::reduce_max(diff);
+        std::ostringstream row;
+        row << std::scientific << std::setprecision(16)
+            << "RT_ZONE_SPINOR_DMR step=" << step_ << " iter=" << iteration
+            << " mode=check dSpinorDMR=" << diff;
+        log << row.str() << std::endl;
+        if (!std::isfinite(diff) || diff > 1.e-10)
+        {
+            throw std::runtime_error("Zone spinor DMR disagrees with reference");
+        }
+        return;
+    }
+    t.d->validate_complex(target);
+    int invalid = t.local_complex_density.size() != target.get_nnr();
+    for (std::size_t j = 0; !invalid && j < t.local_complex_density.size(); ++j)
+    {
+        const ZoneScalar& x = t.local_complex_density[j];
+        invalid |= !std::isfinite(x.real()) || !std::isfinite(x.imag());
+    }
+    Parallel_Reduce::reduce_comm_in_place(&invalid, 1, MPI_MAX, t.layout.comm());
+    if (invalid)
+    {
+        throw std::invalid_argument("Invalid zone complex spinor density import");
+    }
+    std::size_t offset = 0;
+    for (int p = 0; p < target.size_atom_pairs(); ++p)
+    {
+        auto& pair = target.get_atom_pair(p);
+        const int size = pair.get_size();
+        for (std::size_t r = 0; size && r < pair.get_R_size(); ++r)
+        {
+            std::copy_n(t.local_complex_density.data() + offset, size, pair.get_pointer(r));
+            offset += size;
         }
     }
 }

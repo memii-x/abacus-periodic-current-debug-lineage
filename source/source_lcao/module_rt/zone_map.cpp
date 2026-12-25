@@ -390,6 +390,19 @@ void ZoneMap::extract(const std::vector<double>& global, std::vector<double>& lo
     }
 }
 
+void ZoneMap::extract_complex(const std::vector<ZoneScalar>& global, std::vector<ZoneScalar>& local) const
+{
+    if (global.size() != permutation_.size())
+    {
+        throw std::invalid_argument("Zone complex feedback length");
+    }
+    local.resize(length_);
+    for (int i = 0; i < length_; ++i)
+    {
+        local[i] = global[permutation_[begin_ + i]];
+    }
+}
+
 #ifdef __MPI
 namespace
 {
@@ -529,6 +542,18 @@ void ZoneLayout<T>::validate(const hamilt::HContainer<T>& local) const
 }
 
 template<class T>
+void ZoneLayout<T>::validate_complex(const hamilt::HContainer<ZoneScalar>& local) const
+{
+    const int changed = describe(local, layout_) != local_keys_;
+    int rejected = 0;
+    Parallel_Reduce::reduce_comm(&changed, &rejected, 1, MPI_MAX, layout_.comm());
+    if (rejected)
+    {
+        throw std::invalid_argument("Complex spinor R layout differs from zone density graph");
+    }
+}
+
+template<class T>
 std::vector<T> ZoneLayout<T>::values(const hamilt::HContainer<T>& local) const
 {
     validate(local);
@@ -545,6 +570,29 @@ std::vector<T> ZoneLayout<T>::values(const hamilt::HContainer<T>& local) const
         for (std::size_t j = 0; j < pair.get_R_size(); ++j)
         {
             const T* a = pair.get_pointer(j);
+            packed.insert(packed.end(), a, a + n);
+        }
+    }
+    return packed;
+}
+
+template<class T>
+std::vector<ZoneScalar> ZoneLayout<T>::values_complex(const hamilt::HContainer<ZoneScalar>& local) const
+{
+    validate_complex(local);
+    std::vector<ZoneScalar> packed;
+    packed.reserve(local_keys_.front());
+    for (int p = 0; p < local.size_atom_pairs(); ++p)
+    {
+        const auto& pair = local.get_atom_pair(p);
+        const int n = pair.get_size();
+        if (!n)
+        {
+            continue;
+        }
+        for (std::size_t j = 0; j < pair.get_R_size(); ++j)
+        {
+            const ZoneScalar* a = pair.get_pointer(j);
             packed.insert(packed.end(), a, a + n);
         }
     }
@@ -586,6 +634,23 @@ void ZoneLayout<T>::distribute(std::vector<double>& contributions, std::vector<d
     const int size = map_->size();
     Parallel_Reduce::reduce_comm_in_place(contributions.data(), size, MPI_SUM, layout_.comm());
     map_->extract(contributions, local);
+}
+
+template<class T>
+void ZoneLayout<T>::distribute_complex(const std::vector<ZoneScalar>& contributions,
+                                       std::vector<ZoneScalar>& local) const
+{
+    const int size = map_->size();
+    if (contributions.size() != static_cast<std::size_t>(size))
+    {
+        throw std::invalid_argument("Zone complex contribution length");
+    }
+    std::vector<ZoneScalar> summed(size);
+    if (size > 0)
+    {
+        Parallel_Reduce::reduce_comm(contributions.data(), summed.data(), size, MPI_SUM, layout_.comm());
+    }
+    map_->extract_complex(summed, local);
 }
 
 template class ZoneLayout<ZoneScalar>;

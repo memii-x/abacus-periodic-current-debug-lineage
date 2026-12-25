@@ -146,20 +146,17 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
                                         input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
     const bool spinor_hg_u = input.nspin == 4 && input.dft_plus_u == 1
         && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt");
+    const bool spinor_hg_u_mixing_dmr = spinor_hg_u && input.mixing_restart > 0 && input.mixing_dmr;
     if (input.nspin == 4)
     {
-        if (spinor_hg_u)
-        {
-            return false;
-        }
         const bool spinor_basis = spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin);
         const bool ordinary_full_bz = !input.shg_imag_time && input.symmetry == "-1";
         const bool cpu_double = input.precision == "double" && input.gint_precision == "double";
         const bool shg_cn_ortho = input.basis_type == "lcao" && input.calculation == "md"
             && input.td_orthonormalize && input.td_orthonormalize_every == 1;
         const bool fixed_occupations = !input.ocp && (input.smearing_method == "fixed" || frozen_positive);
-        const bool semilocal_closed = supported_u && !input.sc_mag_switch && !input.imp_sol
-            && !input.rdmft && semilocal_xc;
+        const bool semilocal_closed = supported_u && !spinor_hg_u_mixing_dmr && !input.sc_mag_switch
+            && !input.imp_sol && !input.rdmft && semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
             spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
         return (ordinary_spinor
@@ -232,6 +229,7 @@ bool available(const Request& facts, Frame frame)
                                         in.uramping_eV, in.occ_mat_ctrl, in.mixing_dftu);
     const bool spinor_hg_u = in.nspin == 4 && in.dft_plus_u == 1
         && (in.scf_algorithm == "hg_it" || in.scf_algorithm == "hg_rt");
+    const bool spinor_hg_u_mixing_dmr = spinor_hg_u && in.mixing_restart > 0 && in.mixing_dmr;
     if (!facts.scalar)
     {
         const bool spinor_basis = spinor_policy::spinor_wavefunction(in.nspin, in.lspinorb, in.noncolin);
@@ -245,12 +243,12 @@ bool available(const Request& facts, Frame frame)
             && (in.smearing_method == "fixed"
                 || (zone_policy::nonnegative_smearing(in.smearing_method)
                     && facts.orthonormalize && facts.frozen));
-        const bool semilocal_closed = supported_u && !spinor_hg_u && !in.deepks_scf && !in.sc_mag_switch
+        const bool semilocal_closed = supported_u && !spinor_hg_u_mixing_dmr && !in.deepks_scf && !in.sc_mag_switch
             && !in.cal_stress && !in.imp_sol && !in.rdmft
             && facts.semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
             spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
-        return facts.options.native_soc || (ordinary_spinor && local);
+        return (facts.options.native_soc && !spinor_hg_u_mixing_dmr) || (ordinary_spinor && local);
     }
     const bool fixed = frame != Frame::None && (!facts.options.automatic || zone_policy::automatic_frame(in));
     return facts.cpu && local && supported_u && in.propagator == 3 && facts.orthonormalize
@@ -270,11 +268,12 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     const Frame frame = representation(facts);
     const bool compatible = available(facts, frame);
     const bool allow_native = facts.scalar;
-    // Legacy U, spinor HG+U and DeePKS read DMK before the accepted columns return.
+    // Legacy U, mixing_dmr-restarted spinor HG+U and DeePKS read DMK before accepted columns return.
     const bool spinor_hg_u = input.nspin == 4 && input.dft_plus_u == 1
         && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt");
+    const bool spinor_hg_u_mixing_dmr = spinor_hg_u && input.mixing_restart > 0 && input.mixing_dmr;
     const bool needs_trial_dmk = (input.dft_plus_u == 2 && input.occ_mat_ctrl != 2)
-        || spinor_hg_u || input.deepks_scf;
+        || spinor_hg_u_mixing_dmr || input.deepks_scf;
     const auto& options = facts.options;
     const char* option = options.zone.get();
     const std::string mode = option ? option : "off";
@@ -363,7 +362,8 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     // Neither an equal-weight Lowdin series nor a padded right side applies.
     if (weighted && reuse != Reuse::None) { reuse = Reuse::Fold; }
     const bool compare = decision.path == policy::Path::Check;
-    return std::unique_ptr<ZoneStep>(new ZoneStep(owner, options, step, compare, reuse, representatives));
+    const bool need_spinor_u = spinor_hg_u && supported_u && !spinor_hg_u_mixing_dmr;
+    return std::unique_ptr<ZoneStep>(new ZoneStep(owner, options, step, compare, reuse, representatives, need_spinor_u));
 }
 
 ZoneStep::Reuse ZoneStep::interval_mode(const ExecutionOptions& options)

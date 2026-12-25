@@ -69,6 +69,14 @@ struct SweepResult
     double orthogonality;
 };
 
+struct GradientInfo
+{
+    double residual = 0.0;
+    double slope = 0.0;
+    double band_energy = 0.0;
+    double step_norm = 0.0;
+};
+
 class Sweep
 {
   public:
@@ -85,6 +93,11 @@ class Sweep
     ~Sweep();
     void set_step(double step);
     SweepResult step(const Pull &, const Push &, bool update);
+    GradientInfo evaluate_gradient(const Pull &, const std::vector<double> &weights, std::vector<double> &ekb_out);
+    void commit_initial();
+    bool try_propose(double step_size, const Push &, double &max_ortho);
+    void commit_accepted(const std::vector<double> &weights, double &s_dot_s, double &s_dot_y, double &y_dot_y);
+    void restore_accepted();
 
   private:
     struct Data;
