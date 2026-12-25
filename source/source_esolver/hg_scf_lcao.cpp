@@ -253,6 +253,13 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     files.step, &kv.kvec_c),
                 "Cannot read native NAO orbitals.");
         }
+        if (!handoff)
+        {
+            // Retract restarted orbitals onto the current geometry S-metric before evaluating enthalpy,
+            // while preserving loaded ekb/wg for occupation assignment.
+            auto push_psi_only = [&](int k, const Z *c, const double *) { push(k, c, nullptr); };
+            hg_fft::seed_orbitals(n, nb, nk, pull, push_psi_only, true);
+        }
     }
     else
     {
@@ -798,7 +805,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 constexpr double max_orbital_step = 0.35;
                 if (dir_step_norm > 0.0 && trial_step * dir_step_norm > max_orbital_step)
                 {
-                    trial_step = std::max(1.0e-6, max_orbital_step / dir_step_norm);
+                    trial_step = std::max(1.0e-10, max_orbital_step / dir_step_norm);
                 }
                 const bool small_prediction = -trial_step * dir_slope <= tail_energy_budget;
                 residual_tail = (dir_slope >= 0.0)
@@ -868,14 +875,15 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                             }
                         }
                         const double curvature_scale = std::sqrt(std::max(0.0, s_dot_s * y_dot_y));
+                        const double inv_sy = (s_dot_y > 0.0) ? (1.0 / s_dot_y) : 0.0;
                         if (s_dot_y > 1.0e-12 * curvature_scale && y_dot_my > 1.0e-30
-                            && std::isfinite(s_dot_y) && std::isfinite(y_dot_my))
+                            && std::isfinite(s_dot_y) && std::isfinite(y_dot_my) && std::isfinite(inv_sy))
                         {
                             if (static_cast<int>(hist_rho.size()) >= lbfgs_max_hist)
                             {
                                 hist_rho.erase(hist_rho.begin());
                             }
-                            hist_rho.push_back(1.0 / s_dot_y);
+                            hist_rho.push_back(inv_sy);
                             lbfgs_gamma = std::max(1.0e-4, std::min(200.0, s_dot_y / y_dot_my));
                             for (auto &s : sweep)
                             {
@@ -885,7 +893,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                                 }
                             }
                         }
-                        else if (s_dot_y <= 0.0)
+                        else if (!std::isfinite(s_dot_y) || s_dot_y <= 0.0)
                         {
                             reset_lbfgs();
                         }

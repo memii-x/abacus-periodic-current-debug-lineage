@@ -96,7 +96,6 @@ class Sweep
     GradientInfo evaluate_gradient(const Pull &, const std::vector<double> &weights, std::vector<double> &ekb_out);
     void commit_initial();
     bool try_propose(double step_size, const Push &, double &max_ortho);
-    void commit_accepted(const std::vector<double> &weights, double &s_dot_s, double &s_dot_y, double &y_dot_y);
     void commit_accepted_lbfgs(
         const std::vector<double> &weights,
         double &s_dot_s,

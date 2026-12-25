@@ -617,7 +617,6 @@ struct Sweep::Data
     GradientInfo evaluate_gradient(const Pull &pull, const std::vector<double> &weights, std::vector<double> &ekb_out);
     void commit_initial();
     bool try_propose(double step_size, const Push &push, double &max_ortho);
-    void commit_accepted(const std::vector<double> &weights, double &s_dot_s, double &s_dot_y, double &y_dot_y);
     void commit_accepted_lbfgs(
         const std::vector<double> &weights,
         double &s_dot_s,
@@ -719,14 +718,6 @@ bool Sweep::try_propose(double step_size, const Push &push, double &max_ortho)
 {
     return data_->try_propose(step_size, push, max_ortho);
 }
-void Sweep::commit_accepted(
-    const std::vector<double> &weights,
-    double &s_dot_s,
-    double &s_dot_y,
-    double &y_dot_y)
-{
-    data_->commit_accepted(weights, s_dot_s, s_dot_y, y_dot_y);
-}
 void Sweep::commit_accepted_lbfgs(
     const std::vector<double> &weights,
     double &s_dot_s,
@@ -771,7 +762,9 @@ Matrix Sweep::Data::apply_precond_slot(size_t slot, const Z *c_base, const Matri
     const Z *v = ref.v.data();
     const Z *s = cached_s[slot].data();
     const Matrix sc = product(n, o, n, s, c_base);
-    const Matrix svec = product(n, o, n, s, vec.data());
+    Matrix proj = vec;
+    horizontal(n, o, c_base, sc.data(), proj);
+    const Matrix svec = product(n, o, n, s, proj.data());
     Matrix precond = product(n, o, n, v, svec.data(), true);
     for (int col = 0; col < o; ++col)
     {
@@ -1003,56 +996,6 @@ bool Sweep::Data::try_propose(double step_size, const Push &push, double &max_or
         }
     }
     return true;
-}
-
-void Sweep::Data::commit_accepted(
-    const std::vector<double> &weights,
-    double &s_dot_s,
-    double &s_dot_y,
-    double &y_dot_y)
-{
-    const size_t no = static_cast<size_t>(n) * o;
-    double local_dots[3] = {0., 0., 0.};
-    for (size_t work = 0; work < work_count; ++work)
-    {
-        if (rank != static_cast<int>(work % ranks))
-        {
-            continue;
-        }
-        for (int j = 0; j < nz; ++j)
-        {
-            const int k = strings[work][j];
-            const size_t slot = work * static_cast<size_t>(nz) + j;
-            Matrix disp(no);
-            Matrix diff(no);
-            for (size_t i = 0; i < no; ++i)
-            {
-                disp[i] = trial_c[slot][i] - accepted_c[slot][i];
-                diff[i] = trial_d[slot][i] - accepted_d[slot][i];
-            }
-            const Matrix s_disp = product(n, o, n, cached_s[slot].data(), disp.data());
-            const Matrix s_diff = product(n, o, n, cached_s[slot].data(), diff.data());
-            double ss = 0.;
-            double sy = 0.;
-            double yy = 0.;
-            for (size_t i = 0; i < no; ++i)
-            {
-                ss += std::real(std::conj(disp[i]) * s_disp[i]);
-                sy += std::real(std::conj(disp[i]) * s_diff[i]);
-                yy += std::real(std::conj(diff[i]) * s_diff[i]);
-            }
-            const double w = weights[k];
-            local_dots[0] += w * ss;
-            local_dots[1] += w * sy;
-            local_dots[2] += w * yy;
-            accepted_c[slot] = trial_c[slot];
-            accepted_d[slot] = trial_d[slot];
-        }
-    }
-    Parallel_Reduce::reduce_all(local_dots, 3);
-    s_dot_s += local_dots[0];
-    s_dot_y += local_dots[1];
-    y_dot_y += local_dots[2];
 }
 
 void Sweep::Data::commit_accepted_lbfgs(
