@@ -36,8 +36,7 @@ TEST(RTForcePolicy, RequiresOrdinaryMobileIons)
     input.calculation = "md";
     EXPECT_FALSE(rt_force_policy(input, false, 0, 0).keep_raw);
     EXPECT_THROW(rt_force_policy(input, false, 1, 1), std::invalid_argument);
-    for (bool* flag : {&input.fixed_atoms, &input.td_fixed_sewing_frame, &input.td_kpoint_symmetry,
-                       &input.shg_imag_time})
+    for (bool* flag : {&input.fixed_atoms, &input.td_fixed_sewing_frame, &input.td_kpoint_symmetry})
     {
         *flag = true;
         EXPECT_FALSE(rt_force_policy(input, true, 0, 0).keep_raw);

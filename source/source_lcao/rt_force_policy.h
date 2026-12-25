@@ -29,7 +29,7 @@ inline RTForcePolicy rt_force_policy(const Input_para& input, bool mobile, int l
         throw std::invalid_argument("ABACUS_RT_KEEP_RAW_FORCE must be 0 or 1 and agree across ranks");
     }
     if (lowest == 0) { return {false, !input.gate_flag && !input.efield_flag}; }
-    if (input.fixed_atoms || !mobile || input.shg_imag_time || !module_rt::zone_policy::ordinary_grid(input))
+    if (input.fixed_atoms || !mobile || !module_rt::zone_policy::ordinary_grid(input))
     {
         throw std::invalid_argument("ABACUS_RT_KEEP_RAW_FORCE=1 requires ordinary mobile RT-MD");
     }

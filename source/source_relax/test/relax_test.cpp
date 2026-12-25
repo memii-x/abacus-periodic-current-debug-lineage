@@ -352,8 +352,9 @@ TEST_F(Test_RELAX, relax_new)
 }
 TEST_F(Test_SETGRAD, StaticFieldPreservesMobilityWithoutCrystalProjection)
 {
+    inp.esolver_type = "ksdft";
     inp.calculation = "relax";
-    inp.shg_imag_time = true;
+    inp.scf_algorithm = "hg_it";
     ucell.symm.all_mbl = true;
     ucell.symm.nrotk = 2;
     const int old_flag = ModuleSymmetry::Symmetry::symm_flag;
@@ -382,7 +383,7 @@ TEST_F(Test_SETGRAD, StaticFieldPreservesMobilityWithoutCrystalProjection)
     rl.init_relax(3, inp);
     EXPECT_FALSE(rl.relax_step(ucell, force, stress, 0.0, ofs));
     EXPECT_EQ(ionic_symmetry_calls, 0);
-    inp.shg_imag_time = false;
+    inp.scf_algorithm = "diagonalization";
     rl.init_relax(3, inp);
     EXPECT_FALSE(rl.relax_step(ucell, force, stress, 0.0, ofs));
     EXPECT_EQ(ionic_symmetry_calls, 1);

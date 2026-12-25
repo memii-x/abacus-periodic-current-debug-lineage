@@ -19,13 +19,6 @@ if(ENABLE_LCAO)
         zone_policy.cpp
         trial_plan.cpp
         scalar_restart.cpp
-        kspace_covariant_derivative.cpp
-        imag_time_symmetry.cpp
-        imag_time_lcao_symmetry.cpp
-        imag_time_hybrid.cpp
-        imag_time_hybrid_force.cpp
-        imag_time_lcao_ao.cpp
-        imag_time_native_seed.cpp
         response_solver_state.cpp
         native_endpoint_dftu.cpp
         response_k_branch.cpp

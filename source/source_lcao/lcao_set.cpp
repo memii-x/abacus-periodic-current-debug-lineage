@@ -1,5 +1,4 @@
 #include "source_lcao/lcao_set.h"
-#include "source_lcao/module_rt/imag_time_native_seed.h"
 #include "source_base/parallel_common.h"
 #include "source_io/module_parameter/parameter.h"
 #include "source_psi/setup_psi.h" // use Setup_Psi
@@ -30,28 +29,9 @@ void LCAO_domain::set_psi_occ_dm_chg(
     if (inp.init_wfc == "file" && inp.esolver_type != "tddft" && !inp.static_hg())
     {
         const bool binary = inp.init_wfc_file_format == "binary";
-        int file_step = -1;
-        if (inp.shg_imag_time && binary)
-        {
-            std::string error;
-            int rank = 0;
-#ifdef __MPI
-            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-#endif
-            if (rank == 0)
-            {
-                try { file_step = module_rt::imag_time_wfc_step(inp.read_file_dir); }
-                catch (const std::exception& exception) { error = exception.what(); }
-            }
-#ifdef __MPI
-            Parallel_Common::bcast_string(error);
-            Parallel_Common::bcast_int(file_step);
-#endif
-            if (!error.empty()) { throw std::invalid_argument(error); }
-        }
         if (!ModuleIO::read_wfc_nao(PARAM.globalv.global_readin_dir,
              pv, *psi, pelec->ekb, pelec->wg, kv.ik2iktot,
-             kv.get_nkstot(), inp.nspin, binary, 0, file_step))
+             kv.get_nkstot(), inp.nspin, binary, 0, -1))
         {
             ModuleBase::WARNING_QUIT("set_psi_occ_dm_chg", "read electronic wave functions failed");
         }

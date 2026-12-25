@@ -83,7 +83,6 @@
 #include "source_lcao/module_rt/response_solver_state.h"
 #include "source_lcao/module_rt/response_memory_image.h"
 #include "source_lcao/module_rt/native_restart_contract.h"
-#include "source_lcao/module_rt/imag_time_native_seed.h"
 #include "source_lcao/module_rt/native_endpoint_hs.h"
 #include "source_lcao/module_rt/scalar_restart.h"
 #include "source_lcao/module_rt/native_endpoint_dftu.h"
@@ -319,8 +318,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
             || inp.mdp.md_type != "nve"
             || (inp.mdp.md_restart && (inp.init_wfc != "file"
                 || inp.init_wfc_file_format != "binary" || inp.init_vecpot_file
-                || (!spatial_restart && !ModuleIO::TDGeneration::ordinary_spinor(inp)
-                    && !ModuleRT::native_mobile_restart(inp)))))
+                || (!spatial_restart && !ModuleIO::TDGeneration::ordinary_spinor(inp)))))
         {
             throw std::invalid_argument("Moving gauge probe requires scale 0/1 and CPU full-k sHG NVE CN with a positive electronic stride and compatible restart");
         }
@@ -336,27 +334,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         td_field_manager_->set_A_samples(samples);
     }
     const std::string& read_dir = PARAM.globalv.global_readin_dir;
-    if (ModuleRT::native_mobile_restart(inp))
-    {
-        std::ifstream marker(read_dir + "Restart_md.txt");
-        int md_step = 0;
-        double temperature = 0.0;
-        std::string tag;
-        int stride = 0;
-        int release = 0;
-        if (!(marker >> md_step >> temperature >> tag >> stride >> release)
-            || tag != "RT_NVE_1" || md_step < 0 || md_step >= inp.mdp.md_nstep
-            || stride != inp.estep_per_md || release != inp.td_ion_release_step)
-        {
-            throw std::invalid_argument("Missing or incompatible mobile RT MD checkpoint, stride or release step");
-        }
-        td_field_manager_->read_restart(marker);
-        if (td_field_manager_->current_step() != md_step * stride)
-        {
-            throw std::invalid_argument("Mobile RT electronic and ionic checkpoint clocks disagree");
-        }
-    }
-    else if (ModuleIO::TDGeneration::ordinary(inp) || (inp.mdp.md_restart && this->use_td_moving_gauge))
+    if (ModuleIO::TDGeneration::ordinary(inp) || (inp.mdp.md_restart && this->use_td_moving_gauge))
     {
         std::ifstream marker(read_dir + "Restart_md.txt");
         ModuleIO::TDGeneration generation;
@@ -656,62 +634,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
     td_p = new TD_info(&ucell, this->pv, this->orb_, restart_step);
     TD_info::td_vel_op = td_p;
     totstep += TD_info::estep_shift;
-    if (ModuleRT::native_fixed_frame_restart(inp) || ModuleRT::native_mobile_restart(inp)
+    if (ModuleRT::native_fixed_frame_restart(inp)
         || (use_td_moving_gauge && inp.mdp.md_restart))
     {
         td_p->set_A_prop(restart_step, td_field_manager_->A_state_ha());
-    }
-
-    const bool imaginary_seed = ModuleRT::native_imaginary_seed(inp);
-    if (imaginary_seed)
-    {
-        td_field_manager_->prepare_arrival(0);
-        if (td_field_manager_->A_prop_ha().norm2() != 0.0)
-        {
-            throw std::invalid_argument("sHG imaginary-time seed requires zero initial propagation vector potential");
-        }
-        std::string seed_error;
-        int world_rank = 0;
-#ifdef __MPI
-        MPI_Comm_rank(MPI_COMM_WORLD, &world_rank);
-#endif
-        if (world_rank == 0)
-        {
-            try
-            {
-                for (int type = 0; type < ucell.ntype; ++type)
-                {
-                    const auto& pseudo = ucell.atoms[type].ncpp;
-                    if (pseudo.tvanp || pseudo.pp_type == "PAW")
-                    {
-                        throw std::invalid_argument("sHG seed requires norm-conserving pseudopotentials");
-                    }
-                }
-                const int orbitals = this->pv.get_global_row_size();
-                module_rt::validate_imag_time_seed(inp.read_file_dir, ucell, this->kv, inp, orbitals,
-                                                   td_field_manager_->efield_ha());
-            }
-            catch (const std::exception& error)
-            {
-                seed_error = error.what();
-            }
-        }
-#ifdef __MPI
-        // The STRU pseudopotential filenames are only retained on world rank zero.
-        Parallel_Common::bcast_string(seed_error);
-#endif
-        if (!seed_error.empty())
-        {
-            throw std::invalid_argument(seed_error);
-        }
-        td_p->set_A_prop(0, td_field_manager_->A_prop_ha());
-        elecstate::H_TDDFT_pw::set_field_state(*this->td_field_manager_);
-        if (world_rank == 0)
-        {
-            std::cout << "SHG_IMAG_RT_SEED full_k=" << this->kv.get_nkstot()
-                      << " propagated_k=" << this->kv.get_nks()
-                      << " fixed_frame=" << inp.td_fixed_sewing_frame << std::endl;
-        }
     }
 
     if (this->inp_->init_wfc == "file" && this->inp_->scf_algorithm != "hg_rt")
@@ -1249,7 +1175,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
     }
 #endif
     const char* position_mode = options.position.get();
-    const bool scalar_positions = input.nspin == 1 && !input.shg_imag_time && std::is_same<TR, double>::value;
+    const bool scalar_positions = input.nspin == 1 && std::is_same<TR, double>::value;
     const bool spinor_positions = module_rt::spinor_policy::position_sharing(
         options.automatic, position_mode != nullptr,
         module_rt::spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin),
@@ -1283,14 +1209,13 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
     work.checks.step = this->totstep;
     // The sampled spinor path retains precedence. An ordinary SCF seed
     // requires neither an onsite projection nor a static bias.
-    const bool ordinary_spinor_drift = !input.shg_imag_time
-        && module_rt::spinor_policy::noncollinear_magnetization(input.nspin, input.noncolin)
+    const bool ordinary_spinor_drift =
+        module_rt::spinor_policy::noncollinear_magnetization(input.nspin, input.noncolin)
         && !input.dft_plus_u && !input.mixing_dmr && !input.gamma_only && input.symmetry == "-1"
         && !input.cal_stress && !input.td_orthonormalize_diagnostics;
     const bool spinor_drift = prepared_drift && !work.sample_grid && input.nspin == 4
-        && ((options.native_soc && ModuleRT::uses_onsite_u_endpoint(input) && !input.td_orthonormalize_diagnostics)
-            || ordinary_spinor_drift);
-    const bool spatial_fit_layout = !input.shg_imag_time && !input.dft_plus_u && !input.mixing_dmr
+        && ordinary_spinor_drift;
+    const bool spatial_fit_layout = !input.dft_plus_u && !input.mixing_dmr
         && (input.nspin == 1 || (input.nspin == 2 && prepared_drift));
     const bool frozen_drift = work.moving_basis && ordinary
         && module_rt::zone_policy::frozen_gaussian(input.smearing_method, input.nspin,
@@ -1375,7 +1300,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::configure_trials(
         votes.offer(V::Cumulative, mobile && options.scf.is("cumulative"));
         votes.offer(V::Contracting, mobile && options.scf.is("contracting"));
         votes.offer(V::Drift, local_drift);
-        votes.offer(V::ReuseDrift, local_drift && !input.shg_imag_time && !input.dft_plus_u && reuse_fit);
+        votes.offer(V::ReuseDrift, local_drift && !input.dft_plus_u && reuse_fit);
         votes.offer(V::HostTrials, local_host && panel_window);
         votes.offer(V::TimeSeed, time_seed);
         votes.offer(V::OneInterior, prefer_interior && affordable >= 1);
@@ -2171,7 +2096,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::solve_rt_trials(
     if (!conv_esolver)
     {
         scf_log.flush();
-        if (input.td_kpoint_symmetry || input.td_fixed_sewing_frame || input.shg_imag_time
+        if (input.td_kpoint_symmetry || input.td_fixed_sewing_frame
             || input.scf_algorithm == "hg_rt")
         {
             throw std::runtime_error("Restricted RT SCF did not converge; refusing to advance an unaccepted endpoint");
@@ -2738,20 +2663,18 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     interval = sampling::Policy{};
     if (istep <= 0) { return; }
     const auto& input = *this->inp_;
-    const bool mobile_imag = ModuleRT::mobile_imaginary_rt(input);
     const bool spinor_basis = module_rt::spinor_policy::spinor_wavefunction(
         input.nspin, input.lspinorb, input.noncolin);
     const bool noncollinear_mag = module_rt::spinor_policy::noncollinear_magnetization(
         input.nspin, input.noncolin);
-    if (!mobile_imag && (!spinor_basis || input.shg_imag_time)) { return; }
-    if (mobile_imag && estep_max < 4) { return; }
+    if (!spinor_basis) { return; }
     const bool exact_exchange = this->exx_info_.info_global.cal_exx;
     const bool ked = XC_Functional::get_ked_flag();
     const bool laplacian = XC_Functional::get_need_laplacian();
     const bool tau_operator = ked || laplacian;
     const bool semilocal_xc = module_rt::zone_policy::semilocal_operator(
         XC_Functional::get_func_type(), exact_exchange, ked, laplacian, input.mixing_tau);
-    const bool ordinary_full_bz = execution_->ordinary && !input.shg_imag_time && !input.gamma_only
+    const bool ordinary_full_bz = execution_->ordinary && !input.gamma_only
         && input.symmetry == "-1" && input.kpar == 1 && input.bndpar == 1;
     const bool cpu_double = input.device == "cpu" && input.precision == "double"
         && input.gint_precision == "double";
@@ -2774,37 +2697,28 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     // Ordinary static onsite +U keeps dmr_is_full_bz=false (saved occ_mat on
     // iter 1), so DensityPredictor remains restricted to closed !dft_plus_u.
     const bool semilocal_closed = semilocal_zone && !input.dft_plus_u;
-    const bool ordinary_zone_eligible = !mobile_imag && estep_max >= 2
+    const bool ordinary_zone_eligible = estep_max >= 2
         && module_rt::spinor_policy::zone_propagation(
             spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_zone);
     // Handoff::Fast drops dense Hk/Sk history but exports accepted Psi and
     // materializes host DMK on due steps, so Berry, Mulliken, DMK, DMR, WFC,
     // and forces remain orthogonal to fast handoff and DensityPredictor.
-    const bool compatible = mobile_imag
-        ? (input.nspin == 4 && ModuleRT::uses_onsite_u_endpoint(input))
-        : (ordinary_zone_eligible && !input.out_hsk[0] && !input.out_hsr[0]
-           && module_rt::zone_policy::standard_grid_outputs(input)
-           && this->response_phase_ == ResponseWorkerPhase::Unprepared);
+    const bool compatible = ordinary_zone_eligible && !input.out_hsk[0] && !input.out_hsr[0]
+        && module_rt::zone_policy::standard_grid_outputs(input)
+        && this->response_phase_ == ResponseWorkerPhase::Unprepared;
     const char* zone = execution_->zone.get();
-    const bool automatic = (mobile_imag ? split : (split || !use_td_moving_gauge)) && execution_->automatic;
+    const bool automatic = (split || !use_td_moving_gauge) && execution_->automatic;
     // A fit to previously accepted D(R) is invalid after a basis change.
     // Instead the first full CN trial anchors a response at this geometry.
     if (!split)
     {
-        if (mobile_imag)
-        {
-            history = module_rt::DensityPredictor::request(compatible);
-        }
-        else
-        {
-            const bool closed_scf_state = ordinary_full_bz && cpu_double && shg_cn_ortho
-                && fixed_occupations && semilocal_closed
-                && this->response_phase_ == ResponseWorkerPhase::Unprepared;
-            const bool predict_compatible = module_rt::spinor_policy::density_predictor(
-                noncollinear_mag, estep_max, split, closed_scf_state,
-                input.scf_os_stop, input.out_chg[0], input.out_pot[0]);
-            history = module_rt::DensityPredictor::request_auto(predict_compatible, automatic);
-        }
+        const bool closed_scf_state = ordinary_full_bz && cpu_double && shg_cn_ortho
+            && fixed_occupations && semilocal_closed
+            && this->response_phase_ == ResponseWorkerPhase::Unprepared;
+        const bool predict_compatible = module_rt::spinor_policy::density_predictor(
+            noncollinear_mag, estep_max, split, closed_scf_state,
+            input.scf_os_stop, input.out_chg[0], input.out_pot[0]);
+        history = module_rt::DensityPredictor::request_auto(predict_compatible, automatic);
     }
     const char* prediction = execution_->predict.get();
     const auto motion = module_rt::zone_policy::motion(split, automatic, prediction);
@@ -2813,7 +2727,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     const auto reuse = module_rt::zone_policy::interval_request(setting, automatic);
     const bool panel_grid = execution_->grid_mode.is("xsmm") || execution_->grid_mode.is("panel")
         || (!execution_->grid && automatic);
-    const bool spinor_layout = mobile_imag ? ModuleRT::imaginary_rt_layout(input) : ordinary_zone_eligible;
+    const bool spinor_layout = ordinary_zone_eligible;
     sampling::Support facts;
     facts.zone = compatible && (automatic || (zone && std::string(zone) == "feedback"))
                  && input.td_stype == 2 && input.device == "cpu"
@@ -2939,13 +2853,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::runner(BaseCell& basecell, const int ist
     }
     int estep_max = (istep == 0 && !this->inp_->mdp.md_restart) ? 1 : this->inp_->estep_per_md;
     // mohan change md_nstep from 0 to 1, 2026-01-04
-    if (ModuleRT::mobile_imaginary_rt(*this->inp_))
-    {
-        // Replay just the saved endpoint (including its force), never a
-        // second interval at the checkpoint geometry.
-        estep_max = istep == 0 ? 1 : this->inp_->estep_per_md;
-    }
-    else if (this->inp_->mdp.md_nstep == 1 && !use_td_moving_gauge)
+    if (this->inp_->mdp.md_nstep == 1 && !use_td_moving_gauge)
     {
         estep_max = this->inp_->estep_per_md + 1;
     }
@@ -3139,29 +3047,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::hamilt2rho_single(UnitCell& ucell, const
         auto* hamilt_lcao = static_cast<hamilt::HamiltLCAO<std::complex<double>, TR>*>(this->p_hamilt);
         const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
         const auto& state_a = td_field_manager_->A_state_ha();
-        const auto* h_bank = module_rt::complex_bank(hamilt_lcao->getHR());
-        const auto* s_bank = module_rt::complex_bank(hamilt_lcao->getSR());
-        if (h_bank && s_bank && column_major && !use_tensor && !use_lapack && !use_td_moving_gauge
-            && ModuleRT::mobile_imaginary_rt(*this->inp_) && ModuleRT::imaginary_rt_layout(*this->inp_)
-            && !this->exx_info_.info_global.cal_exx && this->kv.get_nks() == this->kv.get_nkstot()
-            && this->td_p && TD_info::td_vel_op == this->td_p && this->td_p->get_istep() == istep)
-        {
-            if (!this->resident_k_)
-            {
-                this->resident_k_.reset(new module_rt::ResidentK());
-            }
-            const auto& prop = td_field_manager_->A_prop_ha();
-            this->resident_k_->enter(istep, iter, this->accepted_source_version_,
-                                     {{prop.x, prop.y, prop.z, state_a.x, state_a.y, state_a.z}});
-            endpoint_provider.reset(new module_rt::PairedFold(*h_bank, *s_bank, ucell, this->pv,
-                this->kv.kvec_d, state_a, this->td_p->get_phase_hybrid(), &timing, this->resident_k_.get()));
-        }
-        else
-        {
-            endpoint_provider.reset(new module_rt::RealSpaceEndpointMatrices<TR>(
-                *hamilt_lcao->getHR(), *hamilt_lcao->getSR(), ucell, this->pv,
-                this->kv.kvec_d, state_a, column_major, &timing));
-        }
+        endpoint_provider.reset(new module_rt::RealSpaceEndpointMatrices<TR>(
+            *hamilt_lcao->getHR(), *hamilt_lcao->getSR(), ucell, this->pv,
+            this->kv.kvec_d, state_a, column_major, &timing));
         // Feedback folds the physical endpoint on its k owners. Only
         // the native solver (including check mode) consumes the stored copy.
         bool store = use_tensor || use_td_moving_gauge;
@@ -3386,7 +3274,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     {
         return;
     }
-    bool collective = restricted || this->inp_->shg_imag_time || this->inp_->scf_algorithm == "hg_rt";
+    bool collective = restricted || this->inp_->scf_algorithm == "hg_rt";
 #ifdef __MPI
     collective = collective || this->zone_ != nullptr;
 #endif
@@ -3411,8 +3299,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
         const bool spatial = (input.nspin == 1 || input.nspin == 2) && supported_u;
         const bool spinor = input.nspin == 4
             && ((route.fast() && mobile && use_td_moving_gauge)
-                || (!input.shg_imag_time
-                    && module_rt::spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin)
+                || (module_rt::spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin)
                     && supported_u));
         // Keep the frozen positive-weight owner export separate from trial eligibility.
         const bool frozen = module_rt::zone_policy::nonnegative_smearing(input.smearing_method)
@@ -3628,38 +3515,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
             // the propagated coefficients, frozen weights and DMK intact.
             const bool accept_trial_dmr = istep > 0 && this->fixed_occupied_set_.ready();
             this->capture_accepted_state(ucell, istep, iter, accept_trial_dmr, readers.defer_fixed);
-            const bool imaginary_seed = ModuleRT::native_fixed_frame_imaginary_seed(*this->inp_);
-            if ((onsite_dftu || imaginary_seed) && !replay)
+            if (onsite_dftu && !replay)
             {
                 // Use the same physical BZ and accepted H for the reported
-                // energy as for the density and current. A static seed carries
-                // the reference SCF eigenvalues rather than RT band energies.
+                // energy as for the density and current.
                 energy.eband = this->rt_endpoint_hamilt_->band_energy(*this->rt_accepted_state_);
             }
-        }
-        else if (this->inp_->shg_imag_time)
-        {
-
-            if(route.fast()){
-                const auto t=ac::now();
-                ac::check(route.accepted() && route.map && route.q==istep && onsite_dftu && !replay, this->pv.comm(),"unexpected endpoint");
-                route.h.pairs=route.map->graph().pairs();
-                route.map->gather(*module_rt::complex_bank(hamilt_lcao->getHR()),route.h.values);
-
-                if(route.save_next)route.local_h=route.map->values(*module_rt::complex_bank(hamilt_lcao->getHR()));
-                route.new_energy=route.energy(route.h,this->pv.comm());
-                energy.eband=route.new_energy;
-                route.sparse_time=ac::now()-t;
-            }else{
-            // Full grid, no sewing. store_h_s_psi has just folded the
-            // accepted endpoint at A_state into the rank-local H(k) blocks.
-            const auto* h = this->Hk_laststep.template data<std::complex<double>>();
-            std::vector<const std::complex<double>*> blocks;
-            for (int k = 0; k < this->kv.get_nks(); ++k) { blocks.push_back(h + k * this->pv.nloc); }
-            energy.eband = ModuleRT::endpoint_band_energy(this->pv, this->dmat.dm->get_dmk_vec(), blocks);
-            route.old_energy=energy.eband;
-            }
-            route.mark(9);
         }
         else if (route.fast())
         {
@@ -3689,7 +3550,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
             energy.eband = ModuleRT::endpoint_band_energy(this->pv, this->dmat.dm->get_dmk_vec(), blocks);
             route.old_energy = energy.eband;
         }
-        if ((onsite_dftu || this->inp_->shg_imag_time || (hg_spinor_u && istep > 0)) && !replay)
+        if ((onsite_dftu || (hg_spinor_u && istep > 0)) && !replay)
         {
             energy.deband = this->pelec->cal_delta_eband(ucell);
             energy.calculate_etot();
@@ -4202,7 +4063,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
             bool zone = false;
 #ifdef __MPI
             const bool column_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(this->inp_->ks_solver);
-            const bool ordinary_full_bz = !this->inp_->shg_imag_time && !this->inp_->td_fixed_sewing_frame
+            const bool ordinary_full_bz = !this->inp_->td_fixed_sewing_frame
                 && !this->inp_->td_kpoint_symmetry && !this->inp_->gamma_only && this->inp_->symmetry == "-1";
             const bool supported_u = !this->inp_->dft_plus_u
                 || module_rt::zone_policy::static_onsite_u(this->inp_->dft_plus_u, this->inp_->yukawa_potential,
@@ -4212,11 +4073,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::observe_rt_accepted_state(
                     this->inp_->nspin, this->inp_->lspinorb, this->inp_->noncolin),
                 std::is_same<TR, std::complex<double>>::value, column_major,
                 ordinary_full_bz, supported_u);
-            zone = (mode == "zone" || mode == "zone_check")
-                && (ordinary_spinor_readout
-                    || (std::is_same<TR, std::complex<double>>::value && column_major
-                        && ModuleRT::mobile_imaginary_rt(*this->inp_)
-                        && ModuleRT::imaginary_rt_layout(*this->inp_)));
+            zone = (mode == "zone" || mode == "zone_check") && ordinary_spinor_readout;
             if (eligible && (mode == "zone" || mode == "zone_check")
                 && std::is_same<TR, double>::value && (this->inp_->nspin == 1 || this->inp_->nspin == 2)
                 && !this->inp_->td_fixed_sewing_frame && !this->inp_->td_kpoint_symmetry

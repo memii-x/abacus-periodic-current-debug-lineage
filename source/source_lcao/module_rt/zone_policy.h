@@ -106,7 +106,7 @@ bool automatic_frame(const Input& in)
 {
     return fixed_scalar(in) && in.kpar == 1 && in.bndpar == 1
         && semilocal_functional(in.dft_functional) && !in.mixing_tau
-        && in.smearing_method == "fixed" && !in.ocp && !in.td_sewing_diagnostics && !in.shg_imag_time
+        && in.smearing_method == "fixed" && !in.ocp && !in.td_sewing_diagnostics
         && !in.cal_stress && in.td_orthonormalize_every == 1 && !in.deepks_scf;
 }
 
@@ -130,7 +130,7 @@ template<class Input>
 bool scalar_endpoint(const Input& in, bool exact_exchange, bool response)
 {
     return in.nspin == 1 && in.td_stype == 2 && semilocal_functional(in.dft_functional)
-        && !in.dft_plus_u && !in.shg_imag_time && !in.deepks_scf && !in.berry_phase
+        && !in.dft_plus_u && !in.deepks_scf && !in.berry_phase
         && !in.td_sewing_diagnostics && !exact_exchange && !response;
 }
 
@@ -246,7 +246,7 @@ bool spatial_input(const Input& in)
         && in.mdp.md_type == "nve" && (in.nspin == 1 || in.nspin == 2) && in.td_stype == 2 && in.device == "cpu"
         && in.precision == "double" && in.gint_precision == "double"
         && semilocal_functional(in.dft_functional) && !in.mixing_tau
-        && in.kpar == 1 && in.bndpar == 1 && !in.shg_imag_time && ordinary_grid(in)
+        && in.kpar == 1 && in.bndpar == 1 && ordinary_grid(in)
         && !in.td_orthonormalize_diagnostics && !in.td_sewing_diagnostics
         && !in.dft_plus_u && !in.deepks_scf && !in.cal_stress && !in.imp_sol;
 }

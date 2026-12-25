@@ -149,7 +149,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     if (input.nspin == 4)
     {
         const bool spinor_basis = spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin);
-        const bool ordinary_full_bz = !input.shg_imag_time && input.symmetry == "-1";
+        const bool ordinary_full_bz = input.symmetry == "-1";
         const bool cpu_double = input.precision == "double" && input.gint_precision == "double";
         const bool shg_cn_ortho = input.basis_type == "lcao" && input.calculation == "md"
             && input.td_orthonormalize && input.td_orthonormalize_every == 1;
@@ -158,9 +158,7 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
             && !input.imp_sol && !input.rdmft && semilocal_xc;
         const bool ordinary_spinor = spinor_policy::zone_propagation(
             spinor_basis, ordinary_full_bz, cpu_double, shg_cn_ortho, fixed_occupations, semilocal_closed);
-        return (ordinary_spinor
-                || (ModuleRT::mobile_imaginary_rt(input) && ModuleRT::imaginary_rt_layout(input)))
-            && permits_handoff(weights, layout);
+        return ordinary_spinor && permits_handoff(weights, layout);
     }
     if (!supported_u || !supported_extent(layout))
     {
@@ -231,7 +229,7 @@ bool available(const Request& facts, Frame frame)
     if (!facts.scalar)
     {
         const bool spinor_basis = spinor_policy::spinor_wavefunction(in.nspin, in.lspinorb, in.noncolin);
-        const bool ordinary_full_bz = facts.options.ordinary && !in.shg_imag_time && !in.gamma_only
+        const bool ordinary_full_bz = facts.options.ordinary && !in.gamma_only
             && in.symmetry == "-1" && in.kpar == 1 && in.bndpar == 1;
         const bool cpu_double = facts.cpu && in.precision == "double" && in.gint_precision == "double";
         const bool shg_cn_ortho = in.basis_type == "lcao" && in.esolver_type == "tddft"

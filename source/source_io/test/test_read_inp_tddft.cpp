@@ -10,7 +10,6 @@
 static Input_para full_zone_spinor_input()
 {
     Input_para input;
-    input.shg_imag_time = true;
     input.basis_type = "lcao";
     input.esolver_type = "tddft";
     input.calculation = "md";
@@ -54,14 +53,11 @@ TEST(ReadInpTDDFT, OrdinarySpinorRestartIsIndependentOfBias)
     input.td_ttype = {5};
     input.td_heavi_t0.clear();
     EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(input));
-    input.shg_imag_time = false;
-    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(input));
     input.dft_plus_u = 0;
     EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(input));
     input.init_chg = "file";
     input.mdp.md_restart = true;
     EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(input));
-    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
     input.td_orthonormalize = false;
     EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(input));
     input.td_orthonormalize = true;
@@ -69,110 +65,15 @@ TEST(ReadInpTDDFT, OrdinarySpinorRestartIsIndependentOfBias)
     EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(input));
 }
 
-TEST(ReadInpTDDFT, MobileSeedUsesAbsoluteClockAndAlignedCheckpoints)
+TEST(ReadInpTDDFT, MobileIonsHeldUsesAbsoluteElectronicStep)
 {
     auto input = full_zone_spinor_input();
     input.estep_per_md = 5;
-    input.mdp.md_nstep = 801;
-    input.mdp.md_restartfreq = 200;
-    input.out_freq_td = 1000;
     input.td_ion_release_step = 3000;
-    input.td_tend = 4000;
-    input.td_heavi_t0 = {4001, 4001};
-    EXPECT_TRUE(ModuleRT::native_imaginary_seed(input));
     EXPECT_TRUE(ModuleRT::mobile_ions_held(input, 600));
     EXPECT_FALSE(ModuleRT::mobile_ions_held(input, 601));
-    input.mdp.md_restart = true;
-    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
-    EXPECT_TRUE(ModuleRT::native_mobile_restart(input));
-    input.td_ion_release_step = 3001;
-    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
     input.td_ion_release_step = 0;
     EXPECT_FALSE(ModuleRT::mobile_ions_held(input, 1));
-    input.mdp.md_restartfreq = 199;
-    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
-    input.mdp.md_restartfreq = 200;
-    input.td_tend = 3999;
-    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
-    input.td_tend = 4000;
-    input.td_heavi_t0[1] = 4000;
-    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
-    input.estep_per_md = 0;
-    EXPECT_FALSE(ModuleRT::native_mobile_restart(input));
-}
-
-TEST(ReadInpTDDFT, ImaginarySeedUsesFullZoneWithBiasAndGaussianLight)
-{
-    auto input = full_zone_spinor_input();
-    input.td_fixed_sewing_frame = true;
-    input.symmetry = "1";
-    input.cal_force = false;
-    input.mdp.dump_force = false;
-    EXPECT_TRUE(ModuleRT::native_fixed_frame_imaginary_seed(input));
-    input.td_kpoint_symmetry = true;
-    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
-    input.td_kpoint_symmetry = false;
-    input.td_fixed_sewing_frame = false;
-    input.symmetry = "-1";
-    input.fixed_atoms = false;
-    input.cal_force = true;
-    input.mdp.dump_force = true;
-    EXPECT_TRUE(ModuleRT::native_imaginary_seed(input));
-    EXPECT_FALSE(ModuleRT::native_fixed_frame_imaginary_seed(input));
-    input.mdp.md_restart = true;
-    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
-    input.mdp.md_restart = false;
-    input.td_heavi_t0[1] = 3;
-    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
-    input.td_heavi_t0[1] = 10;
-    input.td_ttype[1] = 5;
-    EXPECT_FALSE(ModuleRT::native_imaginary_seed(input));
-}
-
-TEST(ReadInpTDDFT, ExplicitImaginaryTimeConfirmationsOverrideTheIonicDefault)
-{
-    ModuleIO::ReadInput reader(0);
-    Parameter parameters;
-    EXPECT_EQ(parameters.inp.shg_imag_consecutive, 2);
-    EXPECT_FALSE(parameters.inp.shg_imag_consecutive_explicit);
-    for (const auto& entry : reader.get_input_lists())
-    {
-        if (entry.first == "shg_imag_consecutive")
-        {
-            auto item = entry.second;
-            item.str_values = {"2"};
-            item.read_value(item, parameters);
-            EXPECT_TRUE(parameters.inp.shg_imag_consecutive_explicit);
-            EXPECT_EQ(parameters.inp.shg_imag_consecutive, 2);
-            return;
-        }
-    }
-    FAIL() << "Missing shg_imag_consecutive input item";
-}
-
-TEST(ReadInpTDDFT, ImaginaryTimeInitialScfCanBeSkipped)
-{
-    ModuleIO::ReadInput reader(0);
-    Parameter parameters;
-    EXPECT_FALSE(parameters.inp.shg_imag_skip_init_scf);
-    const auto& items = reader.get_input_lists();
-    for (const auto& entry : items)
-    {
-        if (entry.first == "shg_imag_skip_init_scf")
-        {
-            auto item = entry.second;
-            EXPECT_EQ(item.type, "Boolean");
-            EXPECT_EQ(item.default_value, "False");
-            item.str_values = {"1"};
-            item.read_value(item, parameters);
-            EXPECT_TRUE(parameters.inp.shg_imag_skip_init_scf);
-            item.str_values = {"0"};
-            item.read_value(item, parameters);
-            EXPECT_FALSE(parameters.inp.shg_imag_skip_init_scf);
-            return;
-        }
-    }
-    FAIL() << "Missing shg_imag_skip_init_scf input item";
 }
 
 TEST(ReadInpTDDFT, BerryAllowsLcaoRealTimeMdAndStaticNscf)
@@ -628,72 +529,10 @@ TEST(ReadInpTDDFT, SHGOccupiedOrthonormalizationRejectsSkippedSteps)
     EXPECT_TRUE(found);
 }
 
-TEST(ReadInpTDDFT, ImaginarySeedAllowsRelaxAndKeepsExplicitFieldUnits)
-{
-    ModuleIO::ReadInput reader(0);
-    Parameter parameters;
-    auto& input = const_cast<Input_para&>(parameters.inp);
-    input.shg_imag_time = true;
-    input.basis_type = "lcao";
-    input.esolver_type = "ksdft";
-    input.calculation = "relax";
-    input.nspin = 4;
-    input.symmetry = "-1";
-    input.kpar = 1;
-    input.device = "cpu";
-    input.cal_stress = false;
-    input.td_stype = 0;
-    input.out_wfc_lcao = 2;
-    input.out_app_flag = false;
-    EXPECT_FALSE(input.shg_imag_debug);
-    EXPECT_EQ(input.shg_imag_field_unit, "au");
-    bool seed = false;
-    bool units = false;
-    for (const auto& entry : reader.get_input_lists())
-    {
-        const auto& item = entry.second;
-        if (entry.first == "shg_imag_time")
-        {
-            seed = true;
-            item.check_value(item, parameters);
-            input.symmetry = "1";
-            item.check_value(item, parameters);
-            input.symmetry = "0";
-            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
-            input.symmetry = "-1";
-            input.out_app_flag = true;
-            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
-            input.out_app_flag = false;
-        }
-        if (entry.first == "shg_imag_field_unit")
-        {
-            units = true;
-            input.shg_imag_field_unit = "V/Angstrom";
-            item.check_value(item, parameters);
-            input.shg_imag_field_unit = "Ry";
-            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
-        }
-    }
-    EXPECT_TRUE(seed);
-    EXPECT_TRUE(units);
-}
-
 TEST(ReadInpTDDFT, SpinorAndFixedFrameLayoutsCoverPbesolAndRejectExxAndTau)
 {
     auto spinor = full_zone_spinor_input();
     spinor.smearing_method = "fixed";
-    spinor.dft_functional = "PBEsol";
-    EXPECT_TRUE(ModuleRT::imaginary_rt_layout(spinor));
-
-    spinor.mixing_tau = true;
-    EXPECT_FALSE(ModuleRT::imaginary_rt_layout(spinor));
-    spinor.mixing_tau = false;
-    spinor.dft_functional = "scan";
-    EXPECT_FALSE(ModuleRT::imaginary_rt_layout(spinor));
-    spinor.dft_functional = "hse";
-    EXPECT_FALSE(ModuleRT::imaginary_rt_layout(spinor));
-
-    spinor.shg_imag_time = false;
     spinor.dft_plus_u = 0;
     spinor.dft_functional = "PBEsol";
     EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(spinor));

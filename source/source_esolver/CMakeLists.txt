@@ -20,7 +20,6 @@ if(ENABLE_LCAO)
   list(APPEND objects
       esolver_ks_lcao.cpp
       hg_scf_lcao.cpp
-      esolver_ks_lcao_imag_time.cpp
       esolver_ks_lcao_tddft.cpp
       esolver_lr_lcao_tddft.cpp
       esolver_gets.cpp

@@ -75,7 +75,6 @@ void check_density_checkpoint()
         int kpar = 1;
         int bndpar = 1;
         bool cal_force = true;
-        bool shg_imag_time = false;
         bool td_kpoint_symmetry = false;
         bool td_fixed_sewing_frame = false;
         bool td_orthonormalize_diagnostics = false;

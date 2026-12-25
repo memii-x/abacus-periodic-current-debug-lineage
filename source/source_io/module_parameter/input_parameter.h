@@ -182,7 +182,7 @@ struct Input_para
     }
     bool uses_imag_time_bfgs() const
     {
-        return (shg_imag_time || static_hg()) && calculation == "relax" && relax_method.size() == 2
+        return static_hg() && calculation == "relax" && relax_method.size() == 2
                && relax_method[0] == "bfgs" && relax_method[1] == "2";
     }
     bool relax = false; ///< allow relaxation along the specific direction
@@ -353,19 +353,6 @@ struct Input_para
     bool td_orthonormalize = false;  ///< optional fixed-occupied-block Lowdin
     bool td_kpoint_symmetry = false; ///< experimental conservative static-unitary RT grid
     bool td_fixed_sewing_frame = false; ///< experimental same-frame full/complete-subgroup CN
-    bool shg_imag_time = false; ///< static-field spinor imaginary-time minimization
-    bool shg_imag_skip_init_scf = false; ///< start at the target field from the atomic-potential eigensolve
-    std::vector<double> shg_imag_field = {0.0, 0.0, 0.0}; ///< Cartesian field in atomic units
-    double shg_imag_orbital_thr = 1e-7;
-    bool shg_imag_orbital_thr_explicit = false;
-    double shg_imag_density_thr = 1e-7;
-    double shg_imag_hubbard_thr = 1e-5;
-    double shg_imag_dipole_thr = 1e-7;
-    int shg_imag_consecutive = 2;
-    bool shg_imag_consecutive_explicit = false;
-    bool shg_imag_debug = false;
-    bool shg_imag_wide_branch = false;
-    std::string shg_imag_field_unit = "au";
     bool td_sewing_diagnostics = false; ///< read-only accepted full-grid operator audit
     bool td_sewing_timing = false; ///< opt-in lightweight phase timing for fixed-frame RT restoration
     int td_orthonormalize_every = 1; ///< accepted electronic steps per orthonormalization

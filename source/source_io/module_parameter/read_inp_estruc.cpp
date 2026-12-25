@@ -63,10 +63,6 @@ void ReadInput::item_elec_stru()
             {
                 ModuleBase::WARNING_QUIT("scf_algorithm", "Choose diagonalization, hg_it or hg_rt.");
             }
-            if ((in.scf_algorithm == "hg_it" || in.scf_algorithm == "hg_rt") && in.shg_imag_time)
-            {
-                ModuleBase::WARNING_QUIT("scf_algorithm", "Do not combine scf_algorithm hg_it/hg_rt with shg_imag_time.");
-            }
             if (in.scf_algorithm == "hg_rt")
             {
                 if (in.esolver_type != "tddft" || in.basis_type != "lcao" || in.calculation != "md"

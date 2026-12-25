@@ -13,7 +13,6 @@
 #include "esolver_double_xc.h"
 #include "esolver_gets.h"
 #include "esolver_ks_lcao.h"
-#include "esolver_ks_lcao_imag_time.h"
 #include "esolver_ks_lcao_tddft.h"
 #include "esolver_ks_lcaopw.h"
 #include "esolver_lr_lcao_tddft.h"
@@ -236,11 +235,7 @@ ESolver* init_esolver(const Input_para& inp)
     }
     else if (esolver_type == "ksdft_lcao")
     {
-        if (inp.shg_imag_time)
-        {
-            return new ESolver_KS_LCAO_ImagTime();
-        }
-        else if (inp.calculation == "get_s")
+        if (inp.calculation == "get_s")
         {
             if (gamma_only)
             {

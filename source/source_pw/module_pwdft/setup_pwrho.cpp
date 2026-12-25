@@ -28,7 +28,7 @@ void select_spatial_tiles(ModulePW::PW_Basis_Big& grid, const UnitCell& cell,
         || !semilocal_xc || in.kpar != 1
         || in.bndpar != 1 || in.cal_stress || in.deepks_scf || in.imp_sol
         || in.td_orthonormalize_diagnostics || in.td_sewing_diagnostics
-        || in.shg_imag_time || in.bx || in.by || in.bz || cell.ntype <= 0) { return; }
+        || in.bx || in.by || in.bz || cell.ntype <= 0) { return; }
 
     // Only tune extended-width panels unless the default z partition leaves
     // empty ranks. The scalar mixed kernel also handles thin 13/27 panels.
@@ -195,7 +195,7 @@ void pw::setup_pwrho(
             && inp.mdp.md_type == "nve" && supported_spin && inp.td_stype == 2 && inp.device == "cpu"
             && inp.precision == "double" && inp.gint_precision == "double"
             && semilocal_xc
-            && inp.kpar == 1 && inp.bndpar == 1 && !inp.shg_imag_time
+            && inp.kpar == 1 && inp.bndpar == 1
             && !inp.td_orthonormalize_diagnostics && !inp.td_sewing_diagnostics
             && supported_u && !inp.deepks_scf && !inp.cal_stress && !inp.imp_sol;
         ModuleBase::SpatialKernelScope planning(batch_lines);

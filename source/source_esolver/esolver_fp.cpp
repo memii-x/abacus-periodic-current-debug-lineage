@@ -164,12 +164,8 @@ void ESolver_FP::analyze_cell_symmetry(UnitCell& cell)
 {
     const auto& inp = *this->inp_;
     const int representation[2] = {inp.cal_symm_repr[0], inp.cal_symm_repr[1]};
-    // Static finite-field mobility constraints are checked by its subgroup
-    // planner; native relax analysis must not disable symmetry globally. The
-    // ionic driver skips its zero-field crystal projection for this functional.
-    const std::string calculation = inp.shg_imag_time ? "scf" : inp.calculation;
     cell.symm.analy_sys(cell.lat, cell.st, cell.atoms, GlobalV::ofs_running,
-                       inp.symmetry_prec, inp.nspin, calculation, representation);
+                       inp.symmetry_prec, inp.nspin, inp.calculation, representation);
 }
 
 void ESolver_FP::setup_k_points(UnitCell& ucell, const Input_para& inp,
@@ -184,7 +180,7 @@ void ESolver_FP::configure_k_points(UnitCell& ucell, const Input_para& inp,
     const std::string& global_out_dir, const std::vector<int>* permitted_operations,
     K_Vectors::UnitaryStarMap* mapping)
 {
-    const bool use_ibz = !inp.berry_phase && !inp.shg_imag_time && ModuleSymmetry::Symmetry::symm_flag != -1;
+    const bool use_ibz = !inp.berry_phase && ModuleSymmetry::Symmetry::symm_flag != -1;
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     const double kspacing[3] = {inp.kspacing[0], inp.kspacing[1], inp.kspacing[2]};
     const double koffset[3] = {inp.koffset[0], inp.koffset[1], inp.koffset[2]};
@@ -206,12 +202,6 @@ void ESolver_FP::configure_k_points(UnitCell& ucell, const Input_para& inp,
     else
     {
         throw std::invalid_argument("Restricted k-grid setup requires operations and output map together");
-    }
-    if (inp.shg_imag_time)
-    {
-        // Native full-grid setup may leave an allocated vector of empty stars.
-        // It is not an IBZ map: +U must consume the already complete DMR.
-        this->kv.kstars.clear();
     }
 }
 

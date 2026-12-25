@@ -133,7 +133,7 @@ void ReadInput::set_global_dir(const Input_para& inp, System_para& sys, const St
             TDGeneration generation;
             spatial = generation.read(marker);
         }
-        if (ModuleRT::mobile_imaginary_rt(inp) || spatial)
+        if (spatial)
         {
             sys.global_in_stru = sys.global_readin_dir + "STRU/STRU_MD_" + std::to_string(istep);
         }

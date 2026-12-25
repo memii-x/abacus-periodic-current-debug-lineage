@@ -86,7 +86,7 @@ void init_scf(const UnitCell& ucell,
                             && inp.device == "cpu" && inp.precision == "double"
                             && semilocal && inp.nspin == 1 && inp.gga_grad == 0
                             && inp.td_stype == 2
-                            && !inp.shg_imag_time && !inp.cal_stress && supported_u && !inp.deepks_scf
+                            && !inp.cal_stress && supported_u && !inp.deepks_scf
                             && !inp.imp_sol && inp.kpar == 1 && inp.bndpar == 1;
         int use = 0;
         if (scalar)

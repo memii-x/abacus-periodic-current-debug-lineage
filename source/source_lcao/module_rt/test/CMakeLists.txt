@@ -3,18 +3,6 @@
 # and existing geometry link stubs. Do not register a duplicate target here.
 set(SNAP_PSIBETA_CUDA_TEST_SOURCES)
 AddTest(
-  TARGET MODULE_LCAO_imag_time_hybrid_test
-  LIBS base device ${math_libs}
-  SOURCES test_imag_time_hybrid.cpp ../imag_time_hybrid.cpp ../imag_time_hybrid_force.cpp ../imag_time_symmetry.cpp
-    ../kspace_covariant_derivative.cpp
-)
-set_tests_properties(MODULE_LCAO_imag_time_hybrid_test PROPERTIES
-  ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
-add_test(NAME MODULE_LCAO_imag_time_hybrid_test_threaded
-  COMMAND $<TARGET_FILE:MODULE_LCAO_imag_time_hybrid_test>)
-set_tests_properties(MODULE_LCAO_imag_time_hybrid_test_threaded PROPERTIES
-  PROCESSORS 2 ENVIRONMENT "OMP_NUM_THREADS=2;OPENBLAS_NUM_THREADS=1")
-AddTest(
   TARGET MODULE_LCAO_hubbard_current_test
   SOURCES test_hubbard_current.cpp ../hubbard_current.cpp
 )
@@ -256,20 +244,6 @@ if(ENABLE_MPI)
   set_tests_properties(MODULE_LCAO_md_boundary_layout MODULE_LCAO_md_boundary_layout_np4
     PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2;OPENBLAS_NUM_THREADS=1")
 endif()
-
-AddTest(
-  TARGET MODULE_LCAO_imag_time_symmetry_test
-  LIBS base device ${math_libs}
-  SOURCES test_imag_time_symmetry.cpp ../imag_time_symmetry.cpp ../kspace_covariant_derivative.cpp
-    ../imag_time_hybrid.cpp ../imag_time_hybrid_force.cpp
-)
-set_tests_properties(MODULE_LCAO_imag_time_symmetry_test PROPERTIES
-  ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
-
-add_test(NAME MODULE_LCAO_imag_time_symmetry_test_threaded
-  COMMAND $<TARGET_FILE:MODULE_LCAO_imag_time_symmetry_test>)
-set_tests_properties(MODULE_LCAO_imag_time_symmetry_test_threaded PROPERTIES
-  PROCESSORS 2 ENVIRONMENT "OMP_NUM_THREADS=2;OPENBLAS_NUM_THREADS=1")
 
 if(ENABLE_MPI)
   AddTest(

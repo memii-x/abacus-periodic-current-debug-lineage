@@ -99,7 +99,7 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
 
     // Keep the grid Hamiltonian and its derivative on the same spline for
     // static finite fields and their real-time seed readers.
-    if (inp.shg_imag_time || inp.scf_algorithm == "hg_it" || inp.scf_algorithm == "hg_rt")
+    if (inp.scf_algorithm == "hg_it" || inp.scf_algorithm == "hg_rt")
     {
         for (int it = 0; it < ucell.ntype; ++it)
         {
@@ -209,7 +209,6 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
     if (slab.esolver_type == "tddft" && slab.calculation == "md" && slab.device == "cpu"
         && slab.precision == "double" && slab.gint_precision == "double"
         && supported_spin && slab.kpar == 1 && slab.bndpar == 1 && semilocal_op
-        && !slab.shg_imag_time
         && !slab.td_orthonormalize_diagnostics && !slab.td_sewing_diagnostics
         && !slab.cal_stress && !slab.deepks_scf && !slab.deepks_out_labels && !slab.out_elf[0]
         && module_rt::zone_policy::standard_grid_outputs(slab))
@@ -719,7 +718,7 @@ void ESolver_KS_LCAO<TK, TR>::finish_lcao_trial(UnitCell& ucell, int istep, int&
 
     // 1) calculate the local occupation number matrix and energy correction in DFT+U
     const bool endpoint_onsite = this->inp_->esolver_type == "tddft"
-        && (((this->inp_->td_fixed_sewing_frame || this->inp_->shg_imag_time) && this->inp_->dft_plus_u == 1)
+        && ((this->inp_->td_fixed_sewing_frame && this->inp_->dft_plus_u == 1)
             || module_rt::zone_policy::hg_spinor_u(*this->inp_));
     if (!endpoint_onsite)
     {

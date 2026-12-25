@@ -162,8 +162,7 @@ void md_line(MDCell& mdcell,
     if (scalar_td) { Parallel_Reduce::reduce_min(shared); }
     const char* eig = std::getenv("ABACUS_RT_EIG");
     const bool ordinary = spatial && input.device == "cpu" && input.kpar == 1 && input.bndpar == 1
-        && module_rt::zone_policy::ordinary_grid(input)
-        && !input.shg_imag_time;
+        && module_rt::zone_policy::ordinary_grid(input);
     const bool automatic = ordinary && !input.td_orthonormalize_diagnostics && module_rt::zone_policy::automatic();
     // Spatial arithmetic is independent of wavefunction output format.
     const bool spatial_defaults = mdcell.has_backing_unitcell() && module_rt::zone_policy::spatial_defaults(input);
@@ -209,7 +208,7 @@ void md_line(MDCell& mdcell,
         && (input.out_wfc_lcao == 2 || mdp.md_restart);
     const bool direct_replay = (spatial_td || soc_checkpoint) && mdp.md_restart
         && mdcell.backing_unitcell().Coordinate == "Direct";
-    if (ModuleRT::mobile_imaginary_rt(input) || direct_replay)
+    if (direct_replay)
     {
         // Domain ownership can snap coordinates near a face to zero. Keep
         // the checkpoint image and AO phases for the actual propagation.
@@ -298,12 +297,7 @@ void md_line(MDCell& mdcell,
             }
             std::stringstream file;
             file << PARAM.globalv.global_stru_dir << "STRU_MD_" << mdrun->step_ + mdrun->step_rst_;
-            if (ModuleRT::mobile_imaginary_rt(input))
-            {
-                mdrun->write_mobile_restart(param_in.globalv.global_out_dir, file.str(),
-                                             input.estep_per_md, input.td_ion_release_step);
-            }
-            else if (spatial_td || soc_checkpoint)
+            if (spatial_td || soc_checkpoint)
             {
                 // Binary WFC rows use (species, atom, orbital), independent of MPI domains.
                 // The sync above includes the final velocity after the second Verlet kick.
