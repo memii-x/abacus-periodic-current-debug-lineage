@@ -5,7 +5,7 @@ This integration provides a unified imaginary-time electronic-structure solver a
 ## Input parameters
 
 - `scf_algorithm`: `diagonalization` (default) or `imag_time`. Works with both zero and finite `static_efield`, allowing direct switching between ordinary SCF and the imaginary-time solver. With `esolver_type ksdft`, it runs static SCF or fixed-cell relaxation; with `esolver_type tddft`, it verifies the step-0 stationary binary seed and hands off to TD10 real-time propagation from step 1 onward.
-- `imag_time_method`: `wilson` (default, discrete variational Wilson/Berry links with preconditioned Riemannian L-BFGS) or `fft` (spectral `StringFFT` derivative with adaptive imaginary-time step).
+- `imag_time_method`: `wilson` (default, discrete variational Wilson/Berry links with preconditioned Riemannian L-BFGS) or `fft` (spectral `StringFFT` derivative with adaptive imaginary-time step; finite-field forces and `calculation relax` require `wilson`).
 - `static_efield`: three Cartesian components of the periodic bulk electric field in V/Angstrom (default `0 0 0`). A nonzero `static_efield` requires `scf_algorithm imag_time` and cannot be combined with `efield_flag` or `gate_flag`.
 - `imag_time_step` (default `0.5`) and `imag_time_thr` (default `1e-7` Ry): optional starting trial step and per-k-point occupied-subspace residual threshold.
 

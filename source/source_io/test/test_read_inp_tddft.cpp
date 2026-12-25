@@ -759,11 +759,16 @@ TEST(ReadInpTDDFT, UnifiedImagTimeParametersValidation)
         if (entry.first == "scf_algorithm")
         {
             checked_algo = true;
+#if defined(__MPI) && defined(__MKL)
             // Static E=0 and relax under imag_time are valid.
             item.check_value(item, parameters);
             input.calculation = "relax";
             item.check_value(item, parameters);
             input.calculation = "scf";
+            // gamma_only 1 is rejected at input validation time.
+            input.gamma_only = true;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.gamma_only = false;
             // Retired hg_it / hg_rt values are rejected.
             input.scf_algorithm = "hg_it";
             EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
@@ -785,6 +790,12 @@ TEST(ReadInpTDDFT, UnifiedImagTimeParametersValidation)
             input.esolver_type = "ksdft";
             input.calculation = "scf";
             input.td_stype = 0;
+#else
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.scf_algorithm = "diagonalization";
+            item.check_value(item, parameters);
+            input.scf_algorithm = "imag_time";
+#endif
         }
         else if (entry.first == "imag_time_method")
         {
@@ -793,6 +804,19 @@ TEST(ReadInpTDDFT, UnifiedImagTimeParametersValidation)
             item.check_value(item, parameters);
             input.imag_time_method = "fft";
             item.check_value(item, parameters);
+            // Finite-field forces and relax require wilson (reject fft).
+            input.static_efield = {0.0, 0.0, 0.1};
+            input.cal_force = true;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.cal_force = false;
+            input.calculation = "relax";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.calculation = "scf";
+            // Zero-field fft force/relax remains allowed (no field link force).
+            input.static_efield = {0.0, 0.0, 0.0};
+            input.cal_force = true;
+            item.check_value(item, parameters);
+            input.cal_force = false;
             input.imag_time_method = "invalid";
             EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
             input.imag_time_method = "wilson";

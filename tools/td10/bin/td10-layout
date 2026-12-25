@@ -465,7 +465,8 @@ def choose(cores, raw, site):
     def enabled(key):
         return inp.get(key, "0").lower() in ("1", "true", "t", ".true.")
     reduced = enabled("td_kpoint_symmetry")
-    if enabled("md_restart") and (enabled("shg_imag_time") or reduced or enabled("td_fixed_sewing_frame")):
+    imag_time = inp.get("scf_algorithm", "diagonalization").lower() == "imag_time"
+    if enabled("md_restart") and (imag_time or reduced or enabled("td_fixed_sewing_frame")):
         sys.exit("Native restart: pass the saved -n and -c instead of --cores.")
     try:
         pools = int(inp.get("kpar", 1)) * int(inp.get("bndpar", 1))
@@ -500,7 +501,7 @@ def choose(cores, raw, site):
                    and os.getenv("ABACUS_RT_MOVING_GAUGE_PROBE") == "1"
                    and positive_int(inp, "estep_per_md") > 1))
           and enabled("td_orthonormalize")
-          and not any(enabled(k) for k in ("shg_imag_time","td_orthonormalize_diagnostics"))):
+          and not imag_time and not enabled("td_orthonormalize_diagnostics")):
         if os.getenv("ABACUS_RT_ZONE", "auto") == "auto" and not any(
                 k in os.environ for k in ("ABACUS_RT_SLAB", "ABACUS_RT_GRID")):
             goal, reason = (joint_teams(cores, inp, nk, threshold)

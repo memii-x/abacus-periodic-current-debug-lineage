@@ -659,26 +659,6 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         {
             ModuleBase::WARNING_QUIT("ESolver_KS_LCAO_TDDFT", "Read electronic wavefunction from file failed!");
         }
-        if (imaginary_seed)
-        {
-            const int occupied = static_cast<int>(std::round(inp.nelec));
-            const int nk = this->kv.get_nks();
-            if (occupied != inp.nelec || occupied < 1 || occupied >= inp.nbands)
-            {
-                throw std::invalid_argument("sHG imaginary-time WFC requires fixed integer spinor occupations");
-            }
-            for (int ik = 0; ik < nk; ++ik)
-            {
-                for (int band = 0; band < inp.nbands; ++band)
-                {
-                    const double expected = band < occupied ? 1.0 / nk : 0.0;
-                    if (std::abs(this->pelec->wg(ik, band) - expected) > 1e-9)
-                    {
-                        throw std::invalid_argument("Native WFC occupations do not match the sHG full-k seed");
-                    }
-                }
-            }
-        }
     }
 }
 

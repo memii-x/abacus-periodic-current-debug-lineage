@@ -63,6 +63,10 @@ void ReadInput::item_elec_stru()
             {
                 ModuleBase::WARNING_QUIT("scf_algorithm", "Choose diagonalization or imag_time.");
             }
+            if (in.uses_imag_time() && in.gamma_only)
+            {
+                ModuleBase::WARNING_QUIT("scf_algorithm", "scf_algorithm imag_time requires complex k points (gamma_only 0).");
+            }
             if (in.rt_imag_time())
             {
                 if (in.basis_type != "lcao" || in.calculation != "md"
@@ -103,10 +107,19 @@ void ReadInput::item_elec_stru()
         item.default_value = "wilson";
         read_sync_string(input.imag_time_method);
         item.check_value = [](const Input_Item&, const Parameter& para) {
-            const std::string& method = para.input.imag_time_method;
+            const Input_para& in = para.input;
+            const std::string& method = in.imag_time_method;
             if (method != "wilson" && method != "fft")
             {
                 ModuleBase::WARNING_QUIT("imag_time_method", "Choose wilson or fft.");
+            }
+            if (in.static_imag_time() && method == "fft"
+                && in.static_efield_cart().norm() != 0.0
+                && (in.cal_force || in.calculation == "relax"))
+            {
+                ModuleBase::WARNING_QUIT(
+                    "imag_time_method",
+                    "Finite-field forces and relaxation require imag_time_method wilson (StringFFT forces are not variational).");
             }
         };
         this->add_item(item);

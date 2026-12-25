@@ -414,6 +414,14 @@ void ESolver_KS_LCAO<TK, TR>::cal_force_with_views(BaseCell& basecell, ModuleBas
             module_rt::ZoneStep::Readout::Force, exact_exchange, tau_operator, semilocal_xc);
     }
 #endif
+    if (this->inp_->cal_force && this->inp_->static_imag_time()
+        && this->inp_->imag_time_method == "fft"
+        && this->inp_->static_efield_ry_bohr().norm() > 0.0)
+    {
+        ModuleBase::WARNING_QUIT(
+            "ESolver_KS_LCAO::cal_force",
+            "Finite-field forces require imag_time_method wilson (StringFFT forces are not variational).");
+    }
     const FSCalcConfig fs_cfg{this->inp_->nspin, this->inp_->nbands, this->inp_->t_in_h,
                         this->inp_->sc_mag_switch, this->inp_->device,
                         PARAM.globalv.domag, PARAM.globalv.domag_z, this->inp_->gga_grad,
