@@ -2755,9 +2755,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     {
         facts.paired_rows = false;
     }
-    facts.joint = mobile_imag
-                  && ((history && prediction && std::string(prediction) == "joint")
-                      || motion == module_rt::zone_policy::Motion::Predict);
+    facts.joint = false;
     const int nk = this->kv.get_nks();
     sampling::Sample sample;
     if (facts.zone && facts.joint && facts.interval && facts.paired_grid && this->pelec->wg.nr == nk
@@ -2784,7 +2782,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     {
         const char* requested = request ? request : "off";
         std::cout << "RT_INTERVAL_POLICY first=" << this->totstep + 1
-                  << " polynomial=" << (history && (facts.joint || !mobile_imag)) << " micro=" << interval.micro
+                  << " polynomial=" << history << " micro=" << interval.micro
                   << " handoff=" << static_cast<int>(interval.handoff)
                   << " requested=" << requested << " reason=" << interval.reason
                   << " current=" << interval.read_current << std::endl;
