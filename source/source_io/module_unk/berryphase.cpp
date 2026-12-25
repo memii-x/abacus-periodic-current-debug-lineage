@@ -1,5 +1,8 @@
 #include "berryphase.h"
 
+#include <cmath>
+#include <cstddef>
+
 #include "source_base/module_external/lapack_connector.h"
 #include "source_base/timer.h"
 
@@ -420,11 +423,15 @@ void berryphase::Berry_Phase(const UnitCell& ucell,
         cave = cave + std::complex<double>(wistring[istring], 0.0) * cphik[istring];
     }
 
-    double theta0 = atan2(cave.imag(), cave.real());
+    const bool valid_cave = std::abs(cave) > 1.0e-12;
+    double theta0 = valid_cave ? atan2(cave.imag(), cave.real()) : 0.0;
     double dtheta = 0.0;
     for (int istring = 0; istring < total_string; istring++)
     {
-        cphik[istring] = cphik[istring] / cave;
+        if (valid_cave)
+        {
+            cphik[istring] = cphik[istring] / cave;
+        }
         dtheta = atan2(cphik[istring].imag(), cphik[istring].real());
         phik[istring] = (theta0 + dtheta) / (2 * ModuleBase::PI);
         // A spatial branch cut can pass through a string between two RT
@@ -460,6 +467,141 @@ void berryphase::Berry_Phase(const UnitCell& ucell,
         mod_elec_tot = 1;
     }
 
+}
+
+double berryphase::unwrapped_hg_phase(const UnitCell& ucell,
+                                      const int nspin,
+                                      int nbands,
+                                      int nbands_down,
+                                      int& mod_elec_tot,
+                                      const int npwx,
+                                      const psi::Psi<std::complex<double>>* psi_in,
+                                      const ModulePW::PW_Basis* rhopw,
+                                      const ModulePW::PW_Basis_K* wfcpw,
+                                      const K_Vectors& kv,
+                                      std::vector<double>& string_phases)
+{
+    const bool continuing = string_phases.size() == static_cast<size_t>(total_string);
+    std::vector<double> phik(total_string, 0.0);
+    if (nbands_down < 0)
+    {
+        bool computed_lcao = false;
+#ifdef __LCAO
+        if (this->paraV != nullptr && total_string > 0 && nppstr >= 2)
+        {
+            ModuleBase::Vector3<double> dk = kv.kvec_c[k_index[0][1]] - kv.kvec_c[k_index[0][0]];
+            if (nppstr == 2)
+            {
+                const ModuleBase::Vector3<double> reciprocal_vectors[3] = {
+                    {ucell.G.e11, ucell.G.e12, ucell.G.e13},
+                    {ucell.G.e21, ucell.G.e22, ucell.G.e23},
+                    {ucell.G.e31, ucell.G.e32, ucell.G.e33}};
+                dk = reciprocal_vectors[direction - 1];
+            }
+            computed_lcao = lcao_method.compute_string_phases_lcao(
+                ucell, k_index, nppstr, dk, nbands, *this->paraV, psi_in, kv, phik);
+        }
+#endif
+        std::vector<std::complex<double>> cphik(total_string);
+        std::complex<double> cave(0.0, 0.0);
+        const double inv_strings = total_string > 0 ? 1.0 / double(total_string) : 0.0;
+        for (int istring = 0; istring < total_string; ++istring)
+        {
+            if (!computed_lcao)
+            {
+                phik[istring] = stringPhase(ucell, istring, nbands, npwx, psi_in, rhopw, wfcpw, kv);
+            }
+            cphik[istring] = std::polar(1.0, phik[istring]);
+            cave += inv_strings * cphik[istring];
+        }
+        const bool valid_cave = std::abs(cave) > 1.0e-12;
+        const double theta0 = valid_cave ? std::arg(cave) : 0.0;
+        double phik_ave = 0.0;
+        for (int istring = 0; istring < total_string; ++istring)
+        {
+            if (continuing)
+            {
+                const double raw_cycles = phik[istring] / ModuleBase::TWO_PI;
+                phik[istring] = string_phases[istring] + std::remainder(raw_cycles - string_phases[istring], 1.0);
+            }
+            else
+            {
+                const double dtheta = valid_cave ? std::arg(cphik[istring] * std::conj(cave)) : std::arg(cphik[istring]);
+                phik[istring] = (theta0 + dtheta) / ModuleBase::TWO_PI;
+            }
+            phik_ave += inv_strings * phik[istring];
+        }
+        mod_elec_tot = (nspin == 1) ? 2 : 1;
+        double pdl = (nspin == 1) ? 2.0 * phik_ave : phik_ave;
+        if (!continuing)
+        {
+            const double shift = std::round(pdl / double(mod_elec_tot));
+            pdl -= double(mod_elec_tot) * shift;
+            for (int istring = 0; istring < total_string; ++istring)
+            {
+                phik[istring] -= shift;
+            }
+        }
+        string_phases = phik;
+        return pdl;
+    }
+
+    const int strings = total_string / 2;
+    const double inv_strings = strings > 0 ? 1.0 / double(strings) : 0.0;
+    double sum = 0.0;
+    for (int spin = 0; spin < 2; ++spin)
+    {
+        const int count = (spin == 0) ? nbands : nbands_down;
+        if (count == 0)
+        {
+            continue;
+        }
+        std::vector<double> raw(strings, 0.0);
+        std::vector<std::complex<double>> phases(strings);
+        std::complex<double> mean(0.0, 0.0);
+        for (int j = 0; j < strings; ++j)
+        {
+            raw[j] = stringPhase(ucell, j + spin * strings, count, npwx, psi_in, rhopw, wfcpw, kv);
+            phases[j] = std::polar(1.0, raw[j]);
+            mean += inv_strings * phases[j];
+        }
+        if (!continuing && !(std::abs(mean) > 0.2))
+        {
+            ModuleBase::WARNING_QUIT("HG links", "Ambiguous spin-resolved Berry phase");
+        }
+        for (int j = 0; j < strings; ++j)
+        {
+            const int idx = j + spin * strings;
+            if (continuing)
+            {
+                const double raw_cycles = raw[j] / ModuleBase::TWO_PI;
+                phik[idx] = string_phases[idx] + std::remainder(raw_cycles - string_phases[idx], 1.0);
+            }
+            else
+            {
+                const double delta = std::arg(phases[j] * std::conj(mean));
+                if (!(std::abs(delta) < 0.8 * ModuleBase::PI))
+                {
+                    ModuleBase::WARNING_QUIT("HG links", "Spin-resolved Berry phase near a cut");
+                }
+                phik[idx] = (std::arg(mean) + delta) / ModuleBase::TWO_PI;
+            }
+            sum += inv_strings * phik[idx];
+        }
+    }
+    mod_elec_tot = 1;
+    if (!continuing)
+    {
+        const double shift = std::round(sum);
+        sum -= shift;
+        const int active_spin = nbands > 0 ? 0 : 1;
+        for (int j = 0; j < strings; ++j)
+        {
+            phik[j + active_spin * strings] -= shift;
+        }
+    }
+    string_phases = phik;
+    return sum;
 }
 
 void berryphase::Berry_Phase(const UnitCell& ucell,

@@ -182,7 +182,7 @@ struct Input_para
     }
     bool uses_imag_time_bfgs() const
     {
-        return shg_imag_time && calculation == "relax" && relax_method.size() == 2
+        return (shg_imag_time || static_hg()) && calculation == "relax" && relax_method.size() == 2
                && relax_method[0] == "bfgs" && relax_method[1] == "2";
     }
     bool relax = false; ///< allow relaxation along the specific direction

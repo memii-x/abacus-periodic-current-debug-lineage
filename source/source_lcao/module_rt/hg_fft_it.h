@@ -63,6 +63,13 @@ void seed_orbitals(
     const Pull &,
     const Push &,
     bool reuse);
+void finalize_orbitals(
+    int n,
+    int bands,
+    const std::vector<int> &occupied_per_k,
+    const Pull &,
+    const Push &,
+    bool canonicalize_occ);
 struct SweepResult
 {
     double residual;

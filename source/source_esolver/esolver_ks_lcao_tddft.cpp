@@ -3390,7 +3390,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
     {
         return;
     }
-    bool collective = restricted || this->inp_->shg_imag_time;
+    bool collective = restricted || this->inp_->shg_imag_time || this->inp_->scf_algorithm == "hg_rt";
 #ifdef __MPI
     collective = collective || this->zone_ != nullptr;
 #endif

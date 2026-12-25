@@ -64,6 +64,10 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     const Input_para &in = *this->inp_;
     Plus_U_Base &dftu = *this->dftu_;
     dftu.spinor_state.reset();
+    if (in.dft_plus_u && in.nspin == 4)
+    {
+        dftu.set_occmat_stale();
+    }
     const int nk = kv.get_nks();
     const int n = pv.get_global_row_size();
     const int nb = in.nbands;
@@ -173,7 +177,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 s[dst] = sk.p[src];
             }
         }
-        if (h && links)
+        if (h && field > 0. && (in.static_hg() || handoff))
         {
             require_hg(TD_info::td_vel_op != nullptr && bool(TD_info::td_vel_op->fold_dipole),
                        "Missing static hybrid-gauge dipole operator.");
@@ -187,7 +191,10 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     h[pv.local2global_row(i) + static_cast<size_t>(n) * gcol] -= pot[i + static_cast<size_t>(j) * pv.nrow];
                 }
             }
-            links->add(k, h, s);
+            if (links)
+            {
+                links->add(k, h, s);
+            }
         }
         if (c)
         {
@@ -265,8 +272,8 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     {
         hg_fft::seed_orbitals(n, nb, nk, pull, push, transport_previous);
     }
-    // Retraction preserves column identity. Its diagonal energies are not a sorted spectrum.
-    if (!transport_previous && !handoff)
+    // Retraction and file restart preserve column identity. Their diagonal energies are not a sorted spectrum.
+    if (!transport_previous && !orbital_restart && !handoff)
     {
         elecstate::calculate_weights(st.ekb, st.wg, st.klist, st.eferm, st.f_en, st.nelec_spin, nb, st.skip_weights);
     }
@@ -1131,6 +1138,21 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     }
     }
     require_hg(conv_esolver, "Both residuals must converge with the refreshed Hamiltonian before force evaluation.");
+    if (!handoff)
+    {
+        std::vector<int> occ_per_k(nk, 0);
+        for (int k = 0; k < nk; ++k)
+        {
+            occ_per_k[k] = occupied[channels == 2 && k >= spatial_points ? 1 : 0];
+        }
+        // Complete S-orthogonal virtual complement; at E = 0 also canonicalize the occupied
+        // subspace so CalEDM::cal_edm reproduces the full gauge-invariant C_occ (C_occ^H H0 C_occ) C_occ^H.
+        hg_fft::finalize_orbitals(n, nb, occ_per_k, pull, push, field == 0.0);
+        if (field == 0.0)
+        {
+            elecstate::calEBand(st.ekb, st.wg, st.f_en);
+        }
+    }
     // Use native H here: the reported internal energy subtracts the dipole trace once.
     if (links)
     {
@@ -1180,28 +1202,31 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     }
     if (!handoff && !mesh.axes.empty())
     {
+        if (istep == 0)
+        {
+            for (auto &axis_strings : hg_berry_strings_)
+            {
+                axis_strings.clear();
+            }
+        }
         berryphase berry(&pv);
         berry.lcao_init(cell, gd, kv, orb_, 1);
         Vec reduced_electronic{};
         for (int a : mesh.axes)
         {
             int modulus = 0;
-            double phase = 0.0;
             berry.direction = a + 1;
             berry.set_kpoints(kv, a + 1);
-            berry.Berry_Phase(
-                cell, occupied[0], phase, modulus, pw_wfc->npwk_max, psi, pw_rho, pw_wfc, kv,
-                channels == 2 ? occupied[1] : -1);
+            const double phase = berry.unwrapped_hg_phase(
+                cell, in.nspin, occupied[0], channels == 2 ? occupied[1] : -1, modulus, pw_wfc->npwk_max, psi,
+                pw_rho, pw_wfc, kv, hg_berry_strings_[a]);
             require_hg(modulus == capacity && std::isfinite(phase), "Invalid Berry phase.");
             if (root)
             {
                 log << "HG_BERRY lattice_axis " << a + 1 << " electronic_phase " << phase << " modulus " << modulus
                     << std::endl;
             }
-            reduced_electronic[a] =
-                istep > 0 && !hg_previous_positions_.empty()
-                    ? hg_electronic_phase_[a] + std::remainder(phase - hg_electronic_phase_[a], double(modulus))
-                    : phase;
+            reduced_electronic[a] = phase;
         }
         if (in.static_hg())
         {

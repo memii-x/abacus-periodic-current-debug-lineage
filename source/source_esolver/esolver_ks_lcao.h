@@ -42,6 +42,8 @@ class ESolver_KS_LCAO : public ESolver_KS
 
     void runner(BaseCell& basecell, const int istep) override;
 
+    void finish_ionic_trial(UnitCell& ucell, int istep, bool accepted) override;
+
     double cal_energy() override;
 
     void cal_force(BaseCell& basecell, ModuleBase::matrix& force) override;
@@ -60,6 +62,15 @@ class ESolver_KS_LCAO : public ESolver_KS
     ModuleBase::Vector3<double> hg_ionic_phase_;
     ModuleBase::Vector3<double> hg_electronic_phase_;
     std::vector<ModuleBase::Vector3<double>> hg_previous_positions_;
+    std::vector<double> hg_berry_strings_[3];
+    bool hg_has_accepted_ionic_ = false;
+    std::vector<TK> hg_accepted_psi_;
+    ModuleBase::matrix hg_accepted_ekb_;
+    ModuleBase::matrix hg_accepted_wg_;
+    ModuleBase::Vector3<double> hg_accepted_ionic_phase_;
+    ModuleBase::Vector3<double> hg_accepted_electronic_phase_;
+    std::vector<ModuleBase::Vector3<double>> hg_accepted_positions_;
+    std::vector<double> hg_accepted_berry_strings_[3];
 
     void cal_force_with_views(BaseCell& basecell, ModuleBase::matrix& force,
         module_dm::Setup_DM<TK>& density, const psi::Psi<TK>* states,

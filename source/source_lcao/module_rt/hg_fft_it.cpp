@@ -298,6 +298,220 @@ void seed_orbitals(
     }
 }
 
+void finalize_orbitals(
+    int n,
+    int bands,
+    const std::vector<int> &occupied_per_k,
+    const Pull &pull,
+    const Push &push,
+    bool canonicalize_occ)
+{
+    int rank = 0;
+    int ranks = 1;
+    Parallel_Reduce::communicator_info(MPI_COMM_WORLD, ranks, rank);
+    const int nk = static_cast<int>(occupied_per_k.size());
+    const size_t nn = static_cast<size_t>(n) * n;
+    const size_t nb = static_cast<size_t>(n) * bands;
+    const size_t length = 2 * nn + nb;
+    if (bands < 1 || bands > n || length > static_cast<size_t>(std::numeric_limits<int>::max()))
+    {
+        fail("invalid finalize_orbitals matrix dimensions");
+    }
+    Matrix full(length);
+    Matrix c(nb);
+    std::vector<double> energies(bands, 0.0);
+    for (int k = 0; k < nk; ++k)
+    {
+        const int o = occupied_per_k[k];
+        if (o < 0 || o > bands)
+        {
+            fail("invalid occupied band count in finalize_orbitals");
+        }
+        const int owner = k % ranks;
+        std::fill(full.begin(), full.end(), zero);
+        pull(k, full.data(), full.data() + nn, full.data() + 2 * nn);
+        Parallel_Reduce::reduce_all(full.data(), static_cast<int>(full.size()));
+        std::fill(c.begin(), c.end(), zero);
+        std::fill(energies.begin(), energies.end(), 0.0);
+        if (rank == owner)
+        {
+            const Z *h = full.data();
+            const Z *s = full.data() + nn;
+            std::copy_n(full.data() + 2 * nn, nb, c.data());
+            if (o > 0)
+            {
+                retract(n, o, c.data(), s);
+                if (canonicalize_occ)
+                {
+                    Matrix hc = product(n, o, n, h, c.data());
+                    Matrix h_occ = product(o, o, n, c.data(), hc.data(), true);
+                    for (int j = 0; j < o; ++j)
+                    {
+                        for (int i = 0; i <= j; ++i)
+                        {
+                            const Z avg = 0.5 * (h_occ[i + static_cast<size_t>(j) * o]
+                                                 + std::conj(h_occ[j + static_cast<size_t>(i) * o]));
+                            h_occ[i + static_cast<size_t>(j) * o] = avg;
+                            h_occ[j + static_cast<size_t>(i) * o] = std::conj(avg);
+                        }
+                    }
+                    std::vector<double> evals(o, 0.0);
+                    if (LAPACKE_zheev(
+                            LAPACK_COL_MAJOR, 'V', 'U', o,
+                            reinterpret_cast<lapack_complex_double *>(h_occ.data()), o, evals.data())
+                        != 0)
+                    {
+                        fail("occupied subspace diagonalization failed in finalize_orbitals");
+                    }
+                    Matrix c_rot = product(n, o, o, c.data(), h_occ.data());
+                    std::copy_n(c_rot.data(), static_cast<size_t>(n) * o, c.data());
+                    std::copy_n(evals.data(), o, energies.data());
+                }
+            }
+            const int nv = bands - o;
+            if (nv > 0)
+            {
+                Z *c_virt = c.data() + static_cast<size_t>(n) * o;
+                Matrix sc_occ;
+                if (o > 0)
+                {
+                    sc_occ = product(n, o, n, s, c.data());
+                    for (int pass = 0; pass < 2; ++pass)
+                    {
+                        Matrix ov = product(o, nv, n, sc_occ.data(), c_virt, true);
+                        Matrix proj = product(n, nv, o, c.data(), ov.data());
+                        for (size_t i = 0; i < proj.size(); ++i)
+                        {
+                            c_virt[i] -= proj[i];
+                        }
+                    }
+                }
+                bool virt_ok = true;
+                {
+                    Matrix sc_virt = product(n, nv, n, s, c_virt);
+                    for (int j = 0; j < nv; ++j)
+                    {
+                        double norm2 = 0.0;
+                        for (int i = 0; i < n; ++i)
+                        {
+                            norm2 += std::real(std::conj(c_virt[i + static_cast<size_t>(n) * j])
+                                               * sc_virt[i + static_cast<size_t>(n) * j]);
+                        }
+                        if (!std::isfinite(norm2) || norm2 <= 1.0e-12)
+                        {
+                            virt_ok = false;
+                            break;
+                        }
+                    }
+                }
+                double v_err = 0.0;
+                if (virt_ok && !try_retract(n, nv, c_virt, s, v_err))
+                {
+                    virt_ok = false;
+                }
+                if (virt_ok && o > 0)
+                {
+                    Matrix cross = product(o, nv, n, sc_occ.data(), c_virt, true);
+                    for (size_t i = 0; i < cross.size(); ++i)
+                    {
+                        const double a = std::abs(cross[i]);
+                        if (!std::isfinite(a) || a > 1.0e-7)
+                        {
+                            virt_ok = false;
+                            break;
+                        }
+                    }
+                }
+                if (!virt_ok)
+                {
+                    // Rebuild S-orthogonal virtual complement from the generalized eigenbasis of Hermitian(H).
+                    Reference eig;
+                    eig.initialize(n, h, s);
+                    std::vector<int> order;
+                    order.reserve(n);
+                    for (int m = o; m < n; ++m)
+                    {
+                        order.push_back(m);
+                    }
+                    for (int m = 0; m < o; ++m)
+                    {
+                        order.push_back(m);
+                    }
+                    int filled = 0;
+                    for (int idx = 0; idx < n && filled < nv; ++idx)
+                    {
+                        const int m = order[idx];
+                        Matrix cand(eig.v.data() + static_cast<size_t>(n) * m,
+                                    eig.v.data() + static_cast<size_t>(n) * (m + 1));
+                        for (int pass = 0; pass < 2; ++pass)
+                        {
+                            if (o > 0)
+                            {
+                                Matrix ov_o = product(o, 1, n, sc_occ.data(), cand.data(), true);
+                                Matrix p_o = product(n, 1, o, c.data(), ov_o.data());
+                                for (int i = 0; i < n; ++i)
+                                {
+                                    cand[i] -= p_o[i];
+                                }
+                            }
+                            if (filled > 0)
+                            {
+                                Matrix sc_v = product(n, filled, n, s, c_virt);
+                                Matrix ov_v = product(filled, 1, n, sc_v.data(), cand.data(), true);
+                                Matrix p_v = product(n, 1, filled, c_virt, ov_v.data());
+                                for (int i = 0; i < n; ++i)
+                                {
+                                    cand[i] -= p_v[i];
+                                }
+                            }
+                        }
+                        Matrix s_cand = product(n, 1, n, s, cand.data());
+                        double norm2 = 0.0;
+                        for (int i = 0; i < n; ++i)
+                        {
+                            norm2 += std::real(std::conj(cand[i]) * s_cand[i]);
+                        }
+                        if (std::isfinite(norm2) && norm2 > 1.0e-12)
+                        {
+                            const double inv_norm = 1.0 / std::sqrt(norm2);
+                            for (int i = 0; i < n; ++i)
+                            {
+                                c_virt[i + static_cast<size_t>(n) * filled] = cand[i] * inv_norm;
+                            }
+                            ++filled;
+                        }
+                    }
+                    if (filled != nv)
+                    {
+                        fail("cannot construct S-orthogonal virtual complement in finalize_orbitals");
+                    }
+                    retract(n, nv, c_virt, s);
+                }
+                if (canonicalize_occ)
+                {
+                    Matrix hv = product(n, nv, n, h, c_virt);
+                    for (int j = 0; j < nv; ++j)
+                    {
+                        double e_val = 0.0;
+                        for (int i = 0; i < n; ++i)
+                        {
+                            e_val += std::real(std::conj(c_virt[i + static_cast<size_t>(n) * j])
+                                               * hv[i + static_cast<size_t>(n) * j]);
+                        }
+                        energies[o + j] = e_val;
+                    }
+                }
+            }
+        }
+        Parallel_Reduce::reduce_all(c.data(), static_cast<int>(nb));
+        if (canonicalize_occ)
+        {
+            Parallel_Reduce::reduce_all(energies.data(), bands);
+        }
+        push(k, c.data(), canonicalize_occ ? energies.data() : nullptr);
+    }
+}
+
 class StringFFT
 {
     DFTI_DESCRIPTOR_HANDLE handle = nullptr;
@@ -961,7 +1175,7 @@ bool Sweep::Data::try_propose(double step_size, const Push &push, double &max_or
                 c_trial[i] -= step_size * p_acc[i];
             }
             double err = 0.;
-            if (!try_retract(n, b, c_trial.data(), cached_s[slot].data(), err))
+            if (!try_retract(n, o, c_trial.data(), cached_s[slot].data(), err))
             {
                 local_fail = 1;
                 break;

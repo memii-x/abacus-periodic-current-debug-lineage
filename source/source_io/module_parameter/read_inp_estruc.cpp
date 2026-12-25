@@ -81,15 +81,14 @@ void ReadInput::item_elec_stru()
                 }
                 return;
             }
-            if (in.scf_algorithm == "hg_it"
-                && (in.basis_type != "lcao" || (in.esolver_type != "ksdft" && in.esolver_type != "tddft")))
+            if (in.scf_algorithm == "hg_it" && (in.basis_type != "lcao" || in.esolver_type != "ksdft"))
             {
-                ModuleBase::WARNING_QUIT("scf_algorithm", "HG imaginary time requires LCAO KS orbitals.");
+                ModuleBase::WARNING_QUIT("scf_algorithm",
+                    "Use scf_algorithm hg_it with esolver_type ksdft (LCAO) and hand off to tddft with scf_algorithm hg_rt.");
             }
-            if (in.scf_algorithm == "hg_it" && in.calculation != "scf" && in.calculation != "relax"
-                && in.calculation != "md")
+            if (in.scf_algorithm == "hg_it" && in.calculation != "scf" && in.calculation != "relax")
             {
-                ModuleBase::WARNING_QUIT("scf_algorithm", "HG-IT accepts scf, fixed-cell relax or md.");
+                ModuleBase::WARNING_QUIT("scf_algorithm", "HG-IT accepts scf or fixed-cell relax.");
             }
             if (in.static_hg() && (in.td_vext || in.td_stype != 0))
             {

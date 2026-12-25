@@ -77,6 +77,18 @@ class berryphase
                      const K_Vectors& kv,
                      int nbands_down);
 
+    double unwrapped_hg_phase(const UnitCell& ucell,
+                              int nspin,
+                              int nbands,
+                              int nbands_down,
+                              int& mod_elec_tot,
+                              const int npwx,
+                              const psi::Psi<std::complex<double>>* psi_in,
+                              const ModulePW::PW_Basis* rhopw,
+                              const ModulePW::PW_Basis_K* wfcpw,
+                              const K_Vectors& kv,
+                              std::vector<double>& string_phases);
+
     void Macroscopic_polarization(const UnitCell& ucell,
                                   const int npwx,
                                   const psi::Psi<double>* psi_in,

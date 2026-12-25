@@ -624,7 +624,7 @@ void Relax::move_cell_ions(UnitCell& ucell, const bool is_new_dir, std::ofstream
 
     // The static-field solver already projects forces with its certified magnetic
     // subgroup. The zero-field crystal group can rotate the field or mix fixed ions.
-    if (!inp_->shg_imag_time && ModuleSymmetry::Symmetry::symm_flag
+    if (!inp_->shg_imag_time && !inp_->static_hg() && ModuleSymmetry::Symmetry::symm_flag
         && ucell.symm.all_mbl && ucell.symm.nrotk > 0)
     {
         ucell.symm.symmetrize_vec3_nat(move_ion.data());

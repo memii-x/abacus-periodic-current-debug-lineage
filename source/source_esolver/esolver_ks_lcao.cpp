@@ -1,4 +1,5 @@
 #include "esolver_ks_lcao.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <sstream>
@@ -97,8 +98,8 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
       inp.lcao_dk, inp.lcao_dr, inp.lcao_rmax, ucell, two_center_bundle_, orb_);
 
     // Keep the grid Hamiltonian and its derivative on the same spline for
-    // static finite fields and their real-time seed reader.
-    if (inp.shg_imag_time)
+    // static finite fields and their real-time seed readers.
+    if (inp.shg_imag_time || inp.scf_algorithm == "hg_it" || inp.scf_algorithm == "hg_rt")
     {
         for (int it = 0; it < ucell.ntype; ++it)
         {
@@ -260,7 +261,7 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
         this->hg_geometry_.reset(new TD_info(&ucell, this->pv, this->orb_, 0));
         TD_info::td_vel_op = this->hg_geometry_.get();
         TD_info::td_vel_op->set_A_prop(0, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
-        if (this->inp_->cal_force)
+        if (this->inp_->cal_force && !this->inp_->static_hg())
         {
             this->hg_geometry_->calculate_grad_overlap(
                 this->pv, ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
@@ -844,6 +845,47 @@ template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::solve_hg(UnitCell&, int)
 {
     ModuleBase::WARNING_QUIT("HG-IT", "Requires the MPI/MKL complex-k LCAO build.");
+}
+
+template <typename TK, typename TR>
+void ESolver_KS_LCAO<TK, TR>::finish_ionic_trial(UnitCell&, const int, const bool accepted)
+{
+    if (!this->inp_ || !this->inp_->static_hg() || this->psi == nullptr || this->pelec == nullptr)
+    {
+        return;
+    }
+    const std::size_t total_psi = this->psi->size();
+    TK* psi_base = this->psi->get_pointer() - this->psi->get_psi_bias();
+    if (accepted)
+    {
+        this->hg_accepted_psi_.assign(psi_base, psi_base + total_psi);
+        this->hg_accepted_ekb_ = this->pelec->ekb;
+        this->hg_accepted_wg_ = this->pelec->wg;
+        this->hg_accepted_ionic_phase_ = this->hg_ionic_phase_;
+        this->hg_accepted_electronic_phase_ = this->hg_electronic_phase_;
+        this->hg_accepted_positions_ = this->hg_previous_positions_;
+        for (int a = 0; a < 3; ++a)
+        {
+            this->hg_accepted_berry_strings_[a] = this->hg_berry_strings_[a];
+        }
+        this->hg_has_accepted_ionic_ = true;
+    }
+    else if (this->hg_has_accepted_ionic_)
+    {
+        if (this->hg_accepted_psi_.size() == total_psi)
+        {
+            std::copy(this->hg_accepted_psi_.begin(), this->hg_accepted_psi_.end(), psi_base);
+        }
+        this->pelec->ekb = this->hg_accepted_ekb_;
+        this->pelec->wg = this->hg_accepted_wg_;
+        this->hg_ionic_phase_ = this->hg_accepted_ionic_phase_;
+        this->hg_electronic_phase_ = this->hg_accepted_electronic_phase_;
+        this->hg_previous_positions_ = this->hg_accepted_positions_;
+        for (int a = 0; a < 3; ++a)
+        {
+            this->hg_berry_strings_[a] = this->hg_accepted_berry_strings_[a];
+        }
+    }
 }
 
 template <typename TK, typename TR>

@@ -1,6 +1,7 @@
 #include "source_base/constants.h"
 #include "source_estate/module_pot/td_field_manager.h"
 #include "source_io/module_parameter/input_parameter.h"
+#include "source_io/module_restart/td_generation.h"
 #include "source_lcao/module_dftu/spinor_hubbard.h"
 #include "source_lcao/module_rt/hubbard_current.h"
 
@@ -264,5 +265,63 @@ TEST(HgMergeContractTest, DiscreteBerryLinkEnergyMatchesAnalyticGradient)
     }
     const double fd_deriv = (eval_energy(cl_p, cr_p) - eval_energy(cl_m, cr_m)) / (2.0 * eps);
     EXPECT_NEAR(analytic_deriv, fd_deriv, 1.0e-9);
+}
+
+TEST(HgMergeContractTest, FiniteFieldBfgsAndTdGenerationExclusion)
+{
+    Input_para inp;
+    inp.esolver_type = "ksdft";
+    inp.calculation = "relax";
+    inp.relax_method = {"bfgs", "2"};
+    EXPECT_FALSE(inp.uses_imag_time_bfgs());
+
+    inp.scf_algorithm = "hg_it";
+    EXPECT_TRUE(inp.uses_imag_time_bfgs());
+
+    inp.calculation = "scf";
+    EXPECT_FALSE(inp.uses_imag_time_bfgs());
+
+    inp.calculation = "relax";
+    inp.relax_method = {"cg", "2"};
+    EXPECT_FALSE(inp.uses_imag_time_bfgs());
+
+    Input_para rt_ord;
+    rt_ord.esolver_type = "tddft";
+    rt_ord.calculation = "md";
+    rt_ord.mdp.md_type = "nve";
+    rt_ord.mdp.md_restart = true;
+    rt_ord.td_stype = 2;
+    rt_ord.nspin = 1;
+    rt_ord.scf_algorithm = "diagonalization";
+    EXPECT_TRUE(ModuleIO::TDGeneration::ordinary(rt_ord));
+    rt_ord.scf_algorithm = "hg_rt";
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary(rt_ord));
+
+    Input_para rt_spinor;
+    rt_spinor.esolver_type = "tddft";
+    rt_spinor.calculation = "md";
+    rt_spinor.basis_type = "lcao";
+    rt_spinor.mdp.md_type = "nve";
+    rt_spinor.device = "cpu";
+    rt_spinor.precision = "double";
+    rt_spinor.gint_precision = "double";
+    rt_spinor.dft_functional = "pbe";
+    rt_spinor.nspin = 4;
+    rt_spinor.lspinorb = true;
+    rt_spinor.dft_plus_u = 0;
+    rt_spinor.td_stype = 2;
+    rt_spinor.propagator = 3;
+    rt_spinor.td_orthonormalize = true;
+    rt_spinor.td_orthonormalize_every = 1;
+    rt_spinor.symmetry = "-1";
+    rt_spinor.kpar = 1;
+    rt_spinor.bndpar = 1;
+    rt_spinor.smearing_method = "fixed";
+    rt_spinor.scf_algorithm = "diagonalization";
+    EXPECT_TRUE(ModuleIO::TDGeneration::ordinary_spinor(rt_spinor));
+    rt_spinor.scf_algorithm = "hg_rt";
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(rt_spinor));
+    rt_spinor.scf_algorithm = "hg_it";
+    EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(rt_spinor));
 }
 } // namespace
