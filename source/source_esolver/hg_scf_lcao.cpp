@@ -706,7 +706,8 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 const double armijo_rhs = accepted.enthalpy + 1.0e-4 * alpha * accepted.slope;
                 const bool within_roundoff = -alpha * accepted.slope <= 2.0 * energy_roundoff;
                 const bool residual_reduced = trial.residual < accepted.residual;
-                const bool stable_at_floor = orbital_converged && trial.residual <= in.hg_it_thr;
+                const bool stable_at_floor = orbital_converged
+                    && trial.residual <= std::min(in.hg_it_thr, std::max(1.05 * accepted.residual, 1.0e-12));
                 const bool tail_descent = stable_at_floor
                     || trial.residual <= (1.0 - 1.0e-4 * std::min(1.0, alpha)) * accepted.residual;
                 const bool tail_accepted = tail_descent && last_dF <= tail_energy_budget;
@@ -725,22 +726,19 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                             sweep[spin]->commit_accepted(spin_weights[spin], s_dot_s, s_dot_y, y_dot_y);
                         }
                     }
-                    next_step = std::min(1.0, 2.0 * alpha);
-                    if (residual_tail)
+                    constexpr double bb_step_max = 200.0;
+                    next_step = std::min(bb_step_max, 2.0 * alpha);
+                    const double curvature_scale = std::sqrt(std::max(0.0, s_dot_s * y_dot_y));
+                    if (s_dot_y > 1.0e-12 * curvature_scale && std::isfinite(s_dot_y))
                     {
-                        const double curvature_scale = std::sqrt(std::max(0.0, s_dot_s * y_dot_y));
-                        if (y_dot_y > 0.0 && s_dot_y > 1.0e-12 * curvature_scale)
+                        // Alternate long BB1 and conservative BB2 in the soft-mode tail
+                        // so stiff modes stay damped while soft magnetic/U modes converge rapidly.
+                        const bool use_bb2 = residual_tail && (niter % 2 == 0) && y_dot_y > 0.0;
+                        const double bb = use_bb2 ? (s_dot_y / y_dot_y) : (s_dot_s / s_dot_y);
+                        if (std::isfinite(bb) && bb > 0.0)
                         {
-                            next_step = std::max(1.0e-6, std::min(10.0, s_dot_y / y_dot_y));
+                            next_step = std::max(1.0e-6, std::min(bb_step_max, bb));
                         }
-                    }
-                    else if (s_dot_y > 1.0e-20 && std::isfinite(s_dot_y))
-                    {
-                        next_step = std::max(1.0e-6, std::min(10.0, s_dot_s / s_dot_y));
-                    }
-                    if (orbital_converged && trial.residual <= in.hg_it_thr)
-                    {
-                        next_step = std::min(next_step, alpha);
                     }
                     accepted = std::move(trial);
                     accepted_snap = capture_snapshot();
