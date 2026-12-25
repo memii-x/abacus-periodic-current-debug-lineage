@@ -261,11 +261,6 @@ void ESolver_KS_LCAO<TK, TR>::before_scf_with_density_symmetry(
         this->hg_geometry_.reset(new TD_info(&ucell, this->pv, this->orb_, 0));
         TD_info::td_vel_op = this->hg_geometry_.get();
         TD_info::td_vel_op->set_A_prop(0, ModuleBase::Vector3<double>(0.0, 0.0, 0.0));
-        if (this->inp_->cal_force && !this->inp_->static_hg())
-        {
-            this->hg_geometry_->calculate_grad_overlap(
-                this->pv, ucell, this->gd, this->orb_.cutoffs(), this->two_center_bundle_.overlap_orb.get());
-        }
     }
     if (this->p_hamilt == nullptr)
     {
@@ -724,10 +719,8 @@ void ESolver_KS_LCAO<TK, TR>::finish_lcao_trial(UnitCell& ucell, int istep, int&
 
     // 1) calculate the local occupation number matrix and energy correction in DFT+U
     const bool endpoint_onsite = this->inp_->esolver_type == "tddft"
-        && (this->inp_->td_fixed_sewing_frame || this->inp_->shg_imag_time
-            || (this->inp_->nspin == 4
-                && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt")))
-        && this->inp_->dft_plus_u == 1;
+        && (((this->inp_->td_fixed_sewing_frame || this->inp_->shg_imag_time) && this->inp_->dft_plus_u == 1)
+            || module_rt::zone_policy::hg_spinor_u(*this->inp_));
     if (!endpoint_onsite)
     {
         finish_dftu_lcao<TK>(conv_esolver, this->inp_->dft_plus_u, this->inp_->out_chg[0], this->dftu_.get(), ucell, dm_vec, this->kv, this->p_chgmix->get_mixing_beta(), hamilt_lcao, PARAM.globalv.global_out_dir, this->inp_->nspin, PARAM.globalv.npol, PARAM.globalv.gamma_only_local);

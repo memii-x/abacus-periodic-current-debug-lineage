@@ -24,6 +24,7 @@
 #endif
 #include "source_io/module_wf/hg_material_frame.h"
 #include "source_lcao/module_rt/link_gradient.h"
+#include "source_lcao/module_rt/zone_policy.h"
 
 #include <algorithm>
 #include <array>
@@ -97,9 +98,9 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         }
     }
     require_hg(
-        in.ks_solver == "scalapack_gvx" && in.kpar == 1 && in.bndpar == 1 && nk == kv.get_nkstot() && !in.gamma_only &&
-            in.device != "gpu",
-        "HG-IT requires the complex-k CPU ScaLAPACK layout in one k pool.");
+        (in.ks_solver == "scalapack_gvx" || in.ks_solver == "genelpa" || in.ks_solver == "elpa")
+            && in.kpar == 1 && in.bndpar == 1 && nk == kv.get_nkstot() && !in.gamma_only && in.device != "gpu",
+        "HG-IT requires a column-major complex-k CPU BLACS layout in one k pool.");
     require_hg(
         in.hg_it_step > 0 && std::isfinite(in.hg_it_step) && in.hg_it_thr > 0 && std::isfinite(in.hg_it_thr) &&
             in.scf_nmax > 0,
@@ -110,6 +111,9 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     require_hg(
         !in.dft_plus_u || !in.yukawa_potential,
         "HG ion forces use fixed Hubbard parameters; density-dependent Yukawa U requires a response force.");
+    require_hg(
+        !in.dft_plus_u || (in.occ_mat_ctrl == 0 && (handoff || !in.mixing_dftu)),
+        "HG-IT requires occ_mat_ctrl 0 and mixing_dftu 0.");
     require_hg(!in.sc_mag_switch, "HG ion forces do not include a constrained magnetic-moment functional.");
     const Vec applied = in.hg_field_cart();
     const double amplitude = applied.norm();
@@ -324,7 +328,12 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         exx_nao.exc->two_level_step = 1;
     }
 #endif
-    require_hg(hybrid || XC_Functional::get_func_type() <= 2, "Unsupported exchange-correlation force terms.");
+    require_hg(
+        hybrid
+            || module_rt::zone_policy::semilocal_operator(
+                XC_Functional::get_func_type(), hybrid, XC_Functional::get_ked_flag(),
+                XC_Functional::get_need_laplacian(), in.mixing_tau),
+        "Unsupported exchange-correlation force terms.");
     gint_precision_controller_.set_mode(in.gint_precision);
     gint_precision_controller_.reset_for_new_scf();
     gint_info_->set_exec_precision(gint_precision_controller_.current_precision());
@@ -533,7 +542,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     {
         // The incoming occupied manifold is immutable. Rebuild density, potential, U and
         // the stationarity residual, but never advance or re-fill the saved orbitals.
-        require_hg(orbital_restart && links && !hybrid && (!in.dft_plus_u || dftu.u_converged()),
+        require_hg(orbital_restart && (field == 0.0 || links) && !hybrid && (!in.dft_plus_u || dftu.u_converged()),
                    "hg_rt requires a full-mesh stationary seed and fixed interactions");
         const double r0 = step(sweep, false);
         if (root)

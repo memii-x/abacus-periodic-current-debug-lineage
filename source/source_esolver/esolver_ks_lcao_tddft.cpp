@@ -1002,8 +1002,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_rt_runner(UnitCell& ucell, const
                 append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
             }
             this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
-            if (this->inp_->nspin == 4 && this->inp_->dft_plus_u == 1
-                && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt"))
+            if (module_rt::zone_policy::hg_spinor_u(*this->inp_))
             {
                 this->dftu_->spinor_state.reset();
                 DFTU_LCAO::refresh_spinor(*this->dftu_, *this->dmat.dm, ucell.nat, state_phase);
@@ -1198,15 +1197,14 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::prepare_trial_input(
                          : this->inp_->scf_nmax;
     this->niter = this->maxniter;
     this->diag_ethr = this->inp_->pw_diag_thr;
-    if (this->inp_->nspin == 4 && this->inp_->dft_plus_u == 1
-        && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt")
+    if (module_rt::zone_policy::hg_spinor_u(*this->inp_)
         && this->totstep > 0 && estep == 0)
     {
         this->dftu_->spinor_state.reset();
         std::map<ModuleBase::Vector3<int>, std::complex<double>> state_phase;
         for (const auto* matrix : this->dmat.dm->get_dmr_vec())
         {
-            append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
+            append_state_phase(*matrix, ucell, td_field_manager_->A_left_ha(), state_phase);
         }
         DFTU_LCAO::refresh_spinor(*this->dftu_, *this->dmat.dm, ucell.nat, state_phase);
     }
@@ -2769,9 +2767,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::select_rt_interval(
     const bool supported_u = !input.dft_plus_u
         || module_rt::zone_policy::static_onsite_u(input.dft_plus_u, input.yukawa_potential,
                                                    input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
-    const bool spinor_hg_u_mixing_dmr = input.nspin == 4 && input.dft_plus_u == 1
-        && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt")
-        && input.mixing_restart > 0 && input.mixing_dmr;
+    const bool spinor_hg_u_mixing_dmr = module_rt::zone_policy::hg_spinor_u_mixing_dmr(input);
     const bool semilocal_zone = semilocal_xc && supported_u && !spinor_hg_u_mixing_dmr
         && !input.deepks_scf && !input.sc_mag_switch
         && !input.imp_sol && !input.rdmft && !input.cal_stress;
@@ -3526,8 +3522,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::commit_rt_endpoint(
 #endif
 
     const bool onsite_dftu = readers.onsite;
-    const bool hg_spinor_u = this->inp_->nspin == 4 && this->inp_->dft_plus_u == 1
-        && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt");
+    const bool hg_spinor_u = module_rt::zone_policy::hg_spinor_u(*this->inp_);
     route.mark(5);
     if (onsite_dftu || (hg_spinor_u && istep > 0))
     {
@@ -4532,8 +4527,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
                 append_state_phase(*matrix, ucell, td_field_manager_->A_state_ha(), state_phase);
             }
             this->dmat.dm->cal_dmr_td(state_phase, td_field_manager_->A_state_ha(), -1);
-            if (this->inp_->nspin == 4 && this->inp_->dft_plus_u == 1
-                && (this->inp_->scf_algorithm == "hg_it" || this->inp_->scf_algorithm == "hg_rt"))
+            if (module_rt::zone_policy::hg_spinor_u(*this->inp_))
             {
                 DFTU_LCAO::refresh_spinor(*this->dftu_, *this->dmat.dm, ucell.nat, state_phase);
             }

@@ -144,9 +144,8 @@ bool ZoneStep::automatic_readout(const Input_para& input, const ModuleBase::matr
     const bool supported_u = !input.dft_plus_u
         || zone_policy::static_onsite_u(input.dft_plus_u, input.yukawa_potential,
                                         input.uramping_eV, input.occ_mat_ctrl, input.mixing_dftu);
-    const bool spinor_hg_u = input.nspin == 4 && input.dft_plus_u == 1
-        && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt");
-    const bool spinor_hg_u_mixing_dmr = spinor_hg_u && input.mixing_restart > 0 && input.mixing_dmr;
+    const bool spinor_hg_u = zone_policy::hg_spinor_u(input);
+    const bool spinor_hg_u_mixing_dmr = zone_policy::hg_spinor_u_mixing_dmr(input);
     if (input.nspin == 4)
     {
         const bool spinor_basis = spinor_policy::spinor_wavefunction(input.nspin, input.lspinorb, input.noncolin);
@@ -227,9 +226,8 @@ bool available(const Request& facts, Frame frame)
     const bool supported_u = !in.dft_plus_u
         || zone_policy::static_onsite_u(in.dft_plus_u, in.yukawa_potential,
                                         in.uramping_eV, in.occ_mat_ctrl, in.mixing_dftu);
-    const bool spinor_hg_u = in.nspin == 4 && in.dft_plus_u == 1
-        && (in.scf_algorithm == "hg_it" || in.scf_algorithm == "hg_rt");
-    const bool spinor_hg_u_mixing_dmr = spinor_hg_u && in.mixing_restart > 0 && in.mixing_dmr;
+    const bool spinor_hg_u = zone_policy::hg_spinor_u(in);
+    const bool spinor_hg_u_mixing_dmr = zone_policy::hg_spinor_u_mixing_dmr(in);
     if (!facts.scalar)
     {
         const bool spinor_basis = spinor_policy::spinor_wavefunction(in.nspin, in.lspinorb, in.noncolin);
@@ -269,9 +267,8 @@ std::unique_ptr<ZoneStep> ZoneStep::request(ac::Result& owner, int step, const R
     const bool compatible = available(facts, frame);
     const bool allow_native = facts.scalar;
     // Legacy U, mixing_dmr-restarted spinor HG+U and DeePKS read DMK before accepted columns return.
-    const bool spinor_hg_u = input.nspin == 4 && input.dft_plus_u == 1
-        && (input.scf_algorithm == "hg_it" || input.scf_algorithm == "hg_rt");
-    const bool spinor_hg_u_mixing_dmr = spinor_hg_u && input.mixing_restart > 0 && input.mixing_dmr;
+    const bool spinor_hg_u = zone_policy::hg_spinor_u(input);
+    const bool spinor_hg_u_mixing_dmr = zone_policy::hg_spinor_u_mixing_dmr(input);
     const bool needs_trial_dmk = (input.dft_plus_u == 2 && input.occ_mat_ctrl != 2)
         || spinor_hg_u_mixing_dmr || input.deepks_scf;
     const auto& options = facts.options;

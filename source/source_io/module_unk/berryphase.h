@@ -66,17 +66,6 @@ class berryphase
                      const ModulePW::PW_Basis_K* wfcpw,
                      const K_Vectors& kv);
 
-    void Berry_Phase(const UnitCell& ucell,
-                     int nbands,
-                     double& pdl_elec_tot,
-                     int& mod_elec_tot,
-                     const int npwx,
-                     const psi::Psi<std::complex<double>>* psi_in,
-                     const ModulePW::PW_Basis* rhopw,
-                     const ModulePW::PW_Basis_K* wfcpw,
-                     const K_Vectors& kv,
-                     int nbands_down);
-
     double unwrapped_hg_phase(const UnitCell& ucell,
                               int nspin,
                               int nbands,

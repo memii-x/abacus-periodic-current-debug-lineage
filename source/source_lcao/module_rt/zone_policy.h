@@ -69,6 +69,19 @@ inline bool static_onsite_u(int dft_plus_u, bool yukawa, double uramping_eV,
         && occ_mat_ctrl == 0 && !mixing_dftu;
 }
 
+template<class Input>
+bool hg_spinor_u(const Input& in)
+{
+    return in.nspin == 4 && in.dft_plus_u == 1
+        && (in.scf_algorithm == "hg_it" || in.scf_algorithm == "hg_rt");
+}
+
+template<class Input>
+bool hg_spinor_u_mixing_dmr(const Input& in)
+{
+    return hg_spinor_u(in) && in.mixing_restart > 0 && in.mixing_dmr;
+}
+
 Decision select(const int (&votes)[Count]);
 inline bool automatic()
 {

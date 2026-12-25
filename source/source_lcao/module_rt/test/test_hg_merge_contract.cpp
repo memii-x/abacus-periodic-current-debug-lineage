@@ -4,6 +4,7 @@
 #include "source_io/module_restart/td_generation.h"
 #include "source_lcao/module_dftu/spinor_hubbard.h"
 #include "source_lcao/module_rt/hubbard_current.h"
+#include "source_lcao/module_rt/zone_policy.h"
 
 #include <gtest/gtest.h>
 
@@ -323,5 +324,16 @@ TEST(HgMergeContractTest, FiniteFieldBfgsAndTdGenerationExclusion)
     EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(rt_spinor));
     rt_spinor.scf_algorithm = "hg_it";
     EXPECT_FALSE(ModuleIO::TDGeneration::ordinary_spinor(rt_spinor));
+
+    rt_spinor.dft_plus_u = 1;
+    rt_spinor.scf_algorithm = "hg_rt";
+    EXPECT_TRUE(module_rt::zone_policy::hg_spinor_u(rt_spinor));
+    EXPECT_FALSE(module_rt::zone_policy::hg_spinor_u_mixing_dmr(rt_spinor));
+    rt_spinor.mixing_restart = 1e-3;
+    rt_spinor.mixing_dmr = true;
+    EXPECT_TRUE(module_rt::zone_policy::hg_spinor_u_mixing_dmr(rt_spinor));
+    rt_spinor.scf_algorithm = "diagonalization";
+    EXPECT_FALSE(module_rt::zone_policy::hg_spinor_u(rt_spinor));
+    EXPECT_FALSE(module_rt::zone_policy::hg_spinor_u_mixing_dmr(rt_spinor));
 }
 } // namespace
