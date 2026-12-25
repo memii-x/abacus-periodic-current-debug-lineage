@@ -824,7 +824,12 @@ GradientInfo Sweep::Data::evaluate_gradient(
     double sums[2] = {local_slope, local_band};
     Parallel_Reduce::reduce_all(sums, 2);
     Parallel_Reduce::reduce_all(ekb_out.data(), static_cast<int>(ekb_out.size()));
-    return {max_residual, sums[0], sums[1], max_step_norm};
+    GradientInfo info;
+    info.residual = max_residual;
+    info.slope = sums[0];
+    info.band_energy = sums[1];
+    info.step_norm = max_step_norm;
+    return info;
 }
 
 void Sweep::Data::commit_initial()
