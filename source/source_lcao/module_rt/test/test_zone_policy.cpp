@@ -70,6 +70,7 @@ void check_density_checkpoint()
         std::string dft_functional = "pbe";
         std::string symmetry = "-1";
         std::string smearing_method = "fixed";
+        std::string scf_algorithm = "diagonalization";
         int nspin = 1;
         int td_stype = 2;
         int kpar = 1;
@@ -93,6 +94,9 @@ void check_density_checkpoint()
         int td_orthonormalize_every = 1;
     } input;
     assert(density_checkpoint(input));
+    input.scf_algorithm = "imag_time";
+    assert(!density_checkpoint(input));
+    input.scf_algorithm = "diagonalization";
     assert(spatial_layout(input) == automatic());
     assert(scalar_endpoint(input, false, false));
     for (const char* name : {"PBE", "pbesol", "PBEsol", "lda", "pz", "pwlda"})
