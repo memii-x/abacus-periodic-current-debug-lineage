@@ -73,10 +73,10 @@ void ReadInput::item_elec_stru()
                     || in.init_wfc != "file" || in.init_wfc_file_format != "binary"
                     || in.td_stype != 2 || in.init_vecpot_file || in.mdp.md_restart
                     || in.gint_precision != "double"
-                    || in.propagator != 3 || in.symmetry != "-1" || !in.fixed_atoms
+                    || in.propagator != 3 || in.symmetry != "-1"
                     || in.td_fixed_sewing_frame || in.td_kpoint_symmetry || in.td_sewing_diagnostics)
                 {
-                    ModuleBase::WARNING_QUIT("scf_algorithm", "imag_time with esolver_type tddft requires fresh full-mesh fixed-ion (fixed_atoms 1) LCAO MD, "
+                    ModuleBase::WARNING_QUIT("scf_algorithm", "imag_time with esolver_type tddft requires fresh full-mesh LCAO MD, "
                         "binary file orbitals, double precision, symmetry -1, td_stype 2, CN (propagator 3) and a matching static_efield.");
                 }
                 return;

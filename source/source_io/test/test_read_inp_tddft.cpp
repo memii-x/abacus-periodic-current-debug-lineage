@@ -774,7 +774,7 @@ TEST(ReadInpTDDFT, UnifiedImagTimeParametersValidation)
             EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
             input.scf_algorithm = "hg_rt";
             EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
-            // Valid tddft handoff under scf_algorithm = imag_time.
+            // Valid tddft handoff under scf_algorithm = imag_time (both fixed-ion and moving-ion).
             input.scf_algorithm = "imag_time";
             input.esolver_type = "tddft";
             input.calculation = "md";
@@ -786,6 +786,9 @@ TEST(ReadInpTDDFT, UnifiedImagTimeParametersValidation)
             input.symmetry = "-1";
             input.fixed_atoms = true;
             item.check_value(item, parameters);
+            input.fixed_atoms = false;
+            item.check_value(item, parameters);
+            input.fixed_atoms = true;
             // Restore static defaults for subsequent checks.
             input.esolver_type = "ksdft";
             input.calculation = "scf";
