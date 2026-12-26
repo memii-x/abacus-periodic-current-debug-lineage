@@ -137,6 +137,64 @@ std::vector<ModuleBase::Vector3<double>> rt_field_profile_directions(const Input
     return nonzero_directions;
 }
 
+bool preserves_forward_wilson_strings(
+    const UnitCell& cell,
+    const ModuleBase::Matrix3& direct_op,
+    const ModuleBase::Vector3<double>& static_field,
+    const double tol)
+{
+    const double norm = static_field.norm();
+    if (norm <= 0.0)
+    {
+        return true;
+    }
+    const ModuleBase::Vector3<double> unit = static_field / norm;
+    const ModuleBase::Vector3<double> lattice[3] = {cell.a1, cell.a2, cell.a3};
+    bool active[3] = {false, false, false};
+    int active_count = 0;
+    for (int a = 0; a < 3; ++a)
+    {
+        if (std::abs(lattice[a] * unit) > 1e-13 * lattice[a].norm())
+        {
+            active[a] = true;
+            ++active_count;
+        }
+    }
+    if (active_count == 0)
+    {
+        return true;
+    }
+    const ModuleBase::Matrix3 reciprocal = direct_op.Inverse().Transpose();
+    const ModuleBase::Vector3<double> basis[3] = {
+        ModuleBase::Vector3<double>(1.0, 0.0, 0.0),
+        ModuleBase::Vector3<double>(0.0, 1.0, 0.0),
+        ModuleBase::Vector3<double>(0.0, 0.0, 1.0)};
+    // First-order finite-field Wilson links are covariant only under operations
+    // mapping every active forward string +b_a to a forward active string +b_b.
+    for (int a = 0; a < 3; ++a)
+    {
+        if (!active[a])
+        {
+            continue;
+        }
+        const ModuleBase::Vector3<double> mapped = basis[a] * reciprocal;
+        bool matched = false;
+        for (int b = 0; b < 3; ++b)
+        {
+            if (active[b] && (mapped - basis[b]).norm() <= tol)
+            {
+                matched = true;
+                break;
+            }
+        }
+        if (!matched)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 }
 
 std::vector<int> select_rt_field_operations(const UnitCell& cell,const Input_para& input)
@@ -163,14 +221,34 @@ std::vector<int> select_rt_field_operations(const UnitCell& cell,const Input_par
     const std::vector<ModuleBase::Matrix3> direct(cell.symm.gmatrix,cell.symm.gmatrix+cell.symm.nrotk);
     const std::vector<ModuleBase::Vector3<double>> fields = rt_field_profile_directions(input);
     if (fields.empty()) { throw std::invalid_argument("RT field amplitudes define no nonzero direction"); }
+    std::vector<int> selected;
     if (input.td_fixed_sewing_frame)
     {
         const std::vector<ModuleBase::Vector3<double>> translations(cell.symm.gtrans,cell.symm.gtrans+cell.symm.nrotk);
-        return ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
+        selected = ModuleSymmetry::FieldSymmetry::complete_unitary_operation_indices(
             direct,translations,cell.latvec,positions,types,atom_maps,fields,input.symmetry_prec);
     }
-    return ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
-        direct,cell.latvec,positions,atom_maps,fields,input.symmetry_prec);
+    else
+    {
+        selected = ModuleSymmetry::FieldSymmetry::static_unitary_operation_indices(
+            direct,cell.latvec,positions,atom_maps,fields,input.symmetry_prec);
+    }
+    const ModuleBase::Vector3<double> static_field = input.static_efield_cart();
+    if (input.rt_imag_time() && input.imag_time_method == "wilson" && static_field.norm() > 0.0)
+    {
+        std::vector<int> forward_ops;
+        forward_ops.reserve(selected.size());
+        for (const int op : selected)
+        {
+            if (preserves_forward_wilson_strings(cell, direct[static_cast<std::size_t>(op)],
+                                                 static_field, input.symmetry_prec))
+            {
+                forward_ops.push_back(op);
+            }
+        }
+        return forward_ops;
+    }
+    return selected;
 }
 
 }

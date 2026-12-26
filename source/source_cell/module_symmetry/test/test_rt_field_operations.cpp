@@ -230,6 +230,26 @@ TEST(RtFieldOperationsTest, FixedSewingFrameRetainsGlideUnderStaticEfieldAlone)
     const std::vector<int> complete_ops = ModuleSymmetry::select_rt_field_operations(diamond.cell, input);
     EXPECT_EQ(complete_ops.size(), 8U);
     expect_all_ops_preserve_field(diamond.cell, complete_ops, ModuleBase::Vector3<double>(0.0, 0.0, 1.0));
+
+    // Finite-field Wilson imag_time handoff restricts oblique primitive-cell RT ops to
+    // the 4 forward-string ops, while zero-static-field RT retains all 8 C4v ops.
+    Input_para wilson_handoff = input;
+    wilson_handoff.esolver_type = "tddft";
+    wilson_handoff.scf_algorithm = "imag_time";
+    wilson_handoff.imag_time_method = "wilson";
+    const std::vector<int> forward_ops = ModuleSymmetry::select_rt_field_operations(diamond.cell, wilson_handoff);
+    EXPECT_EQ(forward_ops.size(), 4U);
+    expect_all_ops_preserve_field(diamond.cell, forward_ops, ModuleBase::Vector3<double>(0.0, 0.0, 1.0));
+
+    Input_para zero_static_handoff = wilson_handoff;
+    zero_static_handoff.static_efield = {0.0, 0.0, 0.0};
+    zero_static_handoff.td_vext = true;
+    zero_static_handoff.td_ttype = {0};
+    zero_static_handoff.td_vext_dire = {3};
+    zero_static_handoff.td_gauss_amp = {0.1};
+    const std::vector<int> zero_static_ops
+        = ModuleSymmetry::select_rt_field_operations(diamond.cell, zero_static_handoff);
+    EXPECT_EQ(zero_static_ops.size(), 8U);
 }
 
 TEST(RtFieldOperationsTest, RejectsEmptyOrNonFiniteFieldConfiguration)
