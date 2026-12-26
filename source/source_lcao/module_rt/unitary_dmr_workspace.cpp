@@ -238,7 +238,7 @@ std::unique_ptr<UnitaryFullState> UnitaryDmrWorkspace<TR>::try_accept_retained(
     // A candidate is single-use, including mismatches. Never let a rank enter
     // the owning restoration while peers are transferring the streamed state.
     auto saved = std::move(trial.retained_);
-    int miss = !saved || nspin_ != 1 || endpoint.source_version == 0
+    int miss = !saved || (nspin_ != 1 && nspin_ != 4) || endpoint.source_version == 0
         || saved->previous_version != endpoint.source_version - 1
         || source.weights.nc != coefficients.get_global_col_size()
         || coefficients.get_global_row_size() != layout.get_global_row_size()

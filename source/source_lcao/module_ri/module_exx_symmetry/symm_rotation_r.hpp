@@ -83,30 +83,83 @@ namespace ModuleSymmetry
         ModuleBase::TITLE("Symmetry_rotation", "restore_HR");
         ModuleBase::timer::start("Symmetry_rotation", "restore_HR");
         std::map<int, std::map<std::pair<int, TC>, RI::Tensor<Tdata>>> HR_full;
-        // irreducile-to-full map ver.
-        for (auto& tmp1 : HR_irreducible)
+        // Precompute T(atom_type, isym) once serially (also warming rotmat_Slm_tensor_)
+        // and flatten all (irapR, isym, apR) rotations for lock-free OpenMP execution.
+        struct RestoreTask
         {
-            const int& irap1 = tmp1.first;
-            for (auto& tmp2 : tmp1.second)
+            const RI::Tensor<Tdata>* src;
+            const RI::Tensor<Tdata>* T1;
+            const RI::Tensor<Tdata>* T2;
+            int ap1;
+            int ap2;
+            TC R;
+        };
+        std::map<std::pair<int, int>, RI::Tensor<Tdata>> T_cache;
+        const auto get_T = [&](const int it, const int isym) -> const RI::Tensor<Tdata>* {
+            const std::pair<int, int> key(it, isym);
+            auto it_t = T_cache.find(key);
+            if (it_t == T_cache.end())
             {
-                const int& irap2 = tmp2.first.first;
-                const Tap& irap = { irap1, irap2 };
+                it_t = T_cache.emplace(key, this->set_rotation_matrix<Tdata>(atoms[it], isym)).first;
+            }
+            return &it_t->second;
+        };
+        std::vector<RestoreTask> tasks;
+        for (const auto& tmp1 : HR_irreducible)
+        {
+            const int irap1 = tmp1.first;
+            const int it1 = st.iat2it[irap1];
+            for (const auto& tmp2 : tmp1.second)
+            {
+                const int irap2 = tmp2.first.first;
+                const int it2 = st.iat2it[irap2];
+                const Tap irap = { irap1, irap2 };
                 const TC& irR = tmp2.first.second;
-                const TapR& irapR = { irap, irR };
-                if (this->irs_.sector_stars_.find(irapR) != this->irs_.sector_stars_.end())
+                const TapR irapR = { irap, irR };
+                const auto star_it = this->irs_.sector_stars_.find(irapR);
+                if (star_it != this->irs_.sector_stars_.end())
                 {
-                    for (auto& isym_apR : this->irs_.sector_stars_.at(irapR))
+                    assert(tmp2.second.shape[0] == static_cast<size_t>(atoms[it1].nw));
+                    assert(tmp2.second.shape[1] == static_cast<size_t>(atoms[it2].nw));
+                    for (const auto& isym_apR : star_it->second)
                     {
-                        const int& isym = isym_apR.first;
+                        const int isym = isym_apR.first;
                         const TapR& apR = isym_apR.second;
-                        const int& ap1 = apR.first.first;
-                        const int& ap2 = apR.first.second;
-                        const TC& R = apR.second;
-                        HR_full[ap1][{ap2, R}] = rotate_atompair_serial(tmp2.second, isym, atoms[st.iat2it[irap1]], atoms[st.iat2it[irap2]], mode);
+                        const RI::Tensor<Tdata>* T1 = get_T(it1, isym);
+                        const RI::Tensor<Tdata>* T2 = (it1 == it2) ? T1 : get_T(it2, isym);
+                        tasks.push_back(RestoreTask{&tmp2.second, T1, T2, apR.first.first, apR.first.second, apR.second});
                     }
                 }
-                else { std::cout << "Warning: not found: irreducible atom pair =(" << irap1 << "," << irap2 << "), irR=(" << irR[0] << "," << irR[1] << "," << irR[2] << ")\n";}
+                else
+                {
+                    std::cout << "Warning: not found: irreducible atom pair =(" << irap1 << "," << irap2
+                              << "), irR=(" << irR[0] << "," << irR[1] << "," << irR[2] << ")\n";
+                }
             }
+        }
+        std::vector<RI::Tensor<Tdata>> rotated(tasks.size());
+        const std::size_t ntasks = tasks.size();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if (ntasks > 1)
+#endif
+        for (std::size_t idx = 0; idx < ntasks; ++idx)
+        {
+            const RestoreTask& task = tasks[idx];
+            RI::Tensor<Tdata> TAT(task.src->shape);
+            if (mode == 'H')
+            {
+                RI::Sym::T1_HR_T2(TAT.ptr(), task.src->ptr(), *task.T1, *task.T2);
+            }
+            else
+            {
+                RI::Sym::T1_DR_T2(TAT.ptr(), task.src->ptr(), *task.T1, *task.T2);
+            }
+            rotated[idx] = std::move(TAT);
+        }
+        for (std::size_t idx = 0; idx < ntasks; ++idx)
+        {
+            const RestoreTask& task = tasks[idx];
+            HR_full[task.ap1][{task.ap2, task.R}] = std::move(rotated[idx]);
         }
         // full-to-irreducible map ver. (problematic in parallel)
         // openmp slows down this for loop, why?
@@ -190,90 +243,156 @@ namespace ModuleSymmetry
             }
         }
 
-        for (auto& k1 : ir_keys)
+        struct SpinorRestoreTask
         {
-            const int& irap1 = k1.first;
-            for (auto& a2R : k1.second)
+            std::size_t ir_idx;
+            int isym;
+            const RI::Tensor<Tdata>* T1;
+            const RI::Tensor<Tdata>* T2;
+            int ap1;
+            int ap2;
+            TC R;
+            size_t nw1;
+            size_t nw2;
+        };
+        std::map<std::pair<int, int>, RI::Tensor<Tdata>> T_cache;
+        const auto get_T = [&](const int it, const int isym) -> const RI::Tensor<Tdata>* {
+            const std::pair<int, int> key(it, isym);
+            auto it_t = T_cache.find(key);
+            if (it_t == T_cache.end())
             {
-                const int& irap2 = a2R.first;
+                it_t = T_cache.emplace(key, this->set_rotation_matrix<Tdata>(atoms[it], isym)).first;
+            }
+            return &it_t->second;
+        };
+        std::vector<std::array<RI::Tensor<Tdata>, 4>> ir_blocks;
+        std::vector<SpinorRestoreTask> tasks;
+        for (const auto& k1 : ir_keys)
+        {
+            const int irap1 = k1.first;
+            const int it1 = st.iat2it[irap1];
+            const Atom& a1 = atoms[it1];
+            for (const auto& a2R : k1.second)
+            {
+                const int irap2 = a2R.first;
+                const int it2 = st.iat2it[irap2];
                 const TC& irR = a2R.second;
                 const TapR irapR = { { irap1, irap2 }, irR };
-                if (this->irs_.sector_stars_.find(irapR) == this->irs_.sector_stars_.end())
+                const auto star_it = this->irs_.sector_stars_.find(irapR);
+                if (star_it == this->irs_.sector_stars_.end())
                 {
-                    std::cout << "Warning: not found: irreducible atom pair =(" << irap1 << "," << irap2 << "), irR=(" << irR[0] << "," << irR[1] << "," << irR[2] << ")\n";
+                    std::cout << "Warning: not found: irreducible atom pair =(" << irap1 << "," << irap2
+                              << "), irR=(" << irR[0] << "," << irR[1] << "," << irR[2] << ")\n";
                     continue;
                 }
-                const Atom& a1 = atoms[st.iat2it[irap1]];
-                const Atom& a2 = atoms[st.iat2it[irap2]];
+                const Atom& a2 = atoms[it2];
+                const size_t nw1 = static_cast<size_t>(a1.nw);
+                const size_t nw2 = static_cast<size_t>(a2.nw);
                 // gather the 4 irreducible spin-channel blocks (zero-filled when absent)
                 std::array<RI::Tensor<Tdata>, 4> Hir;
-                for (int is = 0;is < 4;++is)
+                for (int is = 0; is < 4; ++is)
                 {
                     const auto& chan = HR_irreducible_soc[is];
-                    auto it1 = chan.find(irap1);
-                    if (it1 != chan.end())
+                    auto it_a = chan.find(irap1);
+                    if (it_a != chan.end())
                     {
-                        auto it2 = it1->second.find({ irap2, irR });
-                        if (it2 != it1->second.end()) { Hir[is] = it2->second; }
+                        auto it_b = it_a->second.find({ irap2, irR });
+                        if (it_b != it_a->second.end()) { Hir[is] = it_b->second; }
                     }
-                    if (Hir[is].empty()) { Hir[is] = RI::Tensor<Tdata>({ static_cast<size_t>(a1.nw), static_cast<size_t>(a2.nw) }); }
+                    if (Hir[is].empty()) { Hir[is] = RI::Tensor<Tdata>({ nw1, nw2 }); }
                 }
-                for (auto& isym_apR : this->irs_.sector_stars_.at(irapR))
+                const std::size_t ir_idx = ir_blocks.size();
+                ir_blocks.push_back(std::move(Hir));
+                for (const auto& isym_apR : star_it->second)
                 {
-                    const int& isym = isym_apR.first;
+                    const int isym = isym_apR.first;
                     const TapR& apR = isym_apR.second;
-                    const int& ap1 = apR.first.first;
-                    const int& ap2 = apR.first.second;
-                    const TC& R = apR.second;
-                    // step 1: orbital rotation of each spin channel independently
-                    std::array<RI::Tensor<Tdata>, 4> G;
-                    for (int is = 0;is < 4;++is) { G[is] = this->rotate_atompair_serial(Hir[is], isym, a1, a2, mode); }
-                    // step 2: SU(2) spin mixing of the 4 rotated channels into the output channels
-                    const SpinRotation::Su2& U = this->spin_U_[isym];
-                    std::array<RI::Tensor<Tdata>, 4> Hout_ch;
-                    for (int a = 0;a < 2;++a) {
-                        for (int b = 0;b < 2;++b)
-                        {
-                            RI::Tensor<Tdata> Hout({ static_cast<size_t>(a1.nw), static_cast<size_t>(a2.nw) });
-                            for (int c = 0;c < 2;++c) {
-                                for (int d = 0;d < 2;++d)
-                                {
-                                    const std::complex<double> coeff = (mode == 'H')
-                                        ? std::conj(U[c * 2 + a]) * U[d * 2 + b]
-                                        : U[c * 2 + a] * std::conj(U[d * 2 + b]);
-                                    Hout += RI::Global_Func::convert<Tdata>(coeff) * G[c * 2 + d];
-                                }
-                            }
-                            Hout_ch[a * 2 + b] = Hout;
-                        }
-                    }
-                    // step 3 (antiunitary elements of the Shubnikov group): apply time reversal
-                    // sigma_y (.)^* sigma_y, i.e. the channel remap documented above.
-                    if (isym >= this->nsym_)
-                    {
-                        // NOTE: antiunitary elements only ever exist for nspin=4 (nrotk_anti is 0 otherwise), where Tdata is complex. 
-                        // conj_elem() is the identity for a
-                        // real Tdata, so this branch must not be reached with one -- it would
-                        // silently degrade into a bare channel swap.
-                        static const int src[4] = { 3, 2, 1, 0 };   // 00<-11, 01<-10, 10<-01, 11<-00
-                        static const bool neg[4] = { false, true, true, false };
-                        std::array<RI::Tensor<Tdata>, 4> Y = Hout_ch;
-                        for (int is = 0;is < 4;++is)
-                        {
-                            const RI::Tensor<Tdata>& s = Y[src[is]];
-                            RI::Tensor<Tdata> t({ static_cast<size_t>(a1.nw), static_cast<size_t>(a2.nw) });
-                            for (size_t i = 0;i < t.shape[0];++i) {
-                                for (size_t j = 0;j < t.shape[1];++j)
-                                {
-                                    const Tdata v = ModuleSymmetry::conj_elem(s(i, j));
-                                    t(i, j) = neg[is] ? -v : v;
-                                }
-                            }
-                            Hout_ch[is] = t;
-                        }
-                    }
-                    for (int is = 0;is < 4;++is) { HR_full[is][ap1][{ap2, R}] = Hout_ch[is]; }
+                    const RI::Tensor<Tdata>* T1 = get_T(it1, isym);
+                    const RI::Tensor<Tdata>* T2 = (it1 == it2) ? T1 : get_T(it2, isym);
+                    tasks.push_back(SpinorRestoreTask{
+                        ir_idx, isym, T1, T2, apR.first.first, apR.first.second, apR.second, nw1, nw2});
                 }
+            }
+        }
+        std::vector<std::array<RI::Tensor<Tdata>, 4>> rotated(tasks.size());
+        const std::size_t ntasks = tasks.size();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if (ntasks > 1)
+#endif
+        for (std::size_t idx = 0; idx < ntasks; ++idx)
+        {
+            const SpinorRestoreTask& task = tasks[idx];
+            const std::array<RI::Tensor<Tdata>, 4>& Hir = ir_blocks[task.ir_idx];
+            const size_t total = task.nw1 * task.nw2;
+            // step 1: orbital rotation of each spin channel independently using cached T1/T2
+            std::array<RI::Tensor<Tdata>, 4> G;
+            for (int is = 0; is < 4; ++is)
+            {
+                G[is] = RI::Tensor<Tdata>({ task.nw1, task.nw2 });
+                if (mode == 'H')
+                {
+                    RI::Sym::T1_HR_T2(G[is].ptr(), Hir[is].ptr(), *task.T1, *task.T2);
+                }
+                else
+                {
+                    RI::Sym::T1_DR_T2(G[is].ptr(), Hir[is].ptr(), *task.T1, *task.T2);
+                }
+            }
+            // step 2: SU(2) spin mixing of the 4 rotated channels into the output channels
+            const SpinRotation::Su2& U = this->spin_U_[task.isym];
+            std::array<RI::Tensor<Tdata>, 4> Hout_ch;
+            for (int a = 0; a < 2; ++a)
+            {
+                for (int b = 0; b < 2; ++b)
+                {
+                    RI::Tensor<Tdata> Hout({ task.nw1, task.nw2 });
+                    Tdata* out_ptr = Hout.ptr();
+                    for (int c = 0; c < 2; ++c)
+                    {
+                        for (int d = 0; d < 2; ++d)
+                        {
+                            const std::complex<double> coeff = (mode == 'H')
+                                ? std::conj(U[c * 2 + a]) * U[d * 2 + b]
+                                : U[c * 2 + a] * std::conj(U[d * 2 + b]);
+                            const Tdata weight = RI::Global_Func::convert<Tdata>(coeff);
+                            const Tdata* g_ptr = G[c * 2 + d].ptr();
+                            for (size_t elem = 0; elem < total; ++elem)
+                            {
+                                out_ptr[elem] += weight * g_ptr[elem];
+                            }
+                        }
+                    }
+                    Hout_ch[a * 2 + b] = std::move(Hout);
+                }
+            }
+            // step 3 (antiunitary elements of the Shubnikov group): apply time reversal
+            // sigma_y (.)^* sigma_y, i.e. the channel remap documented above.
+            if (task.isym >= this->nsym_)
+            {
+                static const int src[4] = { 3, 2, 1, 0 };   // 00<-11, 01<-10, 10<-01, 11<-00
+                static const bool neg[4] = { false, true, true, false };
+                std::array<RI::Tensor<Tdata>, 4> Y = Hout_ch;
+                for (int is = 0; is < 4; ++is)
+                {
+                    const Tdata* s_ptr = Y[src[is]].ptr();
+                    RI::Tensor<Tdata> t({ task.nw1, task.nw2 });
+                    Tdata* t_ptr = t.ptr();
+                    for (size_t elem = 0; elem < total; ++elem)
+                    {
+                        const Tdata v = ModuleSymmetry::conj_elem(s_ptr[elem]);
+                        t_ptr[elem] = neg[is] ? -v : v;
+                    }
+                    Hout_ch[is] = std::move(t);
+                }
+            }
+            rotated[idx] = std::move(Hout_ch);
+        }
+        for (std::size_t idx = 0; idx < ntasks; ++idx)
+        {
+            const SpinorRestoreTask& task = tasks[idx];
+            for (int is = 0; is < 4; ++is)
+            {
+                HR_full[is][task.ap1][{task.ap2, task.R}] = std::move(rotated[idx][is]);
             }
         }
         ModuleBase::timer::end("Symmetry_rotation", "restore_HR_nspin4");

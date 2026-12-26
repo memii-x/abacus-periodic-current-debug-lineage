@@ -26,6 +26,8 @@
 #include <omp.h>
 #endif
 
+inline double scalar_conj(const double v) { return v; }
+inline std::complex<double> scalar_conj(const std::complex<double>& v) { return std::conj(v); }
 inline RI::Tensor<double> tensor_conj(const RI::Tensor<double>& t) { return t; }
 inline RI::Tensor<std::complex<double>> tensor_conj(const RI::Tensor<std::complex<double>>& t)
 {
@@ -163,6 +165,91 @@ auto RI_2D_Comm::split_m2D_ktoR_k(const UnitCell& ucell,
     const TC period = RI_Util::get_Born_vonKarmen_period(kv);
     const std::map<int,int> nspin_k = {{1,1}, {2,2}, {4,1}};
     const double SPIN_multiple = std::map<int, double>{ {1,0.5}, {2,1}, {4,1} }.at(nspin);							// why?
+    using Tdata_m = typename Tmatrix::value_type;
+
+    const int nrow_2d = pv.get_col_size();
+    const int ncol_2d = pv.get_row_size();
+    const std::size_t local_size = static_cast<std::size_t>(nrow_2d) * static_cast<std::size_t>(ncol_2d);
+    const bool col_major = ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver);
+
+    struct LocalOrbIndex
+    {
+        int i2d;
+        int iw_b;
+    };
+    struct AtomSpinGroup
+    {
+        int iat;
+        int it;
+        int is_b;
+        std::vector<LocalOrbIndex> orbs;
+    };
+    const auto build_groups = [&](const int n_2d, const bool use_col) -> std::vector<AtomSpinGroup> {
+        std::map<std::pair<int, int>, std::size_t> key_to_idx;
+        std::vector<AtomSpinGroup> groups;
+        for (int i2d = 0; i2d < n_2d; ++i2d)
+        {
+            const int iwt = use_col ? pv.local2global_col(i2d) : pv.local2global_row(i2d);
+            int iat = 0;
+            int iw_b = 0;
+            int is_b = 0;
+            std::tie(iat, iw_b, is_b) = RI_2D_Comm::get_iat_iw_is_block(ucell, iwt);
+            const std::pair<int, int> key(iat, is_b);
+            auto it_map = key_to_idx.find(key);
+            if (it_map == key_to_idx.end())
+            {
+                key_to_idx.emplace(key, groups.size());
+                AtomSpinGroup grp;
+                grp.iat = iat;
+                grp.it = ucell.iat2it[iat];
+                grp.is_b = is_b;
+                grp.orbs.push_back(LocalOrbIndex{i2d, iw_b});
+                groups.push_back(std::move(grp));
+            }
+            else
+            {
+                groups[it_map->second].orbs.push_back(LocalOrbIndex{i2d, iw_b});
+            }
+        }
+        return groups;
+    };
+    const std::vector<AtomSpinGroup> row_groups = build_groups(nrow_2d, col_major);
+    const std::vector<AtomSpinGroup> col_groups = build_groups(ncol_2d, !col_major);
+    const auto cells = RI_Util::get_Born_von_Karmen_cells(period);
+
+    struct KEntry
+    {
+        const Tmatrix* mk;
+        ModuleBase::Vector3<double> kvec_c;
+        bool conj_pair;
+    };
+    const int nspin_k_count = nspin_k.at(nspin);
+    std::vector<std::vector<KEntry>> k_entries(nspin_k_count);
+    for (int is_k = 0; is_k < nspin_k_count; ++is_k)
+    {
+        const std::vector<int> ik_list = RI_2D_Comm::get_ik_list(kv, is_k);
+        int ik_full = 0;
+        for (const int ik : ik_list)
+        {
+            if (!spgsym)
+            {
+                const bool conj_pair
+                    = static_cast<int>(std::round(SPIN_multiple * kv.wk[ik] * kv.get_nkstot_nospin())) == 2;
+                k_entries[is_k].push_back(KEntry{mks_2D[ik], kv.kvec_c[ik], conj_pair});
+            }
+            else
+            {
+                for (const auto& isym_kvd : kv.kstars[ik % ik_list.size()])
+                {
+                    k_entries[is_k].push_back(KEntry{
+                        mks_2D[ik_full + is_k * kv.get_nkstot_nospin()],
+                        isym_kvd.second * ucell.G,
+                        false});
+                    ++ik_full;
+                }
+            }
+        }
+    }
 
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> mRs_a2D(nspin);
     #ifdef _OPENMP
@@ -170,78 +257,73 @@ auto RI_2D_Comm::split_m2D_ktoR_k(const UnitCell& ucell,
     #endif
     {
         std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> mRs_a2D_thread(nspin);
-        for (int is_k = 0; is_k < nspin_k.at(nspin); ++is_k)
+        std::vector<Tdata> mR_buf(local_size);
+        for (int is_k = 0; is_k < nspin_k_count; ++is_k)
         {
-            const std::vector<int> ik_list = RI_2D_Comm::get_ik_list(kv, is_k);
-            const auto cells = RI_Util::get_Born_von_Karmen_cells(period);
+            const std::vector<KEntry>& entries = k_entries[is_k];
+            #ifdef _OPENMP
             #pragma omp for schedule(dynamic)
+            #endif
             for (size_t icell = 0; icell < cells.size(); ++icell)
             {
                 const TC& cell = cells[icell];
-                RI::Tensor<Tdata> mR_2D;
-                int ik_full = 0;
-                for (const int ik : ik_list)
+                if (local_size == 0 || entries.empty())
                 {
-                    auto set_mR_2D = [&mR_2D](auto&& mk_frac)
+                    continue;
+                }
+                const ModuleBase::Vector3<double> R_cart = RI_Util::array3_to_Vector3(cell) * ucell.latvec;
+                std::fill(mR_buf.begin(), mR_buf.end(), Tdata{});
+                for (std::size_t ie = 0; ie < entries.size(); ++ie)
+                {
+                    const KEntry& entry = entries[ie];
+                    const Tdata_m frac = SPIN_multiple
+                        * RI::Global_Func::convert<Tdata_m>(std::exp(
+                            -ModuleBase::TWO_PI * ModuleBase::IMAG_UNIT * (entry.kvec_c * R_cart)));
+                    const Tdata_m* src = entry.mk->data();
+                    if (entry.conj_pair)
                     {
-                        if (mR_2D.empty())
-                            { mR_2D = RI::Global_Func::convert<Tdata>(mk_frac); }
-                        else
-                            { mR_2D = mR_2D + RI::Global_Func::convert<Tdata>(mk_frac); }
-                    };
-                    using Tdata_m = typename Tmatrix::value_type;
-                    if (!spgsym)
-                    {
-                        RI::Tensor<Tdata_m> mk_2D = RI_Util::Vector_to_Tensor<Tdata_m>(*mks_2D[ik], pv.get_col_size(), pv.get_row_size());
-                        const Tdata_m frac = SPIN_multiple
-                            * RI::Global_Func::convert<Tdata_m>(std::exp(
-                                -ModuleBase::TWO_PI * ModuleBase::IMAG_UNIT * (kv.kvec_c[ik] * (RI_Util::array3_to_Vector3(cell) * ucell.latvec))));
-                        if (static_cast<int>(std::round(SPIN_multiple * kv.wk[ik] * kv.get_nkstot_nospin())) == 2)
-                            { set_mR_2D(mk_2D * (frac * 0.5) + tensor_conj(mk_2D * (frac * 0.5))); }
-                        else
-                            { set_mR_2D(mk_2D * frac); }
+                        const Tdata_m half_frac = frac * 0.5;
+                        for (std::size_t idx = 0; idx < local_size; ++idx)
+                        {
+                            const Tdata_m term = src[idx] * half_frac;
+                            mR_buf[idx] += RI::Global_Func::convert<Tdata>(term + scalar_conj(term));
+                        }
                     }
                     else
-                    { // traverse kstar, ik means ik_ibz
-                        for (auto& isym_kvd : kv.kstars[ik % ik_list.size()])
+                    {
+                        for (std::size_t idx = 0; idx < local_size; ++idx)
                         {
-                            RI::Tensor<Tdata_m> mk_2D = RI_Util::Vector_to_Tensor<Tdata_m>(*mks_2D[ik_full + is_k * kv.get_nkstot_nospin()], pv.get_col_size(), pv.get_row_size());
-                            const Tdata_m frac = SPIN_multiple
-                                * RI::Global_Func::convert<Tdata_m>(std::exp(
-                                    -ModuleBase::TWO_PI * ModuleBase::IMAG_UNIT * ((isym_kvd.second * ucell.G) * (RI_Util::array3_to_Vector3(cell) * ucell.latvec))));
-                            set_mR_2D(mk_2D * frac);
-                            ++ik_full;
+                            mR_buf[idx] += RI::Global_Func::convert<Tdata>(src[idx] * frac);
                         }
                     }
-                } // end for ik
-                for(int iwt0_2D=0; iwt0_2D!=mR_2D.shape[0]; ++iwt0_2D)
+                }
+                for (std::size_t irg = 0; irg < row_groups.size(); ++irg)
                 {
-                    const int iwt0 =ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver)
-                        ? pv.local2global_col(iwt0_2D)
-                        : pv.local2global_row(iwt0_2D);
-                    int iat0, iw0_b, is0_b;
-                    std::tie(iat0,iw0_b,is0_b) = RI_2D_Comm::get_iat_iw_is_block(ucell,iwt0);
-                    const int it0 = ucell.iat2it[iat0];
-                    for(int iwt1_2D=0; iwt1_2D!=mR_2D.shape[1]; ++iwt1_2D)
+                    const AtomSpinGroup& rg = row_groups[irg];
+                    const size_t nw0 = static_cast<size_t>(ucell.atoms[rg.it].nw);
+                    for (std::size_t icg = 0; icg < col_groups.size(); ++icg)
                     {
-                        const int iwt1 =ModuleBase::GlobalFunc::IS_COLUMN_MAJOR_KS_SOLVER(PARAM.inp.ks_solver)
-                            ? pv.local2global_row(iwt1_2D)
-                            : pv.local2global_col(iwt1_2D);
-                        int iat1, iw1_b, is1_b;
-                        std::tie(iat1,iw1_b,is1_b) = RI_2D_Comm::get_iat_iw_is_block(ucell,iwt1);
-                        const int it1 = ucell.iat2it[iat1];
-
-                        const int is_b = RI_2D_Comm::get_is_block(is_k, is0_b, is1_b);
-                        RI::Tensor<Tdata>& mR_a2D = mRs_a2D_thread[is_b][iat0][{iat1, cell}];
+                        const AtomSpinGroup& cg = col_groups[icg];
+                        const size_t nw1 = static_cast<size_t>(ucell.atoms[cg.it].nw);
+                        const int is_b = RI_2D_Comm::get_is_block(is_k, rg.is_b, cg.is_b);
+                        RI::Tensor<Tdata>& mR_a2D = mRs_a2D_thread[is_b][rg.iat][{cg.iat, cell}];
                         if (mR_a2D.empty())
                         {
-                            mR_a2D = RI::Tensor<Tdata>(
-                                {static_cast<size_t>(ucell.atoms[it0].nw),
-                                 static_cast<size_t>(ucell.atoms[it1].nw)});
+                            mR_a2D = RI::Tensor<Tdata>({nw0, nw1});
                         }
-                        mR_a2D(iw0_b, iw1_b) = mR_2D(iwt0_2D, iwt1_2D);
-                    } // for iwt1_2D
-                } // end for iwt0_2D
+                        for (std::size_t io0 = 0; io0 < rg.orbs.size(); ++io0)
+                        {
+                            const int iwt0_2D = rg.orbs[io0].i2d;
+                            const int iw0_b = rg.orbs[io0].iw_b;
+                            const std::size_t row_off
+                                = static_cast<std::size_t>(iwt0_2D) * static_cast<std::size_t>(ncol_2d);
+                            for (std::size_t io1 = 0; io1 < cg.orbs.size(); ++io1)
+                            {
+                                mR_a2D(iw0_b, cg.orbs[io1].iw_b) = mR_buf[row_off + cg.orbs[io1].i2d];
+                            }
+                        }
+                    }
+                }
             } // end for icell
         } // end for is_k
 
@@ -390,34 +472,44 @@ void RI_2D_Comm::add_HexxR(
     ModuleBase::TITLE("RI_2D_Comm", "add_HexxR");
     ModuleBase::timer::start("RI_2D_Comm", "add_HexxR");
     const std::map<int, std::vector<int>> is_list = { {1,{0}}, {2,{current_spin}}, {4,{0,1,2,3}} };
+    const Tdata alpha_val = static_cast<Tdata>(alpha);
     for (const int is_hs : is_list.at(PARAM.inp.nspin))
     {
-        int is0_b = 0, is1_b = 0;
+        int is0_b = 0;
+        int is1_b = 0;
         std::tie(is0_b, is1_b) = RI_2D_Comm::split_is_block(is_hs);
         for (const auto& Hs_tmpA : Hs[is_hs])
         {
             const TA& iat0 = Hs_tmpA.first;
+            const auto row_indexes = pv.get_indexes_row(iat0);
+            if (row_indexes.empty())
+            {
+                continue;
+            }
             for (const auto& Hs_tmpB : Hs_tmpA.second)
             {
                 const TA& iat1 = Hs_tmpB.first.first;
+                const auto col_indexes = pv.get_indexes_col(iat1);
+                if (col_indexes.empty())
+                {
+                    continue;
+                }
                 const TC& cell = Hs_tmpB.first.second;
                 const Abfs::Vector3_Order<int> R = RI_Util::array3_to_Vector3(
                     (cell_nearest ?
                         cell_nearest->get_cell_nearest_discrete(iat0, iat1, cell)
                         : cell));
                 hamilt::BaseMatrix<TR>* HlocR = hR.find_matrix(iat0, iat1, R.x, R.y, R.z);
-                auto row_indexes = pv.get_indexes_row(iat0);
-                auto col_indexes = pv.get_indexes_col(iat1);
-                const RI::Tensor<Tdata>& HexxR = (Tdata)alpha * Hs_tmpB.second;
-                for (int lw0_b = 0;lw0_b < row_indexes.size();lw0_b += npol)    // block
+                const RI::Tensor<Tdata>& src = Hs_tmpB.second;
+                for (int lw0_b = 0; lw0_b < static_cast<int>(row_indexes.size()); lw0_b += npol)    // block
                 {
-                    const int& gw0 = row_indexes[lw0_b] / npol;
-                    const int& lw0 = (npol == 2) ? (lw0_b + is0_b) : lw0_b;
-                    for (int lw1_b = 0;lw1_b < col_indexes.size();lw1_b += npol)
+                    const int gw0 = row_indexes[lw0_b] / npol;
+                    const int lw0 = (npol == 2) ? (lw0_b + is0_b) : lw0_b;
+                    for (int lw1_b = 0; lw1_b < static_cast<int>(col_indexes.size()); lw1_b += npol)
                     {
-                        const int& gw1 = col_indexes[lw1_b] / npol;
-                        const int& lw1 = (npol == 2) ? (lw1_b + is1_b) : lw1_b;
-                        HlocR->add_element(lw0, lw1, RI::Global_Func::convert<TR>(HexxR(gw0, gw1)));
+                        const int gw1 = col_indexes[lw1_b] / npol;
+                        const int lw1 = (npol == 2) ? (lw1_b + is1_b) : lw1_b;
+                        HlocR->add_element(lw0, lw1, RI::Global_Func::convert<TR>(alpha_val * src(gw0, gw1)));
                     }
                 }
             }

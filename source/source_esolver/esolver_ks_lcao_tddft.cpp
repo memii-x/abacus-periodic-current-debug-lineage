@@ -4424,7 +4424,7 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::retain_trial_dmk() const
     // Startup, native replay and diagnostic captures use the owning route.
     const bool reduced = this->zone_ && this->zone_->feedback() && !this->zone_->provides_density()
         && this->inp_->td_fixed_sewing_frame && !this->rt_identity_full_bz_
-        && this->inp_->nspin == 1 && !this->inp_->td_sewing_diagnostics;
+        && (this->inp_->nspin == 1 || this->inp_->nspin == 4) && !this->inp_->td_sewing_diagnostics;
     if (!reduced)
     {
         return false;
@@ -4527,7 +4527,9 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::restore_trial_density(const UnitCell& uc
                     electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint);
                 timing.phase("restore_dm_dmr_stream");
                 const bool batch = execution_->automatic
-                    && module_rt::zone_policy::automatic_frame(*this->inp_);
+                    && this->inp_->td_fixed_sewing_frame && this->inp_->fixed_atoms
+                    && this->inp_->kpar == 1 && this->inp_->bndpar == 1
+                    && !this->inp_->td_sewing_diagnostics;
                 this->rt_sewing_->visit_shg_dm_blocks(this->kv, source.map,
                     source.dmk, this->pv, snapshot, identity.a_ha,
                     electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint, consume, work, batch);

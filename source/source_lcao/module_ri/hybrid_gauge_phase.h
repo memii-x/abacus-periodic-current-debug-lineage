@@ -81,16 +81,10 @@ inline std::vector<std::vector<std::complex<double>>> flatten_hybrid_density(
     return flat;
 }
 
-inline void assign_flat_hybrid_density(
+inline void assign_flat_hybrid_density_checked(
     const std::vector<const std::vector<std::complex<double>>*>& flat,
-    const HybridDensityLayout& expected_layout,
     HybridGaugeComplexDensity& density)
 {
-    const auto actual_layout = hybrid_density_layout(density);
-    if (flat.size() != density.size() || actual_layout != expected_layout)
-    {
-        throw std::invalid_argument("RI density topology changed during common-frame mixing");
-    }
     // Validate the whole transaction before writing any block.
     for (std::size_t is = 0; is < density.size(); ++is)
     {
@@ -122,6 +116,19 @@ inline void assign_flat_hybrid_density(
             }
         }
     }
+}
+
+inline void assign_flat_hybrid_density(
+    const std::vector<const std::vector<std::complex<double>>*>& flat,
+    const HybridDensityLayout& expected_layout,
+    HybridGaugeComplexDensity& density)
+{
+    const auto actual_layout = hybrid_density_layout(density);
+    if (flat.size() != density.size() || actual_layout != expected_layout)
+    {
+        throw std::invalid_argument("RI density topology changed during common-frame mixing");
+    }
+    assign_flat_hybrid_density_checked(flat, density);
 }
 
 // Tensor copies share storage in LibRI. Allocate a new phased tensor rather
@@ -196,7 +203,12 @@ inline void mix_common_frame_density(const bool restart,
         history_layout = layout;
     }
     mixer.mix(flat, restart);
-    assign_flat_hybrid_density(mixer.get_DMk_out(), history_layout, density);
+    const auto& mixed_flat = mixer.get_DMk_out();
+    if (mixed_flat.size() != density.size())
+    {
+        throw std::invalid_argument("RI density topology changed during common-frame mixing");
+    }
+    assign_flat_hybrid_density_checked(mixed_flat, density);
 }
 
 // The production transaction: transform first, validate topology before mixing,

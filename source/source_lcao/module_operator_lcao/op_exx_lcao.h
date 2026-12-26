@@ -108,6 +108,10 @@ class OperatorEXX<OperatorLCAO<TK, TR>> : public OperatorLCAO<TK, TR>
     /// @brief Hexxk for all k-points, only for the 1st scf loop ofrestart load
     std::vector<std::vector<double>> Hexxd_k_load;
     std::vector<std::vector<std::complex<double>>> Hexxc_k_load;
+
+    const hamilt::HContainer<TR>* last_hybrid_phase_hR_ = nullptr;
+    std::size_t last_hybrid_phase_nnr_ = 0;
+    const void* last_hybrid_phase_td_ = nullptr;
 };
 
 using TAC = std::pair<int, std::array<int, 3>>;

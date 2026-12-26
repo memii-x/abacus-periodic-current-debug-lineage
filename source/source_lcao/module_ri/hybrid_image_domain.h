@@ -136,48 +136,60 @@ void unfold_hybrid_images(std::vector<std::map<int, std::map<std::pair<int, Imag
     // Pass zeros when only unfolding an ordinary density without a field phase.
     // On a regular full mesh, D(R+B) = exp(-i 2*pi*k0.B) D(R).
     // Any mesh point can serve as k0; B is a physical BvK translation.
+    using RowMap = std::map<std::pair<int, ImageCell>, RI::Tensor<T>>;
+    std::vector<RowMap*> row_tasks;
     for (auto& spin : density)
     {
         for (auto& row : spin)
         {
-            std::map<int, std::map<ImageCell, RI::Tensor<T>>> by_atom;
-            for (const auto& block : row.second)
+            row_tasks.push_back(&row.second);
+        }
+    }
+    const double two_pi = 2.0 * std::acos(-1.0);
+    const std::size_t ntasks = row_tasks.size();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if (ntasks > 1)
+#endif
+    for (std::size_t itask = 0; itask < ntasks; ++itask)
+    {
+        RowMap& row_blocks = *row_tasks[itask];
+        std::map<int, std::map<ImageCell, RI::Tensor<T>>> by_atom;
+        for (const auto& block : row_blocks)
+        {
+            by_atom[block.first.first].emplace(block.first.second, block.second);
+        }
+        RowMap unfolded;
+        for (const auto& atom : by_atom)
+        {
+            for (int x = -image_period[0] / 2; x <= image_period[0] / 2; ++x)
             {
-                by_atom[block.first.first].emplace(block.first.second, block.second);
-            }
-            std::map<std::pair<int, ImageCell>, RI::Tensor<T>> unfolded;
-            for (const auto& atom : by_atom)
-            {
-                for (int x = -image_period[0] / 2; x <= image_period[0] / 2; ++x)
+                for (int y = -image_period[1] / 2; y <= image_period[1] / 2; ++y)
                 {
-                    for (int y = -image_period[1] / 2; y <= image_period[1] / 2; ++y)
+                    for (int z = -image_period[2] / 2; z <= image_period[2] / 2; ++z)
                     {
-                        for (int z = -image_period[2] / 2; z <= image_period[2] / 2; ++z)
+                        const ImageCell cell{{x, y, z}};
+                        const ImageCell representative = centered_image(cell, physical_period);
+                        const auto source = atom.second.find(representative);
+                        if (source != atom.second.end())
                         {
-                            const ImageCell cell{{x, y, z}};
-                            const ImageCell representative = centered_image(cell, physical_period);
-                            const auto source = atom.second.find(representative);
-                            if (source != atom.second.end())
+                            double cycles = 0.0;
+                            double input_phase = 0.0;
+                            for (int d = 0; d < 3; ++d)
                             {
-                                double cycles = 0.0;
-                                double input_phase = 0.0;
-                                for (int d = 0; d < 3; ++d)
-                                {
-                                    cycles += mesh_origin[d] * (cell[d] - representative[d]);
-                                    input_phase += input_phase_per_cell[d] * cell[d];
-                                }
-                                const double angle = -2.0 * std::acos(-1.0) * std::remainder(cycles, 1.0) - input_phase;
-                                const std::complex<double> twist = std::exp(std::complex<double>(0.0, angle));
-                                const T factor = RI::Global_Func::convert<T>(twist);
-                                const auto image = source->second * factor;
-                                unfolded.emplace(std::make_pair(atom.first, cell), image);
+                                cycles += mesh_origin[d] * (cell[d] - representative[d]);
+                                input_phase += input_phase_per_cell[d] * cell[d];
                             }
+                            const double angle = -two_pi * std::remainder(cycles, 1.0) - input_phase;
+                            const std::complex<double> twist = std::exp(std::complex<double>(0.0, angle));
+                            const T factor = RI::Global_Func::convert<T>(twist);
+                            const auto image = source->second * factor;
+                            unfolded.emplace(std::make_pair(atom.first, cell), image);
                         }
                     }
                 }
             }
-            row.second.swap(unfolded);
         }
+        row_blocks.swap(unfolded);
     }
 }
 

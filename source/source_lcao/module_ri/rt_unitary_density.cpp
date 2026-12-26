@@ -40,8 +40,15 @@ ExxDensityRestorer<std::complex<double>> make_rt_unitary_density_restorer(
         const auto snapshot = sewing.make_shg_sewing_snapshot(representatives, cell, layout, nspin,
             mapping.permitted_operations, frame.source_A_ha, frame.electronic_step,
             ModuleSymmetry::SewingTimeLayer::Endpoint);
-        return sewing.restore_shg_dm_full_order(representatives, mapping, density, layout, snapshot,
-            frame.source_A_ha, frame.electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint);
+        std::vector<std::vector<std::complex<double>>> restored(mapping.full_points.size());
+        ModuleSymmetry::RestorationWorkCounts work;
+        sewing.visit_shg_dm_blocks(representatives, mapping, density, layout, snapshot,
+            frame.source_A_ha, frame.electronic_step, ModuleSymmetry::SewingTimeLayer::Endpoint,
+            [&restored](const int index, const std::vector<std::complex<double>>& block) {
+                restored[index] = block;
+            },
+            work, true);
+        return restored;
     };
 }
 }

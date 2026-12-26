@@ -555,9 +555,15 @@ void OperatorEXX<OperatorLCAO<TK, TR>>::contributeHR()
                     }
                     this->hR->add_value_intersection(saved);
                 }
-                if (TD_info::td_vel_op != nullptr)
+                if (TD_info::td_vel_op != nullptr
+                    && (missing_image || this->last_hybrid_phase_hR_ != this->hR
+                        || this->last_hybrid_phase_nnr_ != static_cast<std::size_t>(this->hR->get_nnr())
+                        || this->last_hybrid_phase_td_ != static_cast<const void*>(TD_info::td_vel_op)))
                 {
                     TD_info::td_vel_op->initialize_phase_hybrid(this->ucell, this->hR);
+                    this->last_hybrid_phase_hR_ = this->hR;
+                    this->last_hybrid_phase_nnr_ = static_cast<std::size_t>(this->hR->get_nnr());
+                    this->last_hybrid_phase_td_ = static_cast<const void*>(TD_info::td_vel_op);
                 }
             }
             RI_2D_Comm::add_HexxR(this->current_spin,
