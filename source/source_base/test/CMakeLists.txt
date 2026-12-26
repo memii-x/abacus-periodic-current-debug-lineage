@@ -1,6 +1,10 @@
 abacus_disable_feature_definitions(__MPI)
 install(DIRECTORY data DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 AddTest(
+  TARGET MODULE_BASE_fft_line_batch
+  SOURCES test_fft_line_batch.cpp
+)
+AddTest(
   TARGET MODULE_BASE_additional_coverage
   LIBS parameter base device container
   SOURCES additional_coverage_test.cpp
