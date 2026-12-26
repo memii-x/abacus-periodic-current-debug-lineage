@@ -55,6 +55,33 @@ inline NativeExxIdentity native_exx_identity(const UnitCell& cell, const K_Vecto
     }
     return key;
 }
+
+inline std::vector<double> exx_geometry_signature(const UnitCell& cell)
+{
+    std::vector<double> sig;
+    sig.reserve(10 + 3 * static_cast<std::size_t>(cell.nat));
+    sig.push_back(cell.lat0);
+    sig.push_back(cell.latvec.e11);
+    sig.push_back(cell.latvec.e12);
+    sig.push_back(cell.latvec.e13);
+    sig.push_back(cell.latvec.e21);
+    sig.push_back(cell.latvec.e22);
+    sig.push_back(cell.latvec.e23);
+    sig.push_back(cell.latvec.e31);
+    sig.push_back(cell.latvec.e32);
+    sig.push_back(cell.latvec.e33);
+    for (int it = 0; it < cell.ntype; ++it)
+    {
+        for (int ia = 0; ia < cell.atoms[it].na; ++ia)
+        {
+            const auto& tau = cell.atoms[it].tau[ia];
+            sig.push_back(tau.x);
+            sig.push_back(tau.y);
+            sig.push_back(tau.z);
+        }
+    }
+    return sig;
+}
 }
 
 template<typename T, typename Tdata>
@@ -166,6 +193,17 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const bool
         }
     }
     this->flag_finish.ions = true;
+    this->static_unitary_sector_active_ = false;
+    if (this->fixed_density_cache_valid_)
+    {
+        const std::vector<double> current_geom = RI_2D_Comm::exx_geometry_signature(ucell);
+        if (current_geom != this->fixed_density_cache_geometry_)
+        {
+            this->fixed_density_cache_valid_ = false;
+            this->fixed_density_cache_dmk_.clear();
+            this->fixed_density_cache_geometry_.clear();
+        }
+    }
 }
 
 template<typename T, typename Tdata>
@@ -201,6 +239,7 @@ void Exx_LRI_Interface<T, Tdata>::set_static_unitary_sector(const UnitCell& ucel
 {
     this->static_unitary_sector_active_ = false;
     if (this->exx_spacegroup_symmetry || this->rt_density_restoration_
+        || this->exx_ptr->info.unfold_hybrid_images
         || !this->exx_ptr->info.exx_symmetry_realspace || permitted_operations.size() <= 1)
     {
         return;
@@ -275,6 +314,7 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_fixed_density(const module_dm::Density
     if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
     {
         this->fixed_density_cache_dmk_ = dmk;
+        this->fixed_density_cache_geometry_ = RI_2D_Comm::exx_geometry_signature(ucell);
         this->fixed_density_cache_energy_ = this->exx_ptr->Eexx;
         this->fixed_density_cache_valid_ = true;
     }
@@ -523,8 +563,16 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(const int istep,
 
         // for exx two_level scf
         this->two_level_step = 0;
-        this->fixed_density_cache_valid_ = false;
-        this->fixed_density_cache_dmk_.clear();
+        if (this->fixed_density_cache_valid_)
+        {
+            const std::vector<double> current_geom = RI_2D_Comm::exx_geometry_signature(ucell);
+            if (current_geom != this->fixed_density_cache_geometry_)
+            {
+                this->fixed_density_cache_valid_ = false;
+                this->fixed_density_cache_dmk_.clear();
+                this->fixed_density_cache_geometry_.clear();
+            }
+        }
     }
 #endif // __MPI
 }
@@ -597,7 +645,8 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                 const bool exact_step0_cache = this->fixed_density_cache_valid_
                     && accepted_frame.electronic_step == 0
                     && accepted_frame.source_A_ha.norm() == 0.0
-                    && this->accepted_rt_density_.dmk() == this->fixed_density_cache_dmk_;
+                    && this->accepted_rt_density_.dmk() == this->fixed_density_cache_dmk_
+                    && RI_2D_Comm::exx_geometry_signature(ucell) == this->fixed_density_cache_geometry_;
                 int cache_ok = exact_step0_cache ? 1 : 0;
                 Parallel_Reduce::reduce_min(cache_ok);
                 if (cache_ok != 0)
@@ -609,6 +658,14 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                     this->flag_finish.elec = true;
                     this->fixed_density_cache_valid_ = false;
                     this->fixed_density_cache_dmk_.clear();
+                    this->fixed_density_cache_geometry_.clear();
+                    int rank_count = 0;
+                    int rank = 0;
+                    Parallel_Reduce::communicator_info(this->exx_ptr->mpi_comm, rank_count, rank);
+                    if (rank == 0)
+                    {
+                        std::cout << "RT_EXX_STEP0_CACHE hit=1 step=" << istep << std::endl;
+                    }
                 }
                 else
                 {

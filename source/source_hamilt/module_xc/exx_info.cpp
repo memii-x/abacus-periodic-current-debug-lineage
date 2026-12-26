@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cctype>
 #include <string>
 #include <vector>
 
@@ -221,9 +222,13 @@ bool init_exx_info(Exx_Info& exx_info, const Input_para& inp)
         // Direct RI kernels need distinct actual periodic density images.
         const auto& kernels = exx_info.info_global.coulomb_param;
         const bool has_fock = kernels.count(Conv_Coulomb_Pot_K::Coulomb_Type::Fock) != 0;
-        const bool direct_fock = inp.exx_singularity_correction == "spencer"
-            || inp.exx_singularity_correction == "revised_spencer"
-            || inp.exx_singularity_correction == "limits";
+        std::string sing_lower = inp.exx_singularity_correction;
+        for (char& ch : sing_lower)
+        {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        const bool direct_fock = sing_lower == "default" || sing_lower == "spencer"
+            || sing_lower == "revised_spencer" || sing_lower == "limits";
         const bool direct_integrals = !has_fock || direct_fock;
         exx_info.info_ri.unfold_hybrid_images = exx_info.info_global.cal_exx && inp.basis_type == "lcao"
             && inp.esolver_type == "tddft" && inp.td_stype == 2 && direct_integrals;

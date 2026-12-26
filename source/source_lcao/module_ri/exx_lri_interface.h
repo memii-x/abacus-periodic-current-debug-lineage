@@ -259,6 +259,7 @@ private:
     bool exx_spacegroup_symmetry = false;
     bool static_unitary_sector_active_ = false;
     std::vector<std::vector<T>> fixed_density_cache_dmk_;
+    std::vector<double> fixed_density_cache_geometry_;
     double fixed_density_cache_energy_ = 0.0;
     bool fixed_density_cache_valid_ = false;
     ModuleSymmetry::Symmetry_rotation symrot_;

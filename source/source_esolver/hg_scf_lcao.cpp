@@ -338,15 +338,26 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         XC_Functional::set_xc_type(cell.atoms[0].ncpp.xc_func);
         require_hg(XC_Functional::get_func_type() == 4, "HG exchange requires a hybrid GGA.");
         const char *preloop_env = std::getenv("ABACUS_HG_EXX_PRELOOP");
-        const bool preloop_disabled = preloop_env != nullptr
-            && (std::strcmp(preloop_env, "0") == 0 || std::strcmp(preloop_env, "off") == 0);
+        int preloop_disabled = (preloop_env != nullptr
+            && (std::strcmp(preloop_env, "0") == 0 || std::strcmp(preloop_env, "off") == 0)) ? 1 : 0;
+        Parallel_Reduce::reduce_max(preloop_disabled);
         in_exx_preloop = !handoff && !orbital_restart && !transport_previous
             && in.scf_nmax >= 4 && (field == 0.0 || use_wilson) && !preloop_disabled;
         if (in_exx_preloop)
         {
             XC_Functional::set_xc_first_loop(cell);
-            exx_nao.exc->two_level_step = 0;
-            exx_active = false;
+            if (XC_Functional::get_func_type() == 4)
+            {
+                // Unlisted hybrid GGAs have no GGA preloop mapping; start directly in EXX.
+                in_exx_preloop = false;
+                exx_nao.exc->two_level_step = 1;
+                exx_active = true;
+            }
+            else
+            {
+                exx_nao.exc->two_level_step = 0;
+                exx_active = false;
+            }
         }
         else
         {
@@ -628,17 +639,20 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         int eval_count = 0;
         int total_backtracks = 0;
         int tail_iterations = 0;
-        auto eval_variational = [&](VariationalState &out, const VariationalState *ref) -> bool
+        auto eval_variational = [&](VariationalState &out, const VariationalState *ref, bool links_ready = false) -> bool
         {
-            out = VariationalState{};
-            if (links)
+            if (!links_ready)
             {
-                links->load(pack_orbitals);
-                if (!links->try_differentiate_energy(
-                        ref ? &ref->link_phases : nullptr, ref ? ref->link_energy : 0.0,
-                        out.link_energy, out.link_phases))
+                out = VariationalState{};
+                if (links)
                 {
-                    return false;
+                    links->load(pack_orbitals);
+                    if (!links->try_differentiate_energy(
+                            ref ? &ref->link_phases : nullptr, ref ? ref->link_energy : 0.0,
+                            out.link_energy, out.link_phases))
+                    {
+                        return false;
+                    }
                 }
             }
             ++eval_count;
@@ -900,8 +914,26 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                         alpha = reduced_step;
                         continue;
                     }
+                    // Validate Wilson links on trial psi BEFORE running expensive dm2rho/EXX.
+                    bool prechecked_links = false;
+                    if (links)
+                    {
+                        trial = VariationalState{};
+                        links->load(pack_orbitals);
+                        if (!links->try_differentiate_energy(
+                                &accepted.link_phases, accepted.link_energy,
+                                trial.link_energy, trial.link_phases))
+                        {
+                            ++domain_rejections;
+                            ++iter_backtracks;
+                            restore_psi_and_rho(accepted_snap);
+                            alpha = reduced_step;
+                            continue;
+                        }
+                        prechecked_links = true;
+                    }
                     update_state(false, true);
-                    if (!eval_variational(trial, &accepted))
+                    if (!eval_variational(trial, &accepted, prechecked_links))
                     {
                         ++domain_rejections;
                         ++iter_backtracks;
@@ -997,6 +1029,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             total_backtracks += iter_backtracks;
             auto activate_hybrid_after_preloop = [&](int pre_iters)
             {
+                const double pre_drho = drho;
 #ifdef __EXX
                 in_exx_preloop = false;
                 XC_Functional::set_xc_type(cell.atoms[0].ncpp.xc_func);
@@ -1021,7 +1054,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     log << std::scientific << std::setprecision(14)
                         << "HG_EXX_PRELOOP iters " << pre_iters
                         << " residual_Ry " << accepted.residual
-                        << " drho " << drho
+                        << " pre_drho " << pre_drho
                         << " Eexx_Ry " << st.f_en.exx << std::defaultfloat << std::endl;
                 }
             };

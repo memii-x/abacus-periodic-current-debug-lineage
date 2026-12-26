@@ -1072,4 +1072,17 @@ TEST(ResponseSolverState, NativeHseDiskIoDoesNotEnableHybridMemoryImages)
     owner.cell.atoms[0].mbl[0].x = 0;
     owner.cell.atoms[0].ncpp.tvanp = true;
     EXPECT_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, true, true, false), std::invalid_argument);
+    owner.cell.atoms[0].ncpp.tvanp = false;
+
+    // Direct-Fock PBE0 and fresh imag_time binary handoff are accepted; arbitrary init_wfc=file is still rejected.
+    input.dft_functional = "pbe0";
+    input.exx_singularity_correction = "spencer";
+    EXPECT_NO_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, true, true, false));
+    input.mdp.md_restart = false;
+    input.scf_algorithm = "diagonalization";
+    EXPECT_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, true, true, false), std::invalid_argument);
+    input.scf_algorithm = "imag_time";
+    EXPECT_NO_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, true, true, false));
+    input.exx_singularity_correction = "massidda";
+    EXPECT_THROW(ModuleRT::require_native_fixed_frame_io_input(input, owner.cell, true, true, false), std::invalid_argument);
 }
