@@ -213,9 +213,15 @@ void SphericalBesselTransformer::Impl::radrfft(
 
     for (int ll = 2; ll <= l; ++ll)
     {
-        for (int m = 0; m < ll; ++m)
+        // Only m >= 2 has a contribution from order ll-2. Keeping that
+        // boundary out of the vectorized loop also avoids an incorrect
+        // fourth-order sine coefficient with GCC 11 at -O3.
+        const double factor = 2.0 * ll - 1.0;
+        c[idx(ll, 0)] = factor * c[idx(ll-1, 0)];
+        c[idx(ll, 1)] = factor * c[idx(ll-1, 1)];
+        for (int m = 2; m < ll; ++m)
         {
-            c[idx(ll,m)] = (2*ll-1.0) * c[idx(ll-1, m)] - (m >= 2 ? c[idx(ll-2, m-2)] : 0);
+            c[idx(ll, m)] = factor * c[idx(ll-1, m)] - c[idx(ll-2, m-2)];
         }
         c[idx(ll,ll)] = - c[idx(ll-2, ll-2)];
     }

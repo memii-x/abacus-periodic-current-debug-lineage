@@ -1,6 +1,7 @@
 #include "source_base/sph_bessel_tf.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include "gtest/gtest.h"
@@ -141,6 +142,31 @@ TEST_F(SphericalBesselTransformTest, RadrfftBasic)
     }
     sbt.radrfft(2, sz, rcut, f, g, 0);
     EXPECT_LT(max_diff(sz, g_ref, g), tol);
+}
+
+TEST_F(SphericalBesselTransformTest, HigherOrderGaussian)
+{
+    // With the normalized radial transform, r^l exp(-r^2) maps to
+    // k^l exp(-k^2 / 4) / 2^(l + 3/2). Include the d-d coupling at l=4.
+    const int n = 901;
+    const double cutoff = 18.0;
+    SphericalBesselTransformer transformer;
+    for (int l = 3; l <= 6; ++l)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            const double r = cutoff * i / (n - 1);
+            const double k = PI * i / cutoff;
+            f[i] = std::pow(r, l) * std::exp(-r * r);
+            g_ref[i] = std::pow(k, l) * std::exp(-0.25 * k * k) / std::pow(2.0, l + 1.5);
+        }
+        transformer.radrfft(l, n, cutoff, f, g);
+        for (int i = 0; i < n; ++i)
+        {
+            ASSERT_TRUE(std::isfinite(g[i])) << "l = " << l << ", i = " << i;
+            EXPECT_NEAR(g[i], g_ref[i], tol) << "l = " << l << ", i = " << i;
+        }
+    }
 }
 
 TEST_F(SphericalBesselTransformTest, RadrfftImplicitExponent)
