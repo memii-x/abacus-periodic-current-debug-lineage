@@ -27,6 +27,12 @@ For a fresh fixed-ion run (`fixed_atoms 1`, or moving-ion `fixed_atoms 0` for su
 
 HG spinor onsite U (`nspin 4`, `dft_plus_u 1`) carries the full complex trial density with its current Peierls phase across both static forces and RT evolution. Under `ABACUS_RT_ZONE=auto`, semilocal HG spinor onsite U (`pbe`, `pbesol`, `lda`, `gga_grad 0/2`) runs on the TD10 Zone fast path (`ZoneStep::spinor_density`, `Handoff::Fast`, and `ZoneCurrent` for `out_current 2`) and falls back to the host path when unsupported operators or mixing modes are requested (such as `mixing_dftu 1` or `mixing_restart > 0` with `mixing_dmr 1`).
 
+### Field sampling and the fixed-frame control
+
+For integrated sHG fields, arrival q enables the interval from q−1 to q. A Heaviside profile tests the left electronic step throughout that interval. The arrival field tests q itself. Thus a pulse that switches off at q can still contribute its full area to the accepted vector potential at q. To check this, compare the endpoint A increment with the time integral of the total field. The vector-potential output stream contains the mean of the two endpoint values.
+
+For the fixed frame, transform the old and new operators at the same propagation A with their own source fields before averaging. Transform coefficients at the left and right endpoints. With a discontinuity the endpoint average of the field can differ substantially from its interval average. Compare full and reduced runs with the same frame, and treat the ordinary versus fixed full-zone comparison as a separate time-discretization check. See [the connection terms](rt_complete_field_subgroup.md#chronological-electric-connections-must-be-distinct) and [the two-stage input](../../examples/22_rt-tddft/05_Si_imag_time_hybrid/README.md).
+
 ## Explicit unsupported boundaries
 
 - **RT hybrid forces / moving ions**: `td_stype 2` RT hybrid-functional forces are not implemented (`force_stress_terms.cpp` lacks RT EXX force contributions); both ordinary and symmetry/fixed-frame `td_stype 2` RT EXX explicitly reject `cal_force 1`, `dump_force 1`, or moving ions (`fixed_atoms 0` with unfrozen atoms) instead of advancing without EXX forces.
