@@ -26,6 +26,7 @@
 #include <RI/distribute/Distribute_Equally.h>
 #include <RI/global/Map_Operator-3.h>
 
+#include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 #include <string>
@@ -867,6 +868,58 @@ void Exx_LRI<Tdata>::cal_ewald_coulomb(
     ModuleBase::timer::end("Exx_LRI", "cal_ewald_coulomb");
 }
 
+namespace ExxLriDetail
+{
+// Preserve the unmodified list_A for LibRI's next set_Ds communication.
+// cal_Hs and its post_2D energy use the same density and image period in both modes.
+template <class Exchange>
+void contract_exchange(Exchange& exchange, const std::string& suffix, const bool unfolded)
+{
+    ModuleBase::timer::start("Exx_LRI", "contract_exchange");
+    const char* mode = unfolded ? std::getenv("ABACUS_RT_EXX_LISTS") : nullptr;
+    const std::array<std::string, 3> names{{"", "", suffix}};
+    if (unfolded && (!mode || std::string(mode) != "0"))
+    {
+        auto& ri = exchange.lri;
+        const auto& cs = ri.data_pool.at("Cs_").Ds_ab;
+        const auto& vs = ri.data_pool.at("Vs_").Ds_ab;
+        auto& lists = ri.parallel->list_A;
+        auto compact = lists;
+        std::size_t before = 0;
+        std::size_t after = 0;
+        for (auto& entry : compact)
+        {
+            auto& loop = entry.second;
+            before += loop.a2.size() + loop.b01.size() + loop.b2.size();
+            RI_2D_Comm::restrict_exchange_lists(loop, cs, vs, ri.period);
+            after += loop.a2.size() + loop.b01.size() + loop.b2.size();
+        }
+        if (mode && std::string(mode) == "report")
+        {
+            const int rank = RI::MPI_Wrapper::mpi_get_rank(ri.mpi_comm);
+            std::cout << "RT_EXX_LISTS rank=" << rank << " original=" << before
+                      << " retained=" << after << std::endl;
+        }
+        lists.swap(compact);
+        try
+        {
+            exchange.cal_Hs(names);
+        }
+        catch (...)
+        {
+            lists.swap(compact);
+            throw;
+        }
+        lists.swap(compact);
+    }
+    else
+    {
+        exchange.cal_Hs(names);
+    }
+    ModuleBase::timer::end("Exx_LRI", "contract_exchange");
+}
+}
+
 template<typename Tdata>
 void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>>& Ds,
     const UnitCell& ucell,
@@ -910,7 +963,7 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         }
         else
         {
-            this->exx_lri.cal_Hs({ "","",suffix });
+            ExxLriDetail::contract_exchange(this->exx_lri, suffix, this->info.unfold_hybrid_images);
             if (this->info.unfold_hybrid_images)
             {
                 RI_2D_Comm::decode_hybrid_images(this->exx_lri.Hs, this->hybrid_images_period_);
@@ -981,7 +1034,7 @@ void Exx_LRI<Tdata>::cal_exx_elec_soc(
             combined_sector = RI_2D_Comm::with_adjoint_images(sector);
             this->exx_lri.set_symmetry(true, combined_sector);
         }
-        this->exx_lri.cal_Hs({ "","",suffix[is] });
+        ExxLriDetail::contract_exchange(this->exx_lri, suffix[is], this->info.unfold_hybrid_images);
         if (this->info.unfold_hybrid_images)
         {
             RI_2D_Comm::decode_hybrid_images(this->exx_lri.Hs, this->hybrid_images_period_);

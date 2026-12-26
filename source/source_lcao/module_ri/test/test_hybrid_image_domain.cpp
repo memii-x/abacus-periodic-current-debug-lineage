@@ -1,6 +1,7 @@
 #include "source_lcao/module_ri/hybrid_image_domain.h"
 #include "source_lcao/module_ri/hybrid_gauge_phase.h"
 #include <gtest/gtest.h>
+#include <tuple>
 
 namespace
 {
@@ -20,6 +21,82 @@ Density source_density()
     }
     return density;
 }
+}
+
+TEST(HybridImageDomain, ExchangeListsPreserveAllLocalContractionPaths)
+{
+    using Site = RI_2D_Comm::ImageSite;
+    using Blocks = std::map<int, std::map<Site, int>>;
+    struct Lists
+    {
+        std::vector<int> a01;
+        std::vector<Site> a2;
+        std::vector<Site> b01;
+        std::vector<Site> b2;
+    };
+    const Cell period{{5, 3, 1}};
+    Blocks cs;
+    Blocks vs;
+    cs[0][{1, {{-2, 1, 0}}}] = 1;
+    cs[1][{0, {{1, -1, 0}}}] = 1;
+    cs[1][{1, {{-1, 0, 0}}}] = 1;
+    vs[0][{1, {{2, -1, 0}}}] = 1;
+    vs[1][{0, {{0, 0, 0}}}] = 1;
+    std::vector<Site> images;
+    for (int i : {1, 0})
+    {
+        for (int x = 2; x >= -2; --x)
+        {
+            for (int y = -1; y <= 1; ++y) { images.push_back({i, {{x, y, 0}}}); }
+        }
+    }
+    // Enumerate nonzero products independently of the forward translation.
+    auto paths = [&](const Lists& work) {
+        std::vector<std::tuple<int, Site, Site, Site>> result;
+        for (int a : work.a01)
+        {
+            for (const auto& left : work.a2)
+            {
+                if (!cs.at(a).count(left)) { continue; }
+                for (const auto& b : work.b01)
+                {
+                    if (!vs.at(a).count(b)) { continue; }
+                    for (const auto& right : work.b2)
+                    {
+                        Cell cell = right.second;
+                        for (int d = 0; d < 3; ++d)
+                        {
+                            cell[d] -= b.second[d];
+                            if (cell[d] > period[d] / 2) { cell[d] -= period[d]; }
+                            if (cell[d] < -period[d] / 2) { cell[d] += period[d]; }
+                        }
+                        if (cs.at(b.first).count({right.first, cell}))
+                        {
+                            result.emplace_back(a, left, b, right);
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    };
+    Lists full{{0, 1}, images, images, images};
+    const auto reference = paths(full);
+    ASSERT_EQ(reference.size(), 4u);
+    for (int part : {0, 1})
+    {
+        Lists local = full;
+        local.a01 = {part};
+        const auto expected = paths(local);
+        RI_2D_Comm::restrict_exchange_lists(local, cs, vs, period);
+        EXPECT_EQ(paths(local), expected);
+        EXPECT_LT(local.a2.size(), images.size());
+        EXPECT_EQ(local.b01.size(), 1u);
+        EXPECT_LT(local.b2.size(), images.size());
+    }
+    full.b01.clear();
+    RI_2D_Comm::restrict_exchange_lists(full, cs, vs, period);
+    EXPECT_TRUE(full.b2.empty());
 }
 
 TEST(HybridImageDomain, SpinAdjointUsesReverseAtomPairAndImageBeforeRedistribution)

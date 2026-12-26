@@ -33,6 +33,56 @@ inline ImageCell centered_image(const ImageCell& cell, const ImageCell& period)
     return result;
 }
 
+// In all four exchange terms the two fitted pairs and their metric are
+// C(a,a2), V(a,b), C(b,b2-b). The densities may differ between terms and
+// between iterations. Keep every possible endpoint of those three factors.
+// Inputs are LibRI's communicated, screened blocks on THIS contraction rank.
+// This projection is not a valid filter on the originating ranks' density.
+using ImageSite = std::pair<int, ImageCell>;
+
+inline void retain_sites(std::vector<ImageSite>& sites, const std::set<ImageSite>& allowed)
+{
+    const auto unused = [&allowed](const ImageSite& site) {
+        return allowed.count(site) == 0;
+    };
+    const auto end = std::remove_if(sites.begin(), sites.end(), unused);
+    sites.erase(end, sites.end());
+}
+
+template <class Lists, class Blocks>
+void restrict_exchange_lists(Lists& lists, const Blocks& cs, const Blocks& vs, const ImageCell& period)
+{
+    std::set<ImageSite> left;
+    std::set<ImageSite> centers;
+    std::set<ImageSite> right;
+    for (int a : lists.a01)
+    {
+        const auto c = cs.find(a);
+        const auto v = vs.find(a);
+        if (c == cs.end() || v == vs.end()) { continue; }
+        for (const auto& block : c->second) { left.insert(block.first); }
+        for (const auto& block : v->second) { centers.insert(block.first); }
+    }
+    retain_sites(lists.a2, left);
+    retain_sites(lists.b01, centers);
+    for (const ImageSite& b : lists.b01)
+    {
+        const auto c = cs.find(b.first);
+        if (c == cs.end()) { continue; }
+        for (const auto& block : c->second)
+        {
+            ImageCell translated;
+            for (int d = 0; d < 3; ++d)
+            {
+                translated[d] = b.second[d] + block.first.second[d];
+            }
+            const ImageCell cell = centered_image(translated, period);
+            right.emplace(block.first.first, cell);
+        }
+    }
+    retain_sites(lists.b2, right);
+}
+
 // Use the existing LibRI max-norm threshold, with no additional approximation.
 template <typename T>
 ImageCell retained_image_extent(std::map<int, std::map<std::pair<int, ImageCell>, RI::Tensor<T>>>& blocks,
