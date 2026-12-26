@@ -861,3 +861,164 @@ TEST(ReadInpTDDFT, UnifiedImagTimeParametersValidation)
     EXPECT_TRUE(checked_step);
     EXPECT_TRUE(checked_thr);
 }
+
+TEST(ReadInpTDDFT, StaticImagTimeHonorsSymmetryAndRtImagTimeAllowsRestrictedSymmetry)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    Input_para& input = const_cast<Input_para&>(parameters.inp);
+
+    bool checked_symmetry = false;
+    bool checked_scf_algo = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first == "symmetry")
+        {
+            checked_symmetry = true;
+            const auto& item = entry.second;
+
+            // static_imag_time() honors default -> "1" (non-SOC), explicit "1"/"0"/"-1",
+            // and SOC default -> "-1" while preserving explicit "1".
+            input = Input_para();
+            input.basis_type = "lcao";
+            input.esolver_type = "ksdft";
+            input.calculation = "scf";
+            input.scf_algorithm = "imag_time";
+            input.static_efield = {0.0, 0.0, 0.05};
+            input.symmetry = "default";
+            item.reset_value(item, parameters);
+            EXPECT_EQ(input.symmetry, "1");
+
+            input.calculation = "relax";
+            input.symmetry = "default";
+            item.reset_value(item, parameters);
+            EXPECT_EQ(input.symmetry, "1");
+
+            input.calculation = "scf";
+            input.symmetry = "0";
+            item.reset_value(item, parameters);
+            EXPECT_EQ(input.symmetry, "0");
+
+            input.symmetry = "-1";
+            item.reset_value(item, parameters);
+            EXPECT_EQ(input.symmetry, "-1");
+
+            input.lspinorb = true;
+            input.symmetry = "default";
+            item.reset_value(item, parameters);
+            EXPECT_EQ(input.symmetry, "-1");
+
+            input.symmetry = "1";
+            item.reset_value(item, parameters);
+            EXPECT_EQ(input.symmetry, "1");
+
+            // rt_imag_time() without restricted flags still forces "-1";
+            // with td_kpoint_symmetry or td_fixed_sewing_frame it preserves "1".
+            input = Input_para();
+            input.basis_type = "lcao";
+            input.esolver_type = "tddft";
+            input.calculation = "md";
+            input.scf_algorithm = "imag_time";
+            input.symmetry = "1";
+            item.reset_value(item, parameters);
+            EXPECT_EQ(input.symmetry, "-1");
+
+            input.symmetry = "1";
+            input.td_kpoint_symmetry = true;
+            item.reset_value(item, parameters);
+            EXPECT_EQ(input.symmetry, "1");
+
+            input.td_kpoint_symmetry = false;
+            input.td_fixed_sewing_frame = true;
+            input.symmetry = "1";
+            item.reset_value(item, parameters);
+            EXPECT_EQ(input.symmetry, "1");
+        }
+        else if (entry.first == "scf_algorithm")
+        {
+            checked_scf_algo = true;
+#if defined(__MPI) && defined(__MKL)
+            const auto& item = entry.second;
+            input = Input_para();
+            input.basis_type = "lcao";
+            input.esolver_type = "tddft";
+            input.calculation = "md";
+            input.scf_algorithm = "imag_time";
+            input.init_wfc = "file";
+            input.init_wfc_file_format = "binary";
+            input.td_stype = 2;
+            input.gint_precision = "double";
+            input.propagator = 3;
+
+            // Positive: full-BZ symmetry -1.
+            input.symmetry = "-1";
+            input.td_kpoint_symmetry = false;
+            input.td_fixed_sewing_frame = false;
+            input.td_sewing_diagnostics = false;
+            item.check_value(item, parameters);
+
+            // Positive: restricted RT with symmetry 1 and td_kpoint_symmetry / td_fixed_sewing_frame.
+            input.symmetry = "1";
+            input.td_kpoint_symmetry = true;
+            input.td_fixed_sewing_frame = false;
+            item.check_value(item, parameters);
+
+            input.td_kpoint_symmetry = false;
+            input.td_fixed_sewing_frame = true;
+            item.check_value(item, parameters);
+
+            input.td_kpoint_symmetry = true;
+            input.td_fixed_sewing_frame = true;
+            item.check_value(item, parameters);
+
+            // Negative: td_sewing_diagnostics rejected even under symmetry 1.
+            input.td_sewing_diagnostics = true;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.td_sewing_diagnostics = false;
+
+            // Negative: symmetry 1 without td_kpoint_symmetry/td_fixed_sewing_frame.
+            input.td_kpoint_symmetry = false;
+            input.td_fixed_sewing_frame = false;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+
+            // Negative: symmetry 0 rejected with or without restricted flags.
+            input.symmetry = "0";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.td_kpoint_symmetry = true;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+
+            // Negative: symmetry -1 with restricted flags rejected.
+            input.symmetry = "-1";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.td_kpoint_symmetry = false;
+            input.td_fixed_sewing_frame = true;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+
+            // Negative: md_restart, gamma_only, td_stype, propagator, gint_precision still rejected.
+            input.symmetry = "1";
+            input.td_kpoint_symmetry = true;
+            input.mdp.md_restart = true;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.mdp.md_restart = false;
+
+            input.gamma_only = true;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.gamma_only = false;
+
+            input.td_stype = 1;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.td_stype = 2;
+
+            input.propagator = 0;
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.propagator = 3;
+
+            input.gint_precision = "single";
+            EXPECT_EXIT(item.check_value(item, parameters), testing::ExitedWithCode(1), "");
+            input.gint_precision = "double";
+#endif
+        }
+    }
+    EXPECT_TRUE(checked_symmetry);
+    EXPECT_TRUE(checked_scf_algo);
+}

@@ -69,15 +69,21 @@ void ReadInput::item_elec_stru()
             }
             if (in.rt_imag_time())
             {
+                const bool full_bz_rt = in.symmetry == "-1"
+                    && !in.td_kpoint_symmetry && !in.td_fixed_sewing_frame;
+                const bool restricted_rt = in.symmetry == "1"
+                    && (in.td_kpoint_symmetry || in.td_fixed_sewing_frame);
+                const bool valid_symmetry_mode = (full_bz_rt || restricted_rt) && !in.td_sewing_diagnostics;
                 if (in.basis_type != "lcao" || in.calculation != "md"
                     || in.init_wfc != "file" || in.init_wfc_file_format != "binary"
                     || in.td_stype != 2 || in.init_vecpot_file || in.mdp.md_restart
                     || in.gint_precision != "double"
-                    || in.propagator != 3 || in.symmetry != "-1"
-                    || in.td_fixed_sewing_frame || in.td_kpoint_symmetry || in.td_sewing_diagnostics)
+                    || in.propagator != 3 || !valid_symmetry_mode)
                 {
-                    ModuleBase::WARNING_QUIT("scf_algorithm", "imag_time with esolver_type tddft requires fresh full-mesh LCAO MD, "
-                        "binary file orbitals, double precision, symmetry -1, td_stype 2, CN (propagator 3) and a matching static_efield.");
+                    ModuleBase::WARNING_QUIT("scf_algorithm",
+                        "imag_time with esolver_type tddft requires fresh LCAO MD, binary file orbitals, "
+                        "double precision, td_stype 2, CN (propagator 3), no td_sewing_diagnostics, and either "
+                        "symmetry -1 (full-BZ) or symmetry 1 with td_kpoint_symmetry/td_fixed_sewing_frame.");
                 }
                 return;
             }

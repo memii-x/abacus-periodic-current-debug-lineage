@@ -2,6 +2,7 @@
 #include "field_symmetry.h"
 #include "source_cell/unitcell.h"
 #include "source_io/module_parameter/input_parameter.h"
+#include <cmath>
 #include <stdexcept>
 
 namespace ModuleSymmetry
@@ -74,52 +75,64 @@ double rt_field_amplitude(const Input_para& input, const int type, const std::si
 
 std::vector<ModuleBase::Vector3<double>> rt_field_profile_directions(const Input_para& input)
 {
-    std::vector<RtFieldWaveform> waveforms;
-    std::vector<ModuleBase::Vector3<double>> directions;
-    std::vector<std::size_t> occurrences(6, 0);
-    for (std::size_t field_index = 0; field_index < input.td_ttype.size(); ++field_index)
+    std::vector<ModuleBase::Vector3<double>> nonzero_directions;
+    if (input.td_vext)
     {
-        const int type = input.td_ttype[field_index];
-        if (type < 0 || type >= static_cast<int>(occurrences.size()))
+        std::vector<RtFieldWaveform> waveforms;
+        std::vector<ModuleBase::Vector3<double>> directions;
+        std::vector<std::size_t> occurrences(6, 0);
+        for (std::size_t field_index = 0; field_index < input.td_ttype.size(); ++field_index)
         {
-            throw std::invalid_argument("Invalid RT field waveform index");
-        }
-        const std::size_t occurrence = occurrences[static_cast<std::size_t>(type)]++;
-        const RtFieldWaveform waveform = rt_field_waveform(input, type, occurrence);
-        const int direction = input.td_vext_dire.at(field_index);
-        if (direction < 1 || direction > 3)
-        {
-            throw std::invalid_argument("Invalid RT field direction");
-        }
-        const double amplitude = rt_field_amplitude(input, type, occurrence);
-        ModuleBase::Vector3<double> contribution;
-        contribution[direction - 1] = amplitude;
-        std::size_t group = waveforms.size();
-        for (std::size_t candidate = 0; candidate < waveforms.size(); ++candidate)
-        {
-            if (same_rt_field_waveform(waveforms[candidate], waveform))
+            const int type = input.td_ttype[field_index];
+            if (type < 0 || type >= static_cast<int>(occurrences.size()))
             {
-                group = candidate;
-                break;
+                throw std::invalid_argument("Invalid RT field waveform index");
+            }
+            const std::size_t occurrence = occurrences[static_cast<std::size_t>(type)]++;
+            const RtFieldWaveform waveform = rt_field_waveform(input, type, occurrence);
+            const int direction = input.td_vext_dire.at(field_index);
+            if (direction < 1 || direction > 3)
+            {
+                throw std::invalid_argument("Invalid RT field direction");
+            }
+            const double amplitude = rt_field_amplitude(input, type, occurrence);
+            ModuleBase::Vector3<double> contribution;
+            contribution[direction - 1] = amplitude;
+            std::size_t group = waveforms.size();
+            for (std::size_t candidate = 0; candidate < waveforms.size(); ++candidate)
+            {
+                if (same_rt_field_waveform(waveforms[candidate], waveform))
+                {
+                    group = candidate;
+                    break;
+                }
+            }
+            if (group == waveforms.size())
+            {
+                waveforms.push_back(waveform);
+                directions.push_back(contribution);
+            }
+            else
+            {
+                directions[group] += contribution;
             }
         }
-        if (group == waveforms.size())
+        for (const auto& direction : directions)
         {
-            waveforms.push_back(waveform);
-            directions.push_back(contribution);
-        }
-        else
-        {
-            directions[group] += contribution;
+            if (direction.norm() > 0.0)
+            {
+                nonzero_directions.push_back(direction);
+            }
         }
     }
-    std::vector<ModuleBase::Vector3<double>> nonzero_directions;
-    for (const auto& direction : directions)
+    const ModuleBase::Vector3<double> static_field = input.static_efield_cart();
+    if (!std::isfinite(static_field.x) || !std::isfinite(static_field.y) || !std::isfinite(static_field.z))
     {
-        if (direction.norm() > 0.0)
-        {
-            nonzero_directions.push_back(direction);
-        }
+        throw std::invalid_argument("Static electric field must be finite");
+    }
+    if (static_field.norm() > 0.0)
+    {
+        nonzero_directions.push_back(static_field);
     }
     return nonzero_directions;
 }

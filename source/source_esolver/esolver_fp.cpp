@@ -180,7 +180,9 @@ void ESolver_FP::configure_k_points(UnitCell& ucell, const Input_para& inp,
     const std::string& global_out_dir, const std::vector<int>* permitted_operations,
     K_Vectors::UnitaryStarMap* mapping)
 {
-    const bool use_ibz = !inp.berry_phase && ModuleSymmetry::Symmetry::symm_flag != -1;
+    const bool finite_static_imag_time = inp.static_imag_time() && inp.static_efield_cart().norm() > 0.0;
+    const bool use_ibz = !inp.berry_phase && !finite_static_imag_time
+                         && ModuleSymmetry::Symmetry::symm_flag != -1;
     const bool gamma_only_local = PARAM.globalv.gamma_only_local;
     const double kspacing[3] = {inp.kspacing[0], inp.kspacing[1], inp.kspacing[2]};
     const double koffset[3] = {inp.koffset[0], inp.koffset[1], inp.koffset[2]};

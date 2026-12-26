@@ -59,3 +59,9 @@ AddTest(
   LIBS base device
   SOURCES test_static_magnetic_plan.cpp ../static_magnetic_plan.cpp
 )
+
+AddTest(
+  TARGET MODULE_CELL_SYMMETRY_rt_field_operations
+  LIBS base device symmetry parameter
+  SOURCES test_rt_field_operations.cpp klist_test_stubs.cpp
+)
