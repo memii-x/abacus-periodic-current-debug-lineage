@@ -855,6 +855,12 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg(UnitCell&, int)
 }
 
 template <typename TK, typename TR>
+void ESolver_KS_LCAO<TK, TR>::solve_hg_handoff(UnitCell&, int, const HgRtHandoffContext*)
+{
+    ModuleBase::WARNING_QUIT("HG-IT", "Requires the MPI/MKL complex-k LCAO build.");
+}
+
+template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::finish_ionic_trial(UnitCell&, const int, const bool accepted)
 {
     if (!this->inp_ || !this->inp_->static_imag_time() || this->psi == nullptr || this->pelec == nullptr)

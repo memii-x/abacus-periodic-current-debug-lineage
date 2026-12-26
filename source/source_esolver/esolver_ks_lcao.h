@@ -21,12 +21,22 @@ struct LCAOForceParts;
 class TD_info;
 namespace elecstate { class TDFieldManager; }
 namespace module_rt { struct OverlapForceView; }
+namespace ModuleSymmetry { class Symmetry_rotation_k; }
 
 //-----------------------------------
 // ESolver for LCAO
 //-----------------------------------
 namespace ModuleESolver
 {
+struct HgRtHandoffContext
+{
+    const K_Vectors* full_grid = nullptr;
+    const K_Vectors::UnitaryStarMap* unitary_map = nullptr;
+    ModuleSymmetry::Symmetry_rotation_k* sewing = nullptr;
+    bool identity_full_bz = true;
+    std::function<void()> restore_trial_dmr;
+};
+
 //Forward declaration for the linear-response solver.
 template <typename T, typename TR>
 class ESolver_LR;
@@ -54,7 +64,8 @@ class ESolver_KS_LCAO : public ESolver_KS
 
   protected:
     void solve_hg(UnitCell& cell, int istep);
-    void solve_hg_material(UnitCell& cell, int istep);
+    void solve_hg_handoff(UnitCell& cell, int istep, const HgRtHandoffContext* rt_ctx);
+    void solve_hg_material(UnitCell& cell, int istep, const HgRtHandoffContext* rt_ctx);
 
     // Static A=0 hybrid-gauge field and AO geometry state for scf_algorithm=imag_time.
     std::shared_ptr<elecstate::TDFieldManager> hg_field_;
@@ -148,6 +159,11 @@ template <>
 void ESolver_KS_LCAO<std::complex<double>, double>::solve_hg(UnitCell&, int);
 template <>
 void ESolver_KS_LCAO<std::complex<double>, std::complex<double>>::solve_hg(UnitCell&, int);
+template <>
+void ESolver_KS_LCAO<std::complex<double>, double>::solve_hg_handoff(UnitCell&, int, const HgRtHandoffContext*);
+template <>
+void ESolver_KS_LCAO<std::complex<double>, std::complex<double>>::solve_hg_handoff(
+    UnitCell&, int, const HgRtHandoffContext*);
 #endif
 } // namespace ModuleESolver
 #endif

@@ -23,8 +23,12 @@
 #include "source_lcao/module_ri/exx_lri_interface.h"
 #endif
 #include "source_io/module_wf/hg_material_frame.h"
+#include "source_lcao/module_rt/hg_symmetry.h"
 #include "source_lcao/module_rt/link_gradient.h"
+#include "source_lcao/module_rt/unitary_full_state.h"
 #include "source_lcao/module_rt/zone_policy.h"
+#include "source_cell/module_symmetry/symmetry.h"
+#include "source_cell/module_symmetry/symm_rotation_k.h"
 
 #include <algorithm>
 #include <array>
@@ -32,6 +36,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <iomanip>
+#include <mkl_cblas.h>
+#include <mkl_lapacke.h>
 
 namespace
 {
@@ -46,23 +52,74 @@ void require_hg(bool condition, const std::string &message)
     }
 }
 
+// Metric-independent occupied subspace mismatch: ||(I - Q_a Q_a^H) Q_b||_F / sqrt(occ),
+// where Q_a, Q_b are Euclidean-orthonormal QR bases of span(c_a) and span(c_b).
+double occupied_subspace_distance(int n, int occ, const Z *c_a, const Z *c_b)
+{
+    if (occ <= 0 || n <= 0)
+    {
+        return 0.0;
+    }
+    const size_t no = static_cast<size_t>(n) * static_cast<size_t>(occ);
+    std::vector<Z> qa(c_a, c_a + no);
+    std::vector<Z> qb(c_b, c_b + no);
+    std::vector<Z> tau_a(static_cast<size_t>(occ));
+    std::vector<Z> tau_b(static_cast<size_t>(occ));
+    auto *qa_ptr = reinterpret_cast<lapack_complex_double *>(qa.data());
+    auto *qb_ptr = reinterpret_cast<lapack_complex_double *>(qb.data());
+    auto *tau_a_ptr = reinterpret_cast<lapack_complex_double *>(tau_a.data());
+    auto *tau_b_ptr = reinterpret_cast<lapack_complex_double *>(tau_b.data());
+    const int info_qa = LAPACKE_zgeqrf(LAPACK_COL_MAJOR, n, occ, qa_ptr, n, tau_a_ptr);
+    const int info_ga = info_qa == 0 ? LAPACKE_zungqr(LAPACK_COL_MAJOR, n, occ, occ, qa_ptr, n, tau_a_ptr) : info_qa;
+    const int info_qb = info_ga == 0 ? LAPACKE_zgeqrf(LAPACK_COL_MAJOR, n, occ, qb_ptr, n, tau_b_ptr) : info_ga;
+    const int info_gb = info_qb == 0 ? LAPACKE_zungqr(LAPACK_COL_MAJOR, n, occ, occ, qb_ptr, n, tau_b_ptr) : info_qb;
+    if (info_gb != 0)
+    {
+        return 1.0;
+    }
+    std::vector<Z> overlap(static_cast<size_t>(occ) * static_cast<size_t>(occ), Z(0.0, 0.0));
+    const Z one(1.0, 0.0);
+    const Z zero(0.0, 0.0);
+    cblas_zgemm(CblasColMajor, CblasConjTrans, CblasNoTrans, occ, occ, n,
+                &one, qa.data(), n, qb.data(), n, &zero, overlap.data(), occ);
+    double overlap_norm2 = 0.0;
+    for (const Z &v : overlap)
+    {
+        overlap_norm2 += std::norm(v);
+    }
+    const double diff2 = std::max(0.0, static_cast<double>(occ) - overlap_norm2);
+    return std::sqrt(diff2 / static_cast<double>(occ));
+}
+
 } // namespace
 namespace ModuleESolver
 {
 template <>
 void ESolver_KS_LCAO<Z, double>::solve_hg(UnitCell &cell, int istep)
 {
-    solve_hg_material(cell, istep);
+    solve_hg_material(cell, istep, nullptr);
 }
 
 template <>
 void ESolver_KS_LCAO<Z, Z>::solve_hg(UnitCell &cell, int istep)
 {
-    solve_hg_material(cell, istep);
+    solve_hg_material(cell, istep, nullptr);
+}
+
+template <>
+void ESolver_KS_LCAO<Z, double>::solve_hg_handoff(UnitCell &cell, int istep, const HgRtHandoffContext *rt_ctx)
+{
+    solve_hg_material(cell, istep, rt_ctx);
+}
+
+template <>
+void ESolver_KS_LCAO<Z, Z>::solve_hg_handoff(UnitCell &cell, int istep, const HgRtHandoffContext *rt_ctx)
+{
+    solve_hg_material(cell, istep, rt_ctx);
 }
 
 template <class TK, class TR>
-void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
+void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep, const HgRtHandoffContext *rt_ctx)
 {
     const Input_para &in = *this->inp_;
     Plus_U_Base &dftu = *this->dftu_;
@@ -124,12 +181,37 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     const Vec unit = amplitude > 0.0 ? applied / amplitude : Vec{};
     const double field = in.static_efield_ry_bohr().norm();
     require_hg(!in.cal_stress, "imag_time supports fixed-cell energies and forces; cell stress is not implemented.");
-    hg_fft::FieldMesh mesh(cell, kv, unit);
+    const bool rt_reduced_handoff = handoff && rt_ctx != nullptr && !rt_ctx->identity_full_bz;
+    if (rt_reduced_handoff)
+    {
+        require_hg(rt_ctx->full_grid != nullptr && rt_ctx->unitary_map != nullptr
+                       && rt_ctx->sewing != nullptr && bool(rt_ctx->restore_trial_dmr),
+                   "Incomplete RT symmetry handoff context.");
+        require_hg(field == 0.0 || use_wilson,
+                   "Finite-field reduced-k imag_time tddft handoff requires imag_time_method wilson.");
+    }
+    const Vec sweep_mesh_dir = rt_reduced_handoff ? Vec{} : unit;
+    hg_fft::FieldMesh mesh(cell, kv, sweep_mesh_dir);
+    std::unique_ptr<hg_fft::FieldMesh> rt_full_mesh;
+    int rt_full_spatial = spatial_points;
+    std::vector<int> rt_rep_to_full;
+    if (rt_reduced_handoff)
+    {
+        rt_rep_to_full = material_frame::representative_full_indices(*rt_ctx->unitary_map);
+        rt_full_spatial = static_cast<int>(rt_ctx->unitary_map->full_points.size());
+        require_hg(static_cast<int>(rt_rep_to_full.size()) == spatial_points,
+                   "RT symmetry handoff representative count mismatch.");
+        if (field > 0.0)
+        {
+            rt_full_mesh.reset(new hg_fft::FieldMesh(cell, *rt_ctx->full_grid, unit));
+        }
+    }
     auto &ham = *static_cast<hamilt::Hamilt<Z> *>(p_hamilt);
     auto &st = *pelec;
     auto &dm = *dmat.dm;
     auto &log = GlobalV::ofs_running;
-    const bool root = GlobalV::MY_RANK == 0;
+    const int my_rank = GlobalV::MY_RANK;
+    const bool root = my_rank == 0;
     bool hybrid = false;
 #ifdef __EXX
     hybrid = this->exx_info_.info_global.cal_exx;
@@ -142,8 +224,9 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
 #endif
     if (root)
     {
+        const size_t active_axes = rt_full_mesh ? rt_full_mesh->axes.size() : mesh.axes.size();
         log << std::setprecision(14) << "HG_SCF_START ionic_step " << (istep + 1) << " method " << in.imag_time_method
-            << " E_V_A " << applied.x << " " << applied.y << " " << applied.z << " field_axes " << mesh.axes.size()
+            << " E_V_A " << applied.x << " " << applied.y << " " << applied.z << " field_axes " << active_axes
             << " selfconsistent_exx " << hybrid << std::endl;
     }
 
@@ -206,7 +289,12 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             }
             if (links)
             {
-                links->add(k, h, s);
+                const int spin_idx = k / spatial_points;
+                const int sp_idx = k % spatial_points;
+                const int link_k = rt_reduced_handoff
+                    ? (spin_idx * rt_full_spatial + rt_rep_to_full[static_cast<size_t>(sp_idx)])
+                    : k;
+                links->add(link_k, h, s);
             }
         }
         if (c)
@@ -254,13 +342,21 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         }
     }
     const bool orbital_restart = istep == 0 && in.init_wfc == "file";
+    material_frame::WaveFiles loaded_wave_files{"", -1, true};
     if (orbital_restart)
     {
         // An RT handoff consumes exactly one flat, unindexed binary endpoint.
         const auto files = handoff ? material_frame::WaveFiles{PARAM.globalv.global_readin_dir, -1, true}
                                    : material_frame::initial_wave_files(PARAM.globalv.global_readin_dir, kv, in.nspin);
+        loaded_wave_files = files;
         require_hg(!handoff || files.binary, "Use the unique unindexed binary endpoint for imag_time tddft handoff.");
-        if (files.binary)
+        if (files.binary && rt_reduced_handoff)
+        {
+            const material_frame::Frame frame(files.directory, files.step);
+            material_frame::load_from_full_endpoint(
+                frame, kv, *rt_ctx->full_grid, *rt_ctx->unitary_map, pv, *psi, st, n, nb, in.nspin, false, my_rank);
+        }
+        else if (files.binary)
         {
             material_frame::load(
                 material_frame::Frame(files.directory, files.step), kv, pv, *psi, st, n, nb, in.nspin, !handoff);
@@ -329,12 +425,91 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     {
         log << "HG occupied bands (up, down) " << occupied[0] << " " << occupied[1] << std::endl;
     }
+    Parallel_2D rt_coeff_layout;
+    std::vector<std::vector<Z>> rt_restored_full_local;
+    if (rt_reduced_handoff)
+    {
+        const material_frame::Frame frame(loaded_wave_files.directory, loaded_wave_files.step);
+        std::vector<std::vector<Z>> disk_orbitals;
+        std::vector<std::vector<double>> disk_energies;
+        std::vector<std::vector<double>> disk_weights;
+        material_frame::load_full_for_validation(
+            frame, *rt_ctx->full_grid, n, nb, in.nspin, false, my_rank,
+            disk_orbitals, disk_energies, disk_weights);
+        rt_coeff_layout.set(n, nb, pv.get_block_size(), pv.blacs_ctxt);
+        const std::vector<std::vector<Z>> rep_coeffs = ModuleRT::pack_unitary_psi(*psi, nk, pv, rt_coeff_layout);
+        rt_ctx->sewing->cal_Ms_for_operations(
+            kv, cell, pv, in.nspin, rt_ctx->unitary_map->permitted_operations);
+        std::vector<std::vector<Z>> restored_local = rt_ctx->sewing->restore_unitary_wfc_full_order(
+            kv, *rt_ctx->unitary_map, rep_coeffs, pv, rt_coeff_layout);
+        const int nk_full = channels * rt_full_spatial;
+        require_hg(static_cast<int>(restored_local.size()) == nk_full
+                       && static_cast<int>(disk_orbitals.size()) == nk_full,
+                   "RT symmetry handoff full-BZ orbital count mismatch.");
+        const int nrow_loc = rt_coeff_layout.get_row_size();
+        const int ncol_loc = rt_coeff_layout.get_col_size();
+        double max_subspace_diff = 0.0;
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            const int occ = occupied[spin];
+            if (occ <= 0)
+            {
+                continue;
+            }
+            const size_t no = static_cast<size_t>(n) * static_cast<size_t>(occ);
+            std::vector<Z> restored_occ(no);
+            for (int member = 0; member < rt_full_spatial; ++member)
+            {
+                const int full_ik = spin * rt_full_spatial + member;
+                std::fill(restored_occ.begin(), restored_occ.end(), Z(0.0, 0.0));
+                const Z *loc = restored_local[static_cast<size_t>(full_ik)].data();
+                for (int j = 0; j < ncol_loc; ++j)
+                {
+                    const int gcol = rt_coeff_layout.local2global_col(j);
+                    if (gcol >= occ)
+                    {
+                        continue;
+                    }
+                    for (int i = 0; i < nrow_loc; ++i)
+                    {
+                        const int grow = rt_coeff_layout.local2global_row(i);
+                        restored_occ[grow + static_cast<size_t>(n) * static_cast<size_t>(gcol)]
+                            = loc[i + static_cast<size_t>(nrow_loc) * static_cast<size_t>(j)];
+                    }
+                }
+                Parallel_Reduce::reduce_all(restored_occ.data(), n * occ);
+                const double diff = occupied_subspace_distance(
+                    n, occ, disk_orbitals[static_cast<size_t>(full_ik)].data(), restored_occ.data());
+                max_subspace_diff = std::max(max_subspace_diff, diff);
+            }
+        }
+        Parallel_Reduce::reduce_max(max_subspace_diff);
+        if (root)
+        {
+            log << std::scientific << std::setprecision(10)
+                << "HG_HANDOFF_SYMMETRY active rep_k " << spatial_points
+                << " full_k " << rt_full_spatial
+                << " ops " << rt_ctx->unitary_map->permitted_operations.size()
+                << " max_seed_subspace_diff " << max_subspace_diff
+                << std::defaultfloat << std::endl;
+        }
+        require_hg(std::isfinite(max_subspace_diff) && max_subspace_diff <= 1.0e-4,
+                   "Incoming full-BZ imag_time seed is not covariant under the RT spatial unitary subgroup.");
+        if (field > 0.0)
+        {
+            rt_restored_full_local.swap(restored_local);
+        }
+    }
     bool exx_active = false;
     bool in_exx_preloop = false;
     int exx_eval_count = 0;
 #ifdef __EXX
     if (hybrid)
     {
+        if (!handoff)
+        {
+            exx_nao.exc->clear_static_unitary_sector();
+        }
         XC_Functional::set_xc_type(cell.atoms[0].ncpp.xc_func);
         require_hg(XC_Functional::get_func_type() == 4, "HG exchange requires a hybrid GGA.");
         const char *preloop_env = std::getenv("ABACUS_HG_EXX_PRELOOP");
@@ -375,17 +550,29 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     gint_precision_controller_.set_mode(in.gint_precision);
     gint_precision_controller_.reset_for_new_scf();
     gint_info_->set_exec_precision(gint_precision_controller_.current_precision());
+    hg_sym::StaticHgSymmetry sym;
     auto update_state = [&](bool allow_mix, bool near_stationary)
     {
         chr.save_rho_before_sum_band();
         elecstate::calEBand(st.ekb, st.wg, st.f_en);
         module_dm::dm_from_psi(&pv, st.wg, *psi, dm);
-        dm.cal_dmr(-1); // static material frame, A=0
+        if (rt_reduced_handoff)
+        {
+            rt_ctx->restore_trial_dmr();
+        }
+        else
+        {
+            dm.cal_dmr(-1); // static material frame, A=0
+        }
         if (in.dft_plus_u && in.nspin == 4)
         {
             DFTU_LCAO::refresh_spinor(dftu, dm, cell.nat, {});
         }
         LCAO_domain::dm2rho(dm.get_dmr_vec(), in.nspin, &chr, in.nelec, cell.omega, false);
+        if (!handoff && sym.active)
+        {
+            hg_sym::symmetrize_charge_subgroup(sym, in.nspin, chr);
+        }
 #ifdef __EXX
         if (exx_active)
         {
@@ -427,6 +614,117 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     const bool use_variational_bb = !handoff && (field == 0.0 || use_wilson);
     niter = 0;
     update_state(!use_variational_bb && !orbital_restart && !transport_previous, false);
+    if (!handoff && in.static_imag_time())
+    {
+        const int total_strings = [&]()
+        {
+            int count = 0;
+            for (const auto &axis : mesh.families)
+            {
+                count += static_cast<int>(axis.lines.size());
+            }
+            return count;
+        }();
+        if (ModuleSymmetry::Symmetry::symm_flag != 1)
+        {
+            sym = hg_sym::make_fallback_symmetry(
+                spatial_points, in.nspin, cell.get_npol(), n, total_strings, "symmetry disabled");
+        }
+        else if (cell.symm.nrotk <= 0)
+        {
+            sym = hg_sym::make_fallback_symmetry(
+                spatial_points, in.nspin, cell.get_npol(), n, total_strings, "no space-group operations analyzed");
+        }
+        else if (!use_variational_bb)
+        {
+            sym = hg_sym::make_fallback_symmetry(
+                spatial_points, in.nspin, cell.get_npol(), n, total_strings, "fft method uses full-BZ strings");
+        }
+        else
+        {
+            hg_sym::BuildOptions sym_opt;
+            sym_opt.nspin = in.nspin;
+            sym_opt.symmetry_enabled = true;
+            sym_opt.fft = {{chr.rhopw->nx, chr.rhopw->ny, chr.rhopw->nz}};
+            sym_opt.electric_field = applied;
+            sym_opt.tolerance = 1.0e-6;
+            const auto fetch_sym_k = [&](int spin, int k_sp, Z *h_out, Z *s_out, Z *c_occ_out)
+            {
+                const size_t nn = static_cast<size_t>(n) * static_cast<size_t>(n);
+                const int kg = spin * spatial_points + k_sp;
+                std::fill_n(h_out, nn, Z(0.0, 0.0));
+                std::fill_n(s_out, nn, Z(0.0, 0.0));
+                pull(kg, h_out, s_out, nullptr);
+                Parallel_Reduce::reduce_all(h_out, n * n);
+                Parallel_Reduce::reduce_all(s_out, n * n);
+                const int occ = occupied[spin];
+                if (occ > 0 && c_occ_out != nullptr)
+                {
+                    const size_t no = static_cast<size_t>(n) * static_cast<size_t>(occ);
+                    std::fill_n(c_occ_out, no, Z(0.0, 0.0));
+                    pack_orbitals(kg, c_occ_out, occ);
+                    Parallel_Reduce::reduce_all(c_occ_out, n * occ);
+                }
+            };
+            sym = hg_sym::build_static_hg_symmetry(
+                cell, kv, mesh, occupied, n, sym_opt, fetch_sym_k, hg_sym::ExtraOpValidator{});
+        }
+        if (root)
+        {
+            if (sym.active)
+            {
+                log << "HG_SYMMETRY active rep_k " << sym.rep_k.size()
+                    << " full_k " << spatial_points
+                    << " ops " << sym.plan.maps.size()
+                    << " unitary_ops " << sym.validated_unitary_ops.size()
+                    << " rep_strings " << sym.rep_strings.size()
+                    << " rejected_ops " << sym.plan.rejected.size() << std::endl;
+            }
+            else
+            {
+                log << "HG_SYMMETRY fallback full_bz reason " << sym.fallback_reason << std::endl;
+            }
+        }
+    }
+    auto restore_full_psi_from_reps = [&](bool with_energies)
+    {
+        if (!sym.active)
+        {
+            return;
+        }
+        const size_t nnb = static_cast<size_t>(n) * static_cast<size_t>(nb);
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            const int offset = spin * spatial_points;
+            const auto read_rep = [&](int rep_idx, Z *c_out, double *ekb_out)
+            {
+                const int rk = offset + sym.rep_k[static_cast<size_t>(rep_idx)];
+                std::fill_n(c_out, nnb, Z(0.0, 0.0));
+                pack_orbitals(rk, c_out, nb);
+                Parallel_Reduce::reduce_all(c_out, n * nb);
+                if (ekb_out != nullptr)
+                {
+                    std::copy_n(&st.ekb(rk, 0), nb, ekb_out);
+                }
+            };
+            const auto write_full = [&](int k_full, const Z *c_in, const double *ekb_in)
+            {
+                push(offset + k_full, c_in, ekb_in);
+            };
+            hg_sym::restore_full_orbitals(sym, n, nb, read_rep, write_full, with_energies);
+        }
+    };
+    if (!handoff && sym.active)
+    {
+#ifdef __EXX
+        if (hybrid)
+        {
+            exx_nao.exc->set_static_unitary_sector(cell, kv, sym.validated_unitary_ops);
+        }
+#endif
+        restore_full_psi_from_reps(false);
+        update_state(false, false);
+    }
     hg_fft::Options options;
     options.step = in.imag_time_step;
     // At zero field the k blocks separate for fixed H and a stationary
@@ -435,13 +733,43 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     const auto &primary = mesh.families.front();
     options.fft_centers = primary.ao_centers;
     std::vector<hg_fft::Direction> transverse(mesh.families.begin() + 1, mesh.families.end());
+    hg_link::ReducedFold link_fold;
+    const bool use_reduced_static = !handoff && sym.active;
     if (field > 0. && use_wilson && (in.static_imag_time() || handoff))
     {
-        links.reset(new hg_link::Links(occupied, cell, gd, orb_, kv, pv, mesh, field));
+        if (rt_reduced_handoff)
+        {
+            links.reset(new hg_link::Links(occupied, cell, gd, orb_, *rt_ctx->full_grid, pv, *rt_full_mesh, field));
+        }
+        else if (use_reduced_static)
+        {
+            links.reset(new hg_link::Links(
+                occupied, cell, gd, orb_, kv, pv, mesh, field, sym.rep_strings, sym.string_multiplicity));
+            link_fold.num_rep = static_cast<int>(sym.rep_k.size());
+            link_fold.k_to_rep_idx = sym.k_to_rep_idx;
+            link_fold.k_multiplicity = sym.k_multiplicity;
+            link_fold.rep_k = sym.rep_k;
+            link_fold.adjoint_accumulate = [&](int k_dst, int n_dim, int ncols, double scale,
+                                               const Z *g_dst, Z *g_rep_accum)
+            {
+                hg_sym::apply_adjoint_accumulate(
+                    sym.k_sewing[static_cast<size_t>(k_dst)], n_dim, ncols, scale, g_dst, g_rep_accum);
+            };
+            link_fold.project_little_group = [&](int rep_idx, int n_dim, int ncols,
+                                                 const Z *c_rep, Z *g_rep)
+            {
+                hg_sym::project_little_group_gradient(sym, rep_idx, n_dim, ncols, c_rep, g_rep);
+            };
+        }
+        else
+        {
+            links.reset(new hg_link::Links(occupied, cell, gd, orb_, kv, pv, mesh, field));
+        }
         transverse.clear();
         if (root)
         {
-            log << "HG_LINK_GRADIENT active nspin " << in.nspin << std::endl;
+            log << "HG_LINK_GRADIENT active nspin " << in.nspin
+                << (use_reduced_static ? " symmetry_reduced 1" : " symmetry_reduced 0") << std::endl;
         }
     }
     else if (field > 0.)
@@ -452,16 +780,26 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             log << "HG_FFT_GRADIENT active nspin " << in.nspin << " axes " << mesh.axes.size() << std::endl;
         }
     }
+    std::vector<std::vector<int>> rep_lines;
+    if (use_reduced_static)
+    {
+        rep_lines.reserve(sym.rep_k.size());
+        for (size_t r = 0; r < sym.rep_k.size(); ++r)
+        {
+            rep_lines.push_back(std::vector<int>(1, static_cast<int>(r)));
+        }
+    }
     using Sweeps = std::vector<std::unique_ptr<hg_fft::Sweep>>;
     auto make_sweeps = [&]()
     {
         Sweeps sweeps(channels);
+        const auto &sweep_lines = use_reduced_static ? rep_lines : primary.lines;
         for (int spin = 0; spin < channels; ++spin)
         {
             if (occupied[spin])
             {
                 sweeps[spin].reset(new hg_fft::Sweep(
-                    options, n, occupied[spin], nb, primary.lines, primary.projected_length, links ? 0. : field,
+                    options, n, occupied[spin], nb, sweep_lines, primary.projected_length, links ? 0. : field,
                     transverse, log));
             }
         }
@@ -481,11 +819,38 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 continue;
             }
             const int offset = spin * spatial_points;
-            const auto fetch = [&](int k, Z *h, Z *s, Z *c) { pull(offset + k, h, s, c); };
-            const auto store = [&](int k, const Z *c, const double *e) { push(offset + k, c, e); };
+            const auto fetch = [&](int k, Z *h, Z *s, Z *c)
+            {
+                const int sp_k = use_reduced_static ? sym.rep_k[static_cast<size_t>(k)] : k;
+                pull(offset + sp_k, h, s, c);
+            };
+            const auto store = [&](int k, const Z *c, const double *e)
+            {
+                const int sp_k = use_reduced_static ? sym.rep_k[static_cast<size_t>(k)] : k;
+                push(offset + sp_k, c, e);
+            };
             residual = std::max(residual, sweeps[spin]->step(fetch, store, update).residual);
         }
         return residual;
+    };
+    auto pack_rt_full_occ = [&](int full_ik, Z *out, int columns)
+    {
+        const int nrow_loc = rt_coeff_layout.get_row_size();
+        const int ncol_loc = rt_coeff_layout.get_col_size();
+        const Z *data = rt_restored_full_local[static_cast<size_t>(full_ik)].data();
+        for (int j = 0; j < ncol_loc; ++j)
+        {
+            const int col = rt_coeff_layout.local2global_col(j);
+            if (col >= columns)
+            {
+                continue;
+            }
+            for (int i = 0; i < nrow_loc; ++i)
+            {
+                out[rt_coeff_layout.local2global_row(i) + static_cast<size_t>(n) * static_cast<size_t>(col)]
+                    = data[i + static_cast<size_t>(nrow_loc) * static_cast<size_t>(j)];
+            }
+        }
     };
     auto eval_links = [&]() -> bool
     {
@@ -493,7 +858,18 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         {
             return true;
         }
+        if (rt_reduced_handoff)
+        {
+            links->load(pack_rt_full_occ);
+            return links->try_differentiate();
+        }
         links->load(pack_orbitals);
+        if (use_reduced_static)
+        {
+            double energy = 0.0;
+            std::vector<std::vector<double>> phases;
+            return links->try_differentiate_energy_reduced(link_fold, nullptr, 0.0, energy, phases);
+        }
         return links->try_differentiate();
     };
     auto step = [&](Sweeps &sweeps, bool update)
@@ -618,12 +994,23 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     }
     if (!handoff && use_variational_bb)
     {
-        std::vector<std::vector<double>> spin_weights(channels, std::vector<double>(spatial_points, 0.0));
+        const int active_k_count = use_reduced_static ? static_cast<int>(sym.rep_k.size()) : spatial_points;
+        std::vector<std::vector<double>> spin_weights(channels, std::vector<double>(active_k_count, 0.0));
         for (int spin = 0; spin < channels; ++spin)
         {
-            for (int k = 0; k < spatial_points; ++k)
+            const int offset = spin * spatial_points;
+            for (int k = 0; k < active_k_count; ++k)
             {
-                spin_weights[spin][k] = kv.wk[spin * spatial_points + k];
+                if (use_reduced_static)
+                {
+                    const int rk = sym.rep_k[static_cast<size_t>(k)];
+                    spin_weights[spin][k] = static_cast<double>(sym.k_multiplicity[static_cast<size_t>(k)])
+                                            * kv.wk[offset + rk];
+                }
+                else
+                {
+                    spin_weights[spin][k] = kv.wk[offset + k];
+                }
             }
         }
         struct VariationalState
@@ -647,9 +1034,14 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 if (links)
                 {
                     links->load(pack_orbitals);
-                    if (!links->try_differentiate_energy(
-                            ref ? &ref->link_phases : nullptr, ref ? ref->link_energy : 0.0,
-                            out.link_energy, out.link_phases))
+                    const bool ok = use_reduced_static
+                        ? links->try_differentiate_energy_reduced(
+                              link_fold, ref ? &ref->link_phases : nullptr, ref ? ref->link_energy : 0.0,
+                              out.link_energy, out.link_phases)
+                        : links->try_differentiate_energy(
+                              ref ? &ref->link_phases : nullptr, ref ? ref->link_energy : 0.0,
+                              out.link_energy, out.link_phases);
+                    if (!ok)
                     {
                         return false;
                     }
@@ -665,17 +1057,35 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     ham.updateHk(offset);
                     continue;
                 }
-                const auto fetch = [&](int k, Z *h, Z *s, Z *c) { pull(offset + k, h, s, c); };
+                const auto fetch = [&](int k, Z *h, Z *s, Z *c)
+                {
+                    const int sp_k = use_reduced_static ? sym.rep_k[static_cast<size_t>(k)] : k;
+                    pull(offset + sp_k, h, s, c);
+                };
                 const hg_fft::GradientInfo g = sweep[spin]->evaluate_gradient(fetch, spin_weights[spin], ekb_spin);
                 out.residual = std::max(out.residual, g.residual);
                 out.step_norm = std::max(out.step_norm, g.step_norm);
                 out.slope += g.slope;
                 out.band_h0 += g.band_energy;
-                for (int k = 0; k < spatial_points; ++k)
+                if (use_reduced_static)
                 {
-                    for (int b = 0; b < nb; ++b)
+                    for (int k = 0; k < spatial_points; ++k)
                     {
-                        st.ekb(offset + k, b) = ekb_spin[static_cast<size_t>(k) * nb + b];
+                        const int r = sym.k_to_rep_idx[static_cast<size_t>(k)];
+                        for (int b = 0; b < nb; ++b)
+                        {
+                            st.ekb(offset + k, b) = ekb_spin[static_cast<size_t>(r) * nb + b];
+                        }
+                    }
+                }
+                else
+                {
+                    for (int k = 0; k < spatial_points; ++k)
+                    {
+                        for (int b = 0; b < nb; ++b)
+                        {
+                            st.ekb(offset + k, b) = ekb_spin[static_cast<size_t>(k) * nb + b];
+                        }
                     }
                 }
             }
@@ -899,7 +1309,11 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                             continue;
                         }
                         const int offset = spin * spatial_points;
-                        const auto store = [&](int k, const Z *c, const double *e) { push(offset + k, c, e); };
+                        const auto store = [&](int k, const Z *c, const double *e)
+                        {
+                            const int sp_k = use_reduced_static ? sym.rep_k[static_cast<size_t>(k)] : k;
+                            push(offset + sp_k, c, e);
+                        };
                         if (!sweep[spin]->try_propose(alpha, store, max_ortho))
                         {
                             proposed_ok = false;
@@ -914,15 +1328,24 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                         alpha = reduced_step;
                         continue;
                     }
+                    if (use_reduced_static)
+                    {
+                        restore_full_psi_from_reps(false);
+                    }
                     // Validate Wilson links on trial psi BEFORE running expensive dm2rho/EXX.
                     bool prechecked_links = false;
                     if (links)
                     {
                         trial = VariationalState{};
                         links->load(pack_orbitals);
-                        if (!links->try_differentiate_energy(
-                                &accepted.link_phases, accepted.link_energy,
-                                trial.link_energy, trial.link_phases))
+                        const bool links_ok = use_reduced_static
+                            ? links->try_differentiate_energy_reduced(
+                                  link_fold, &accepted.link_phases, accepted.link_energy,
+                                  trial.link_energy, trial.link_phases)
+                            : links->try_differentiate_energy(
+                                  &accepted.link_phases, accepted.link_energy,
+                                  trial.link_energy, trial.link_phases);
+                        if (!links_ok)
                         {
                             ++domain_rejections;
                             ++iter_backtracks;
@@ -1104,6 +1527,10 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             if (increased_precision)
             {
                 LCAO_domain::dm2rho(dm.get_dmr_vec(), in.nspin, &chr, in.nelec, cell.omega, false);
+                if (use_reduced_static)
+                {
+                    hg_sym::symmetrize_charge_subgroup(sym, in.nspin, chr);
+                }
                 st.pot->update_from_charge(&chr, &cell);
                 ham.refresh();
                 require_hg(eval_variational(accepted, nullptr),
@@ -1277,20 +1704,51 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     require_hg(conv_esolver, "Both residuals must converge with the refreshed Hamiltonian before force evaluation.");
     if (!handoff)
     {
-        std::vector<int> occ_per_k(nk, 0);
-        for (int k = 0; k < nk; ++k)
-        {
-            occ_per_k[k] = occupied[channels == 2 && k >= spatial_points ? 1 : 0];
-        }
         // Complete S-orthogonal virtual complement; at E = 0 also canonicalize the occupied
         // subspace so CalEDM::cal_edm reproduces the full gauge-invariant C_occ (C_occ^H H0 C_occ) C_occ^H.
-        hg_fft::finalize_orbitals(n, nb, occ_per_k, pull, push, field == 0.0);
+        if (use_reduced_static)
+        {
+            const int n_rep = static_cast<int>(sym.rep_k.size());
+            std::vector<int> rep_occ_per_k(static_cast<size_t>(channels) * static_cast<size_t>(n_rep), 0);
+            for (int spin = 0; spin < channels; ++spin)
+            {
+                for (int r = 0; r < n_rep; ++r)
+                {
+                    rep_occ_per_k[static_cast<size_t>(spin * n_rep + r)] = occupied[spin];
+                }
+            }
+            const auto pull_rep = [&](int idx, Z *h, Z *s, Z *c)
+            {
+                const int spin = idx / n_rep;
+                const int r = idx % n_rep;
+                pull(spin * spatial_points + sym.rep_k[static_cast<size_t>(r)], h, s, c);
+            };
+            const auto push_rep = [&](int idx, const Z *c, const double *energies)
+            {
+                const int spin = idx / n_rep;
+                const int r = idx % n_rep;
+                push(spin * spatial_points + sym.rep_k[static_cast<size_t>(r)], c, energies);
+            };
+            hg_fft::finalize_orbitals(n, nb, rep_occ_per_k, pull_rep, push_rep, field == 0.0);
+            restore_full_psi_from_reps(field == 0.0);
+        }
+        else
+        {
+            std::vector<int> occ_per_k(nk, 0);
+            for (int k = 0; k < nk; ++k)
+            {
+                occ_per_k[k] = occupied[channels == 2 && k >= spatial_points ? 1 : 0];
+            }
+            hg_fft::finalize_orbitals(n, nb, occ_per_k, pull, push, field == 0.0);
+        }
         if (field == 0.0)
         {
             elecstate::calEBand(st.ekb, st.wg, st.f_en);
         }
     }
     // Use native H here: the reported internal energy subtracts the dipole trace once.
+    // Evaluate every k point so intra-cell dipole shifts under nonsymmorphic operations
+    // cancel identically against the full-BZ dipole trace below.
     if (field > 0. || handoff)
     {
         for (int k = 0; k < nk; ++k)

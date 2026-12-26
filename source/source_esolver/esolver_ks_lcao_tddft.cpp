@@ -1670,7 +1670,20 @@ bool ESolver_KS_LCAO_TDDFT<TR, Device>::advance_rt_electronic_step(
         }
         TD_info::evolve_once = true;
         this->p_hamilt->refresh(true);
-        this->solve_hg(ucell, 0);
+        if (input.td_kpoint_symmetry || input.td_fixed_sewing_frame)
+        {
+            HgRtHandoffContext rt_ctx;
+            rt_ctx.full_grid = this->rt_full_grid_.get();
+            rt_ctx.unitary_map = &this->rt_unitary_map_;
+            rt_ctx.sewing = this->rt_sewing_.get();
+            rt_ctx.identity_full_bz = this->rt_identity_full_bz_;
+            rt_ctx.restore_trial_dmr = [&]() { this->restore_trial_density(ucell, 0, 1); };
+            this->solve_hg_handoff(ucell, 0, &rt_ctx);
+        }
+        else
+        {
+            this->solve_hg(ucell, 0);
+        }
         this->chr.save_rho_before_sum_band();
         this->current_density_frame_.electronic_step = 0;
         this->current_density_frame_.source_A_ha = this->td_field_manager_->A_state_ha();
@@ -3756,7 +3769,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::setup_k_points(UnitCell& ucell, const In
     }
     std::vector<int> operations;
     int invalid = ModuleSymmetry::Symmetry::symm_flag != 1 || ucell.symm.nrotk <= 0
-        || inp.td_vext_dire.empty();
+        || (inp.td_vext && inp.td_vext_dire.empty());
     if (!invalid)
     {
         try
