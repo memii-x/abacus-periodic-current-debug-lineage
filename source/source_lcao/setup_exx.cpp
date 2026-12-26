@@ -58,10 +58,8 @@ void Exx_NAO<TK>::before_runner(
             // RT restoration uses a field-preserving subgroup, not the static
             // whole-crystal IBZ/real-space sector. Bind its full DMK separately.
             const bool restored_rt = inp.esolver_type == "tddft" && inp.td_fixed_sewing_frame;
-            const bool finite_static_imag_time
-                = inp.static_imag_time() && inp.static_efield_cart().norm() > 0.0;
             const bool use_spacegroup_symmetry
-                = ModuleSymmetry::Symmetry::symm_flag == 1 && !restored_rt && !finite_static_imag_time;
+                = ModuleSymmetry::Symmetry::symm_flag == 1 && !restored_rt && !inp.static_imag_time();
             if (inp.init_wfc != "file")
             { // if init_wfc==file, directly enter the EXX loop
                 XC_Functional::set_xc_first_loop(ucell);

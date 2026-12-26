@@ -18,6 +18,14 @@ AddTest(
 # link closure, but excludes the executable's main.cpp. The property is
 # resolved after source/CMakeLists.txt has assembled that closure.
 AddTest(
+  TARGET MODULE_LCAO_hg_symmetry_test
+  LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
+  SOURCES test_hg_symmetry.cpp
+)
+set_tests_properties(MODULE_LCAO_hg_symmetry_test PROPERTIES
+  ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+
+AddTest(
   TARGET MODULE_LCAO_response_solver_state_test
   LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
   SOURCES test_response_solver_state.cpp

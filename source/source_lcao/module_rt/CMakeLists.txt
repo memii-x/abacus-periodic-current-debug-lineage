@@ -64,6 +64,7 @@ if(ENABLE_LCAO)
         force_rt_overlap_kernel.cpp
         hg_field_mesh.cpp
         hg_fft_it.cpp
+        hg_symmetry.cpp
     )
 
     if(USE_CUDA)

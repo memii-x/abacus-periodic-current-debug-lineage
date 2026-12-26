@@ -156,7 +156,11 @@ void ESolver_KS_LCAO<TK, TR>::before_all_runners(BaseCell& basecell, const Input
 template <typename TK, typename TR>
 void ESolver_KS_LCAO<TK, TR>::before_scf(UnitCell& ucell, const int istep)
 {
-    this->before_scf_with_density_symmetry(ucell, istep, &ucell.symm);
+    // static_imag_time keeps full-BZ k points and applies its validated
+    // field-preserving subgroup inside solve_hg; never project initial rho
+    // onto the broken full crystal group.
+    ModuleSymmetry::Symmetry* density_symmetry = this->inp_->static_imag_time() ? nullptr : &ucell.symm;
+    this->before_scf_with_density_symmetry(ucell, istep, density_symmetry);
 }
 
 template <typename TK, typename TR>
@@ -377,8 +381,11 @@ void ESolver_KS_LCAO<TK, TR>::cal_force(BaseCell& basecell, ModuleBase::matrix& 
     auto* hamiltonian = static_cast<hamilt::Hamilt<TK>*>(this->p_hamilt);
     const LCAOForceObserver no_observer;
     const module_rt::OverlapForceObserver no_overlap_observer;
+    // static_imag_time always holds full-BZ orbitals/density; never project
+    // forces onto the full crystal group (which would erase field-induced forces).
+    ModuleSymmetry::Symmetry* force_symmetry = this->inp_->static_imag_time() ? nullptr : &ucell.symm;
     this->cal_force_with_views(basecell, force, this->dmat, this->psi, this->kv, hamiltonian,
-        &ucell.symm, no_observer, no_overlap_observer);
+        force_symmetry, no_observer, no_overlap_observer);
 }
 
 template <typename TK, typename TR>

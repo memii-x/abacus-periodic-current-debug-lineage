@@ -7,9 +7,26 @@
 #include "source_lcao/module_rt/hg_field_mesh.h"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
+#include <map>
+#ifdef __MKL
 #include <mkl_cblas.h>
 #include <mkl_lapacke.h>
+#else
+#include <cblas.h>
+extern "C"
+{
+void zgetrf_(const int *m, const int *n, std::complex<double> *a, const int *lda, int *ipiv, int *info);
+void zgetri_(const int *n,
+             std::complex<double> *a,
+             const int *lda,
+             const int *ipiv,
+             std::complex<double> *work,
+             const int *lwork,
+             int *info);
+}
+#endif
 #include <vector>
 
 namespace hg_link
@@ -46,7 +63,322 @@ struct Edge
     Vec dk;
     double weight;
     Mat b;
+    double multiplicity = 1.0;
 };
+struct ReducedFold
+{
+    int num_rep = 0;
+    std::vector<int> k_to_rep_idx;
+    std::vector<int> k_multiplicity;
+    std::vector<int> rep_k;
+    // Accumulates chain-rule gradient from target k_dst onto representative accumulator:
+    //   g_rep_accum += scale * S_{k_dst}^{adj}(g_dst).
+    std::function<void(int k_dst, int n, int ncols, double scale, const Z *g_dst, Z *g_rep_accum)>
+        adjoint_accumulate;
+    // Optional little-group projection for representative gradient g_rep given occupied c_rep.
+    std::function<void(int rep_idx, int n, int ncols, const Z *c_rep, Z *g_rep)>
+        project_little_group;
+};
+inline bool try_dual_phase_impl(int n, int o, const Mat &c_l, const Mat &bc, Mat &inv, double &phase)
+{
+    inv = mul(o, o, n, c_l, bc, true);
+#ifdef __MKL
+    auto *data = reinterpret_cast<lapack_complex_double *>(inv.data());
+    std::vector<lapack_int> piv(o);
+    if (LAPACKE_zgetrf(LAPACK_COL_MAJOR, o, o, data, o, piv.data()) != 0)
+    {
+        return false;
+    }
+#else
+    std::vector<int> piv(static_cast<size_t>(o), 0);
+    int info = 0;
+    zgetrf_(&o, &o, inv.data(), &o, piv.data(), &info);
+    if (info != 0)
+    {
+        return false;
+    }
+#endif
+    int parity = 0;
+    double theta = 0.;
+    for (int i = 0; i < o; ++i)
+    {
+        if (piv[i] != i + 1)
+        {
+            parity ^= 1;
+        }
+        const Z diag = inv[static_cast<size_t>(i) * (o + 1)];
+        if (!std::isfinite(diag.real()) || !std::isfinite(diag.imag()) || std::abs(diag) == 0.)
+        {
+            return false;
+        }
+        theta += std::arg(diag);
+    }
+    if (parity)
+    {
+        theta += ModuleBase::PI;
+    }
+    phase = std::remainder(theta, ModuleBase::TWO_PI);
+#ifdef __MKL
+    if (LAPACKE_zgetri(LAPACK_COL_MAJOR, o, data, o, piv.data()) != 0)
+    {
+        return false;
+    }
+#else
+    int lwork = -1;
+    Z work_query(0.0, 0.0);
+    zgetri_(&o, inv.data(), &o, piv.data(), &work_query, &lwork, &info);
+    if (info != 0)
+    {
+        return false;
+    }
+    lwork = std::max(1, static_cast<int>(work_query.real()));
+    std::vector<Z> work(static_cast<size_t>(lwork));
+    zgetri_(&o, inv.data(), &o, piv.data(), work.data(), &lwork, &info);
+    if (info != 0)
+    {
+        return false;
+    }
+#endif
+    double norm = 0.;
+    for (const Z &x : inv)
+    {
+        norm += std::norm(x);
+    }
+    return std::isfinite(norm) && norm < 1.e16;
+}
+inline bool try_differentiate_edges_full(int n,
+                                         int spatial_points,
+                                         const std::vector<int> &occ,
+                                         const std::vector<Edge> &edges,
+                                         const std::vector<std::vector<double>> &wk_by_spin,
+                                         const std::vector<std::vector<Mat>> &c,
+                                         const std::vector<std::vector<double>> *ref_phases,
+                                         double ref_energy,
+                                         double &out_energy,
+                                         std::vector<std::vector<double>> &out_phases,
+                                         std::vector<std::vector<Mat>> &out_gradient)
+{
+    const int channels = static_cast<int>(occ.size());
+    std::vector<std::vector<Mat>> trial(channels);
+    std::vector<std::vector<double>> phases(channels);
+    double local_energy = 0.;
+    int local_ok = 1;
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        const int o = occ[spin];
+        if (o == 0)
+        {
+            continue;
+        }
+        trial[spin].assign(spatial_points, Mat(static_cast<size_t>(n) * o));
+        phases[spin].assign(edges.size(), 0.);
+        const size_t no = static_cast<size_t>(n) * o;
+        for (size_t edge_idx = 0; edge_idx < edges.size(); ++edge_idx)
+        {
+            if (!local_ok)
+            {
+                break;
+            }
+            const Edge &e = edges[edge_idx];
+            const Mat bc = mul(n, o, n, e.b, c[spin][e.r]);
+            Mat inv;
+            double phase = 0.;
+            if (!try_dual_phase_impl(n, o, c[spin][e.l], bc, inv, phase))
+            {
+                local_ok = 0;
+                break;
+            }
+            phases[spin][edge_idx] = phase;
+            const double wk_l = wk_by_spin[spin][e.l];
+            if (ref_phases)
+            {
+                const double delta = std::remainder(phase - (*ref_phases)[spin][edge_idx], ModuleBase::TWO_PI);
+                if (!std::isfinite(delta) || std::abs(delta) > 0.5 * ModuleBase::PI)
+                {
+                    local_ok = 0;
+                    break;
+                }
+                local_energy -= wk_l * e.weight * delta;
+            }
+            else
+            {
+                local_energy -= wk_l * e.weight * phase;
+            }
+            const Mat a = mul(n, o, o, bc, inv);
+            const Mat b_left = mul(n, o, n, e.b, c[spin][e.l], true);
+            const Mat b = mul(n, o, o, b_left, inv, false, true);
+            const Z coeff_l(0., 0.5 * e.weight);
+            const Z coeff_r(0., -0.5 * e.weight);
+            for (size_t j = 0; j < no; ++j)
+            {
+                trial[spin][e.l][j] += coeff_l * a[j];
+                trial[spin][e.r][j] += coeff_r * b[j];
+            }
+        }
+    }
+    int global_fail = local_ok ? 0 : 1;
+    Parallel_Reduce::reduce_all(global_fail);
+    if (global_fail != 0)
+    {
+        return false;
+    }
+    Parallel_Reduce::reduce_all(local_energy);
+    if (!std::isfinite(local_energy))
+    {
+        return false;
+    }
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        for (size_t k = 0; k < trial[spin].size(); ++k)
+        {
+            sum(trial[spin][k]);
+        }
+    }
+    out_gradient.swap(trial);
+    out_phases.swap(phases);
+    const double final_energy = ref_phases ? (ref_energy + local_energy) : local_energy;
+    out_energy = final_energy;
+    return true;
+}
+inline bool try_differentiate_edges_reduced(int n,
+                                            int spatial_points,
+                                            const std::vector<int> &occ,
+                                            const std::vector<Edge> &edges,
+                                            const std::vector<int> &edge_subset,
+                                            const std::vector<double> &edge_multiplicity,
+                                            const std::vector<std::vector<double>> &wk_by_spin,
+                                            const std::vector<std::vector<Mat>> &c,
+                                            const ReducedFold &fold,
+                                            const std::vector<std::vector<double>> *ref_phases,
+                                            double ref_energy,
+                                            double &out_energy,
+                                            std::vector<std::vector<double>> &out_phases,
+                                            std::vector<std::vector<Mat>> &out_gradient)
+{
+    const int channels = static_cast<int>(occ.size());
+    const bool valid_fold = (fold.num_rep > 0)
+                            && (static_cast<int>(fold.k_to_rep_idx.size()) == spatial_points)
+                            && (static_cast<int>(fold.k_multiplicity.size()) == fold.num_rep)
+                            && (static_cast<int>(fold.rep_k.size()) == fold.num_rep)
+                            && static_cast<bool>(fold.adjoint_accumulate)
+                            && (edge_subset.size() == edge_multiplicity.size());
+    if (!valid_fold)
+    {
+        return false;
+    }
+    std::vector<std::vector<Mat>> trial_rep(channels);
+    std::vector<std::vector<double>> phases(channels);
+    double local_energy = 0.;
+    int local_ok = 1;
+    const size_t n_sub = edge_subset.size();
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        const int o = occ[spin];
+        if (o == 0)
+        {
+            continue;
+        }
+        const size_t no = static_cast<size_t>(n) * static_cast<size_t>(o);
+        trial_rep[spin].assign(static_cast<size_t>(fold.num_rep), Mat(no, Z(0., 0.)));
+        phases[spin].assign(n_sub, 0.);
+        Mat g_l(no);
+        Mat g_r(no);
+        for (size_t sub_idx = 0; sub_idx < n_sub; ++sub_idx)
+        {
+            if (!local_ok)
+            {
+                break;
+            }
+            const int edge_idx = edge_subset[sub_idx];
+            if (edge_idx < 0 || edge_idx >= static_cast<int>(edges.size()))
+            {
+                local_ok = 0;
+                break;
+            }
+            const Edge &e = edges[static_cast<size_t>(edge_idx)];
+            const double mult = edge_multiplicity[sub_idx];
+            const Mat bc = mul(n, o, n, e.b, c[spin][e.r]);
+            Mat inv;
+            double phase = 0.;
+            if (!try_dual_phase_impl(n, o, c[spin][e.l], bc, inv, phase))
+            {
+                local_ok = 0;
+                break;
+            }
+            phases[spin][sub_idx] = phase;
+            const double wk_l = wk_by_spin[spin][e.l];
+            if (ref_phases)
+            {
+                const double delta = std::remainder(phase - (*ref_phases)[spin][sub_idx], ModuleBase::TWO_PI);
+                if (!std::isfinite(delta) || std::abs(delta) > 0.5 * ModuleBase::PI)
+                {
+                    local_ok = 0;
+                    break;
+                }
+                local_energy -= mult * wk_l * e.weight * delta;
+            }
+            else
+            {
+                local_energy -= mult * wk_l * e.weight * phase;
+            }
+            const Mat a = mul(n, o, o, bc, inv);
+            const Mat b_left = mul(n, o, n, e.b, c[spin][e.l], true);
+            const Mat b = mul(n, o, o, b_left, inv, false, true);
+            const Z coeff_l(0., 0.5 * e.weight);
+            const Z coeff_r(0., -0.5 * e.weight);
+            for (size_t j = 0; j < no; ++j)
+            {
+                g_l[j] = coeff_l * a[j];
+                g_r[j] = coeff_r * b[j];
+            }
+            const int rep_l = fold.k_to_rep_idx[static_cast<size_t>(e.l)];
+            const double scale_l = mult / static_cast<double>(fold.k_multiplicity[static_cast<size_t>(rep_l)]);
+            fold.adjoint_accumulate(
+                e.l, n, o, scale_l, g_l.data(), trial_rep[spin][static_cast<size_t>(rep_l)].data());
+            const int rep_r = fold.k_to_rep_idx[static_cast<size_t>(e.r)];
+            const double scale_r = mult / static_cast<double>(fold.k_multiplicity[static_cast<size_t>(rep_r)]);
+            fold.adjoint_accumulate(
+                e.r, n, o, scale_r, g_r.data(), trial_rep[spin][static_cast<size_t>(rep_r)].data());
+        }
+    }
+    int global_fail = local_ok ? 0 : 1;
+    Parallel_Reduce::reduce_all(global_fail);
+    if (global_fail != 0)
+    {
+        return false;
+    }
+    Parallel_Reduce::reduce_all(local_energy);
+    if (!std::isfinite(local_energy))
+    {
+        return false;
+    }
+    std::vector<std::vector<Mat>> full_grad(channels);
+    for (int spin = 0; spin < channels; ++spin)
+    {
+        const int o = occ[spin];
+        if (o == 0)
+        {
+            continue;
+        }
+        full_grad[spin].resize(static_cast<size_t>(spatial_points));
+        for (int r = 0; r < fold.num_rep; ++r)
+        {
+            const size_t ru = static_cast<size_t>(r);
+            sum(trial_rep[spin][ru]);
+            const int rk = fold.rep_k[ru];
+            if (fold.project_little_group)
+            {
+                fold.project_little_group(r, n, o, c[spin][static_cast<size_t>(rk)].data(), trial_rep[spin][ru].data());
+            }
+            full_grad[spin][static_cast<size_t>(rk)].swap(trial_rep[spin][ru]);
+        }
+    }
+    out_gradient.swap(full_grad);
+    out_phases.swap(phases);
+    const double final_energy = ref_phases ? (ref_energy + local_energy) : local_energy;
+    out_energy = final_energy;
+    return true;
+}
 class Links
 {
     int n;
@@ -63,24 +395,13 @@ class Links
     std::vector<std::vector<Mat>> c;
     std::vector<std::vector<Mat>> gradient;
 
-  public:
-    Links(const std::vector<int> &occupied,
-        const UnitCell &u,
-        const Grid_Driver &gd,
-        const LCAO_Orbitals &orb,
-        const K_Vectors &klist,
-        const Parallel_Orbitals &layout,
-        const hg_fft::FieldMesh &mesh,
-        double field)
-        : n(layout.get_global_row_size()),
-          nk(klist.get_nks()),
-          channels(static_cast<int>(occupied.size())),
-          spatial_points(0),
-          npol(u.get_npol()),
-          capacity(0),
-          occ(occupied),
-          cell(u),
-          kv(klist)
+    void init_and_build(const Grid_Driver &gd,
+                        const LCAO_Orbitals &orb,
+                        const Parallel_Orbitals &layout,
+                        const hg_fft::FieldMesh &mesh,
+                        double field,
+                        const std::vector<int> *rep_strings,
+                        const std::vector<int> *string_multiplicity)
     {
         ensure(npol == 1 || npol == 2);
         ensure(channels == 1 || channels == 2);
@@ -113,6 +434,17 @@ class Links
                 ensure(std::abs(kv.wk[k] - kv.wk[k + spatial_points]) < 1.e-12);
             }
         }
+        std::map<int, double> rep_string_mult;
+        const bool reduced_strings = (rep_strings != nullptr);
+        if (reduced_strings)
+        {
+            ensure(string_multiplicity != nullptr && rep_strings->size() == string_multiplicity->size());
+            for (size_t i = 0; i < rep_strings->size(); ++i)
+            {
+                ensure((*rep_strings)[i] >= 0 && (*string_multiplicity)[i] > 0);
+                rep_string_mult[(*rep_strings)[i]] = static_cast<double>((*string_multiplicity)[i]);
+            }
+        }
         ao.init(cell, nk, orb, 1);
         ao.cal_R_number(cell, gd);
         ao.cal_orb_overlap(cell);
@@ -128,10 +460,26 @@ class Links
             }
         }
         std::vector<Z> local(static_cast<size_t>(layout.nloc));
+        int flat_string_idx = 0;
         for (const auto &axis : mesh.families)
         {
             for (const auto &line : axis.lines)
             {
+                double str_mult = 1.0;
+                if (reduced_strings)
+                {
+                    const std::map<int, double>::const_iterator found = rep_string_mult.find(flat_string_idx);
+                    ++flat_string_idx;
+                    if (found == rep_string_mult.end())
+                    {
+                        continue;
+                    }
+                    str_mult = found->second;
+                }
+                else
+                {
+                    ++flat_string_idx;
+                }
                 const int m = static_cast<int>(line.size());
                 ensure(m >= 3);
                 const Vec dk = kv.kvec_c[line[1]] - kv.kvec_c[line[0]];
@@ -157,12 +505,63 @@ class Links
                     sum(b);
                     if (l % GlobalV::NPROC == GlobalV::MY_RANK)
                     {
-                        edges.push_back(
-                            {l, r, dk, field * axis.projected_length * m / ModuleBase::TWO_PI, std::move(b)});
+                        Edge edge;
+                        edge.l = l;
+                        edge.r = r;
+                        edge.dk = dk;
+                        edge.weight = field * axis.projected_length * m / ModuleBase::TWO_PI;
+                        edge.b = std::move(b);
+                        edge.multiplicity = str_mult;
+                        edges.push_back(std::move(edge));
                     }
                 }
             }
         }
+    }
+
+  public:
+    Links(const std::vector<int> &occupied,
+        const UnitCell &u,
+        const Grid_Driver &gd,
+        const LCAO_Orbitals &orb,
+        const K_Vectors &klist,
+        const Parallel_Orbitals &layout,
+        const hg_fft::FieldMesh &mesh,
+        double field)
+        : n(layout.get_global_row_size()),
+          nk(klist.get_nks()),
+          channels(static_cast<int>(occupied.size())),
+          spatial_points(0),
+          npol(u.get_npol()),
+          capacity(0),
+          occ(occupied),
+          cell(u),
+          kv(klist)
+    {
+        init_and_build(gd, orb, layout, mesh, field, nullptr, nullptr);
+    }
+    // Symmetry-reduced constructor: builds Wilson links only on representative strings.
+    Links(const std::vector<int> &occupied,
+        const UnitCell &u,
+        const Grid_Driver &gd,
+        const LCAO_Orbitals &orb,
+        const K_Vectors &klist,
+        const Parallel_Orbitals &layout,
+        const hg_fft::FieldMesh &mesh,
+        double field,
+        const std::vector<int> &rep_strings,
+        const std::vector<int> &string_multiplicity)
+        : n(layout.get_global_row_size()),
+          nk(klist.get_nks()),
+          channels(static_cast<int>(occupied.size())),
+          spatial_points(0),
+          npol(u.get_npol()),
+          capacity(0),
+          occ(occupied),
+          cell(u),
+          kv(klist)
+    {
+        init_and_build(gd, orb, layout, mesh, field, &rep_strings, &string_multiplicity);
     }
     // Single-channel convenience overload (scalar nspin=1 or spinor nspin=4).
     Links(int count,
@@ -176,6 +575,8 @@ class Links
         : Links(std::vector<int>{count}, u, gd, orb, klist, layout, mesh, field)
     {
     }
+    size_t num_edges() const { return edges.size(); }
+    const std::vector<std::vector<Mat>> &gradients() const { return gradient; }
     template <typename Read>
     void load(Read read)
     {
@@ -199,43 +600,7 @@ class Links
     bool try_dual_phase(const Edge &e, int spin, const Mat &bc, Mat &inv, double &phase) const
     {
         const int o = occ[spin];
-        inv = mul(o, o, n, c[spin][e.l], bc, true);
-        auto *data = reinterpret_cast<lapack_complex_double *>(inv.data());
-        std::vector<lapack_int> piv(o);
-        if (LAPACKE_zgetrf(LAPACK_COL_MAJOR, o, o, data, o, piv.data()) != 0)
-        {
-            return false;
-        }
-        int parity = 0;
-        double theta = 0.;
-        for (int i = 0; i < o; ++i)
-        {
-            if (piv[i] != i + 1)
-            {
-                parity ^= 1;
-            }
-            const Z diag = inv[static_cast<size_t>(i) * (o + 1)];
-            if (!std::isfinite(diag.real()) || !std::isfinite(diag.imag()) || std::abs(diag) == 0.)
-            {
-                return false;
-            }
-            theta += std::arg(diag);
-        }
-        if (parity)
-        {
-            theta += ModuleBase::PI;
-        }
-        phase = std::remainder(theta, ModuleBase::TWO_PI);
-        if (LAPACKE_zgetri(LAPACK_COL_MAJOR, o, data, o, piv.data()) != 0)
-        {
-            return false;
-        }
-        double norm = 0.;
-        for (const Z &x : inv)
-        {
-            norm += std::norm(x);
-        }
-        return std::isfinite(norm) && norm < 1.e16;
+        return try_dual_phase_impl(n, o, c[spin][e.l], bc, inv, phase);
     }
     bool try_dual(const Edge &e, int spin, const Mat &bc, Mat &inv) const
     {
@@ -257,82 +622,60 @@ class Links
         double &out_energy,
         std::vector<std::vector<double>> &out_phases)
     {
-        std::vector<std::vector<Mat>> trial(channels);
-        std::vector<std::vector<double>> phases(channels);
-        double local_energy = 0.;
-        int local_ok = 1;
+        std::vector<std::vector<double>> wk_by_spin(channels, std::vector<double>(spatial_points, 0.));
         for (int spin = 0; spin < channels; ++spin)
         {
-            const int o = occ[spin];
-            if (o == 0)
+            const int offset = spin * spatial_points;
+            for (int k = 0; k < spatial_points; ++k)
             {
-                continue;
-            }
-            trial[spin].assign(spatial_points, Mat(static_cast<size_t>(n) * o));
-            phases[spin].assign(edges.size(), 0.);
-            const size_t no = static_cast<size_t>(n) * o;
-            for (size_t edge_idx = 0; edge_idx < edges.size(); ++edge_idx)
-            {
-                if (!local_ok)
-                {
-                    break;
-                }
-                const Edge &e = edges[edge_idx];
-                Mat bc = mul(n, o, n, e.b, c[spin][e.r]);
-                Mat inv;
-                double phase = 0.;
-                if (!try_dual_phase(e, spin, bc, inv, phase))
-                {
-                    local_ok = 0;
-                    break;
-                }
-                phases[spin][edge_idx] = phase;
-                const double wk_l = kv.wk[spin * spatial_points + e.l];
-                if (ref_phases)
-                {
-                    const double delta = std::remainder(phase - (*ref_phases)[spin][edge_idx], ModuleBase::TWO_PI);
-                    if (!std::isfinite(delta) || std::abs(delta) > 0.5 * ModuleBase::PI)
-                    {
-                        local_ok = 0;
-                        break;
-                    }
-                    local_energy -= wk_l * e.weight * delta;
-                }
-                else
-                {
-                    local_energy -= wk_l * e.weight * phase;
-                }
-                Mat a = mul(n, o, o, bc, inv);
-                Mat b = mul(n, o, o, mul(n, o, n, e.b, c[spin][e.l], true), inv, false, true);
-                for (size_t j = 0; j < no; ++j)
-                {
-                    trial[spin][e.l][j] += Z(0., 0.5 * e.weight) * a[j];
-                    trial[spin][e.r][j] -= Z(0., 0.5 * e.weight) * b[j];
-                }
+                wk_by_spin[spin][k] = kv.wk[offset + k];
             }
         }
-        int global_fail = local_ok ? 0 : 1;
-        Parallel_Reduce::reduce_all(global_fail);
-        if (global_fail != 0)
-        {
-            return false;
-        }
-        Parallel_Reduce::reduce_all(local_energy);
-        if (!std::isfinite(local_energy))
-        {
-            return false;
-        }
+        return try_differentiate_edges_full(
+            n, spatial_points, occ, edges, wk_by_spin, c, ref_phases, ref_energy, out_energy, out_phases, gradient);
+    }
+    // Symmetry-reduced differentiation on an explicit subset of stored edges with per-edge
+    // string multiplicities, folding chain-rule gradients onto representative k-points via `fold`.
+    bool try_differentiate_energy_reduced(
+        const std::vector<int> &edge_subset,
+        const std::vector<double> &edge_multiplicity,
+        const ReducedFold &fold,
+        const std::vector<std::vector<double>> *ref_phases,
+        double ref_energy,
+        double &out_energy,
+        std::vector<std::vector<double>> &out_phases)
+    {
+        std::vector<std::vector<double>> wk_by_spin(channels, std::vector<double>(spatial_points, 0.));
         for (int spin = 0; spin < channels; ++spin)
         {
-            for (auto &g : trial[spin])
+            const int offset = spin * spatial_points;
+            for (int k = 0; k < spatial_points; ++k)
             {
-                sum(g);
+                wk_by_spin[spin][k] = kv.wk[offset + k];
             }
         }
-        gradient.swap(trial);
-        out_phases.swap(phases);
-        out_energy = ref_phases ? (ref_energy + local_energy) : local_energy;
-        return true;
+        return try_differentiate_edges_reduced(
+            n, spatial_points, occ, edges, edge_subset, edge_multiplicity, wk_by_spin, c, fold,
+            ref_phases, ref_energy, out_energy, out_phases, gradient);
+    }
+    // Convenience overload when Links was constructed with representative strings:
+    // evaluates all stored edges weighted by their stored string multiplicity.
+    bool try_differentiate_energy_reduced(
+        const ReducedFold &fold,
+        const std::vector<std::vector<double>> *ref_phases,
+        double ref_energy,
+        double &out_energy,
+        std::vector<std::vector<double>> &out_phases)
+    {
+        std::vector<int> edge_subset(edges.size());
+        std::vector<double> edge_multiplicity(edges.size(), 1.0);
+        for (size_t i = 0; i < edges.size(); ++i)
+        {
+            edge_subset[i] = static_cast<int>(i);
+            edge_multiplicity[i] = edges[i].multiplicity;
+        }
+        return try_differentiate_energy_reduced(
+            edge_subset, edge_multiplicity, fold, ref_phases, ref_energy, out_energy, out_phases);
     }
     bool try_differentiate()
     {
