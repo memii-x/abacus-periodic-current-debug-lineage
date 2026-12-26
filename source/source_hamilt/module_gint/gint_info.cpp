@@ -198,10 +198,12 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
     Parallel_Reduce::reduce_comm_in_place(status, 2, MPI_SUM, pool.comm());
     bool mismatch = status[0] || (boxes && status[1] && status[1] != ranks);
     int new_hits = old_hits;
-    long long new_images = 0;
-    double new_work = 0.0;
+    long long new_images = old_images;
+    double new_work = old_work;
     if (!mismatch && status[1])
     {
+        new_images = 0;
+        new_work = 0.0;
         std::vector<int> after(count, 0);
         new_hits = measure(after, new_images, new_work);
         Parallel_Reduce::reduce_comm_in_place(after.data(), count, MPI_SUM, pool.comm());
