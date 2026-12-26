@@ -84,6 +84,10 @@ struct StaticHgSymmetry
     std::vector<int> validated_unitary_ops;
     bool active = false;
     std::string fallback_reason;
+    // Lazily populated on rank 0 for fast O(N_fft) scalar/collinear charge symmetrization.
+    mutable std::array<int, 3> cached_fft = {{0, 0, 0}};
+    mutable std::vector<int> cached_orbit_offsets;
+    mutable std::vector<int> cached_orbit_members;
 };
 
 /// Callback fetching full (replicated) column-major H (n*n), S (n*n), and occupied C (n*occ[spin])

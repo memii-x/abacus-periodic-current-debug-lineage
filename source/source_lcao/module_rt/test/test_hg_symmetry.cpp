@@ -1399,6 +1399,25 @@ TEST(HgSymmetry, GracefulFallbackAndPartialSubgroupOnBrokenHamiltonian)
         cell, kv, mesh.flat_strings, occ, n, opts, fetch_partial, hg_sym::ExtraOpValidator());
     EXPECT_FALSE(sym_off.active);
     EXPECT_EQ(sym_off.fallback_reason, "symmetry disabled");
+
+    // Case D: non-uniform custom k-point weights breaking C4z stars -> drops C4z ops!
+    opts.symmetry_enabled = true;
+    K_Vectors kv_nonuniform = kv;
+    ASSERT_GT(kv_nonuniform.wk.size(), 2u);
+    kv_nonuniform.wk[1] *= 1.5;
+    kv_nonuniform.wk[2] *= 0.5;
+    const hg_sym::StaticHgSymmetry sym_nonuniform = hg_sym::build_static_hg_symmetry(
+        cell, kv_nonuniform, mesh.flat_strings, occ, n, opts, hg_sym::FetchKMatrices(), hg_sym::ExtraOpValidator());
+    ASSERT_TRUE(sym_nonuniform.active);
+    EXPECT_EQ(sym_nonuniform.plan.maps.size(), 4u);
+    EXPECT_LT(sym_nonuniform.plan.maps.size(), geom_sym.plan.maps.size());
+    for (int k = 0; k < spatial; ++k)
+    {
+        const int rk = sym_nonuniform.rep_k[static_cast<std::size_t>(sym_nonuniform.k_to_rep_idx[static_cast<std::size_t>(k)])];
+        EXPECT_NEAR(kv_nonuniform.wk[static_cast<std::size_t>(k)],
+                    kv_nonuniform.wk[static_cast<std::size_t>(rk)],
+                    1.0e-12);
+    }
 }
 
 TEST(HgSymmetry, SymmetrizeRealspaceDensity_Nspin4MagneticShubnikov)

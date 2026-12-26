@@ -36,6 +36,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iomanip>
+#include <limits>
 #include <mkl_cblas.h>
 #include <mkl_lapacke.h>
 
@@ -54,13 +55,28 @@ void require_hg(bool condition, const std::string &message)
 
 // Metric-independent occupied subspace mismatch: ||(I - Q_a Q_a^H) Q_b||_F / sqrt(occ),
 // where Q_a, Q_b are Euclidean-orthonormal QR bases of span(c_a) and span(c_b).
-double occupied_subspace_distance(int n, int occ, const Z *c_a, const Z *c_b)
+// Returns false if any coefficient is non-finite, either block is rank-deficient, or QR/overlap fails.
+bool occupied_subspace_distance(int n, int occ, const Z *c_a, const Z *c_b, double &distance)
 {
-    if (occ <= 0 || n <= 0)
+    distance = 1.0;
+    if (n <= 0 || occ < 0 || occ > n)
     {
-        return 0.0;
+        return false;
+    }
+    if (occ == 0)
+    {
+        distance = 0.0;
+        return true;
     }
     const size_t no = static_cast<size_t>(n) * static_cast<size_t>(occ);
+    for (size_t i = 0; i < no; ++i)
+    {
+        if (!std::isfinite(c_a[i].real()) || !std::isfinite(c_a[i].imag())
+            || !std::isfinite(c_b[i].real()) || !std::isfinite(c_b[i].imag()))
+        {
+            return false;
+        }
+    }
     std::vector<Z> qa(c_a, c_a + no);
     std::vector<Z> qb(c_b, c_b + no);
     std::vector<Z> tau_a(static_cast<size_t>(occ));
@@ -69,13 +85,46 @@ double occupied_subspace_distance(int n, int occ, const Z *c_a, const Z *c_b)
     auto *qb_ptr = reinterpret_cast<lapack_complex_double *>(qb.data());
     auto *tau_a_ptr = reinterpret_cast<lapack_complex_double *>(tau_a.data());
     auto *tau_b_ptr = reinterpret_cast<lapack_complex_double *>(tau_b.data());
-    const int info_qa = LAPACKE_zgeqrf(LAPACK_COL_MAJOR, n, occ, qa_ptr, n, tau_a_ptr);
-    const int info_ga = info_qa == 0 ? LAPACKE_zungqr(LAPACK_COL_MAJOR, n, occ, occ, qa_ptr, n, tau_a_ptr) : info_qa;
-    const int info_qb = info_ga == 0 ? LAPACKE_zgeqrf(LAPACK_COL_MAJOR, n, occ, qb_ptr, n, tau_b_ptr) : info_ga;
-    const int info_gb = info_qb == 0 ? LAPACKE_zungqr(LAPACK_COL_MAJOR, n, occ, occ, qb_ptr, n, tau_b_ptr) : info_qb;
-    if (info_gb != 0)
+    auto check_qr_full_rank = [&](const std::vector<Z> &qr) -> bool
     {
-        return 1.0;
+        double max_r = 0.0;
+        double min_r = std::numeric_limits<double>::infinity();
+        for (int i = 0; i < occ; ++i)
+        {
+            const Z diag = qr[static_cast<size_t>(i) + static_cast<size_t>(n) * static_cast<size_t>(i)];
+            const double abs_r = std::abs(diag);
+            if (!std::isfinite(abs_r))
+            {
+                return false;
+            }
+            if (abs_r > max_r)
+            {
+                max_r = abs_r;
+            }
+            if (abs_r < min_r)
+            {
+                min_r = abs_r;
+            }
+        }
+        return std::isfinite(max_r) && std::isfinite(min_r) && max_r > 1.0e-12 && min_r >= 1.0e-8 * max_r;
+    };
+    const int info_qa = LAPACKE_zgeqrf(LAPACK_COL_MAJOR, n, occ, qa_ptr, n, tau_a_ptr);
+    if (info_qa != 0 || !check_qr_full_rank(qa))
+    {
+        return false;
+    }
+    if (LAPACKE_zungqr(LAPACK_COL_MAJOR, n, occ, occ, qa_ptr, n, tau_a_ptr) != 0)
+    {
+        return false;
+    }
+    const int info_qb = LAPACKE_zgeqrf(LAPACK_COL_MAJOR, n, occ, qb_ptr, n, tau_b_ptr);
+    if (info_qb != 0 || !check_qr_full_rank(qb))
+    {
+        return false;
+    }
+    if (LAPACKE_zungqr(LAPACK_COL_MAJOR, n, occ, occ, qb_ptr, n, tau_b_ptr) != 0)
+    {
+        return false;
     }
     std::vector<Z> overlap(static_cast<size_t>(occ) * static_cast<size_t>(occ), Z(0.0, 0.0));
     const Z one(1.0, 0.0);
@@ -85,10 +134,21 @@ double occupied_subspace_distance(int n, int occ, const Z *c_a, const Z *c_b)
     double overlap_norm2 = 0.0;
     for (const Z &v : overlap)
     {
+        if (!std::isfinite(v.real()) || !std::isfinite(v.imag()))
+        {
+            return false;
+        }
         overlap_norm2 += std::norm(v);
     }
-    const double diff2 = std::max(0.0, static_cast<double>(occ) - overlap_norm2);
-    return std::sqrt(diff2 / static_cast<double>(occ));
+    if (!std::isfinite(overlap_norm2)
+        || overlap_norm2 > static_cast<double>(occ) + 1.0e-8 * static_cast<double>(occ))
+    {
+        return false;
+    }
+    const double raw_diff2 = static_cast<double>(occ) - overlap_norm2;
+    const double diff2 = raw_diff2 > 0.0 ? raw_diff2 : 0.0;
+    distance = std::sqrt(diff2 / static_cast<double>(occ));
+    return std::isfinite(distance);
 }
 
 } // namespace
@@ -444,11 +504,44 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep, const
             kv, *rt_ctx->unitary_map, rep_coeffs, pv, rt_coeff_layout);
         const int nk_full = channels * rt_full_spatial;
         require_hg(static_cast<int>(restored_local.size()) == nk_full
-                       && static_cast<int>(disk_orbitals.size()) == nk_full,
-                   "RT symmetry handoff full-BZ orbital count mismatch.");
+                       && static_cast<int>(disk_orbitals.size()) == nk_full
+                       && static_cast<int>(disk_energies.size()) == nk_full
+                       && static_cast<int>(disk_weights.size()) == nk_full
+                       && static_cast<int>(rt_ctx->full_grid->wk.size()) >= nk_full,
+                   "RT symmetry handoff full-BZ orbital or weight count mismatch.");
+        // Validate weights, energies, and coefficients on ALL full-BZ k-points (including non-representatives).
+        double full_electrons = 0.0;
+        for (int spin = 0; spin < channels; ++spin)
+        {
+            const int occ = occupied[spin];
+            for (int member = 0; member < rt_full_spatial; ++member)
+            {
+                const int full_ik = spin * rt_full_spatial + member;
+                const double full_wk = rt_ctx->full_grid->wk[static_cast<size_t>(full_ik)];
+                require_hg(std::isfinite(full_wk) && full_wk > 0.0,
+                           "RT symmetry handoff requires positive finite full-BZ k weights.");
+                const auto &ek = disk_energies[static_cast<size_t>(full_ik)];
+                const auto &wg = disk_weights[static_cast<size_t>(full_ik)];
+                require_hg(static_cast<int>(ek.size()) == nb && static_cast<int>(wg.size()) == nb,
+                           "RT symmetry handoff full-BZ band metadata size mismatch.");
+                for (int b = 0; b < nb; ++b)
+                {
+                    const double e_val = ek[static_cast<size_t>(b)];
+                    const double w_val = wg[static_cast<size_t>(b)];
+                    const double expected = b < occ ? full_wk : 0.0;
+                    require_hg(std::isfinite(e_val) && std::isfinite(w_val)
+                                   && std::abs(w_val - expected) < 1.0e-8 * full_wk,
+                               "Incoming full-BZ imag_time seed has invalid or non-contiguous band weights.");
+                    full_electrons += w_val;
+                }
+            }
+        }
+        require_hg(std::abs(full_electrons - in.nelec) < 1.0e-8 * std::max(1.0, in.nelec),
+                   "Incoming full-BZ imag_time seed weights do not reproduce nelec.");
         const int nrow_loc = rt_coeff_layout.get_row_size();
         const int ncol_loc = rt_coeff_layout.get_col_size();
         double max_subspace_diff = 0.0;
+        int subspace_valid = 1;
         for (int spin = 0; spin < channels; ++spin)
         {
             const int occ = occupied[spin];
@@ -478,11 +571,20 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep, const
                     }
                 }
                 Parallel_Reduce::reduce_all(restored_occ.data(), n * occ);
-                const double diff = occupied_subspace_distance(
-                    n, occ, disk_orbitals[static_cast<size_t>(full_ik)].data(), restored_occ.data());
-                max_subspace_diff = std::max(max_subspace_diff, diff);
+                double diff = 1.0;
+                const bool ok = occupied_subspace_distance(
+                    n, occ, disk_orbitals[static_cast<size_t>(full_ik)].data(), restored_occ.data(), diff);
+                if (!ok)
+                {
+                    subspace_valid = 0;
+                }
+                else if (diff > max_subspace_diff)
+                {
+                    max_subspace_diff = diff;
+                }
             }
         }
+        Parallel_Reduce::reduce_min(subspace_valid);
         Parallel_Reduce::reduce_max(max_subspace_diff);
         if (root)
         {
@@ -490,11 +592,12 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep, const
                 << "HG_HANDOFF_SYMMETRY active rep_k " << spatial_points
                 << " full_k " << rt_full_spatial
                 << " ops " << rt_ctx->unitary_map->permitted_operations.size()
+                << " valid " << subspace_valid
                 << " max_seed_subspace_diff " << max_subspace_diff
                 << std::defaultfloat << std::endl;
         }
-        require_hg(std::isfinite(max_subspace_diff) && max_subspace_diff <= 1.0e-4,
-                   "Incoming full-BZ imag_time seed is not covariant under the RT spatial unitary subgroup.");
+        require_hg(subspace_valid != 0 && std::isfinite(max_subspace_diff) && max_subspace_diff <= 1.0e-4,
+                   "Incoming full-BZ imag_time seed is corrupted, rank-deficient, or not covariant under the RT spatial unitary subgroup.");
         if (field > 0.0)
         {
             rt_restored_full_local.swap(restored_local);
@@ -999,15 +1102,22 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep, const
         for (int spin = 0; spin < channels; ++spin)
         {
             const int offset = spin * spatial_points;
-            for (int k = 0; k < active_k_count; ++k)
+            if (use_reduced_static)
             {
-                if (use_reduced_static)
+                for (int k = 0; k < spatial_points; ++k)
                 {
-                    const int rk = sym.rep_k[static_cast<size_t>(k)];
-                    spin_weights[spin][k] = static_cast<double>(sym.k_multiplicity[static_cast<size_t>(k)])
-                                            * kv.wk[offset + rk];
+                    const int r = sym.k_to_rep_idx[static_cast<size_t>(k)];
+                    const int rk = sym.rep_k[static_cast<size_t>(r)];
+                    const double wk_k = kv.wk[offset + k];
+                    const double wk_r = kv.wk[offset + rk];
+                    require_hg(std::abs(wk_k - wk_r) <= 1.0e-12 * std::max(1.0, std::max(wk_k, wk_r)),
+                               "Symmetry-reduced static imag_time requires equal k weights within each star.");
+                    spin_weights[spin][r] += wk_k;
                 }
-                else
+            }
+            else
+            {
+                for (int k = 0; k < active_k_count; ++k)
                 {
                     spin_weights[spin][k] = kv.wk[offset + k];
                 }

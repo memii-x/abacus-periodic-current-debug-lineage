@@ -965,8 +965,9 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
                                       "failed to build orbital/spinor rotation matrices");
     }
 
-    // Discrete covariance validation on initial H, S, and occupied C (plus optional extra validator).
-    if (fetch_k || extra_validator)
+    // Discrete covariance validation on k weights, initial H, S, and occupied C (plus optional extra validator).
+    const bool check_wk = static_cast<int>(kv.wk.size()) >= nk;
+    if (fetch_k || extra_validator || check_wk)
     {
         const std::size_t nn = static_cast<std::size_t>(basis_size) * static_cast<std::size_t>(basis_size);
         std::vector<std::vector<std::vector<Z>>> h_mats(static_cast<std::size_t>(channels));
@@ -1007,13 +1008,17 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
                                   && is_identity_matrix3(map.operation.direct, geom_tol)
                                   && is_integer_vec3(map.operation.translation, geom_tol);
 
-            std::vector<BlockSewingOp> k_ops(static_cast<std::size_t>(spatial_points));
-            for (int k = 0; k < spatial_points; ++k)
+            std::vector<BlockSewingOp> k_ops;
+            if (fetch_k || extra_validator)
             {
-                const int target_k = map.points[static_cast<std::size_t>(k)];
-                k_ops[static_cast<std::size_t>(k)] = build_block_sewing_op(
-                    cell, npol, op_idx, map, rotmat_slm[op_u], spin_mats[op_u],
-                    spatial_k[static_cast<std::size_t>(target_k)]);
+                k_ops.resize(static_cast<std::size_t>(spatial_points));
+                for (int k = 0; k < spatial_points; ++k)
+                {
+                    const int target_k = map.points[static_cast<std::size_t>(k)];
+                    k_ops[static_cast<std::size_t>(k)] = build_block_sewing_op(
+                        cell, npol, op_idx, map, rotmat_slm[op_u], spin_mats[op_u],
+                        spatial_k[static_cast<std::size_t>(target_k)]);
+                }
             }
 
             if (is_ident)
@@ -1025,6 +1030,27 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
             double max_s_err = 0.0;
             double max_h_err = 0.0;
             double max_occ_err = 0.0;
+            int nonfinite_err = 0;
+            int wk_mismatch = 0;
+            if (check_wk)
+            {
+                for (int spin = 0; spin < channels && !wk_mismatch; ++spin)
+                {
+                    const int offset = spin * spatial_points;
+                    for (int k = 0; k < spatial_points; ++k)
+                    {
+                        const int target_k = map.points[static_cast<std::size_t>(k)];
+                        const double wk_src = kv.wk[static_cast<std::size_t>(offset + k)];
+                        const double wk_dst = kv.wk[static_cast<std::size_t>(offset + target_k)];
+                        if (!std::isfinite(wk_src) || !std::isfinite(wk_dst) || wk_src <= 0.0 || wk_dst <= 0.0
+                            || std::abs(wk_src - wk_dst) > 1.0e-12 * std::max(1.0, std::max(wk_src, wk_dst)))
+                        {
+                            wk_mismatch = 1;
+                            break;
+                        }
+                    }
+                }
+            }
             if (fetch_k)
             {
                 for (int spin = 0; spin < channels; ++spin)
@@ -1041,11 +1067,25 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
 
                         apply_matrix_similarity(k_op, basis_size, s_mats[sp_u][ku].data(), mat_mapped.data());
                         const double s_err = relative_frobenius_error(mat_mapped, s_mats[sp_u][target_u]);
-                        max_s_err = std::max(max_s_err, s_err);
+                        if (!std::isfinite(s_err))
+                        {
+                            nonfinite_err = 1;
+                        }
+                        else if (s_err > max_s_err)
+                        {
+                            max_s_err = s_err;
+                        }
 
                         apply_matrix_similarity(k_op, basis_size, h_mats[sp_u][ku].data(), mat_mapped.data());
                         const double h_err = relative_frobenius_error(mat_mapped, h_mats[sp_u][target_u]);
-                        max_h_err = std::max(max_h_err, h_err);
+                        if (!std::isfinite(h_err))
+                        {
+                            nonfinite_err = 1;
+                        }
+                        else if (h_err > max_h_err)
+                        {
+                            max_h_err = h_err;
+                        }
 
                         if (o > 0)
                         {
@@ -1053,7 +1093,14 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
                             const double occ_err = occupied_subspace_error(
                                 basis_size, o, c_mapped.data(), c_mats[sp_u][target_u].data(),
                                 s_mats[sp_u][target_u].data());
-                            max_occ_err = std::max(max_occ_err, occ_err);
+                            if (!std::isfinite(occ_err))
+                            {
+                                nonfinite_err = 1;
+                            }
+                            else if (occ_err > max_occ_err)
+                            {
+                                max_occ_err = occ_err;
+                            }
                         }
                     }
                 }
@@ -1061,6 +1108,8 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
             Parallel_Reduce::reduce_max(max_s_err);
             Parallel_Reduce::reduce_max(max_h_err);
             Parallel_Reduce::reduce_max(max_occ_err);
+            Parallel_Reduce::reduce_max(nonfinite_err);
+            Parallel_Reduce::reduce_max(wk_mismatch);
 
             int extra_ok = 1;
             if (extra_validator)
@@ -1070,8 +1119,12 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
             }
             Parallel_Reduce::reduce_min(extra_ok);
 
-            const bool finite_errs = std::isfinite(max_s_err) && std::isfinite(max_h_err) && std::isfinite(max_occ_err);
-            const bool cov_ok = finite_errs && (max_s_err <= options.tolerance)
+            const bool finite_errs = (nonfinite_err == 0)
+                                     && std::isfinite(max_s_err)
+                                     && std::isfinite(max_h_err)
+                                     && std::isfinite(max_occ_err);
+            const bool cov_ok = finite_errs && (wk_mismatch == 0)
+                                && (max_s_err <= options.tolerance)
                                 && (max_h_err <= options.tolerance)
                                 && (max_occ_err <= options.tolerance)
                                 && (extra_ok != 0);
@@ -1080,6 +1133,8 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
             {
                 std::ostringstream oss;
                 oss << "op=" << map.operation.id << " anti=" << (map.operation.antiunitary ? 1 : 0)
+                    << " wk_mismatch=" << wk_mismatch
+                    << " nonfinite=" << nonfinite_err
                     << " s_err=" << max_s_err << " h_err=" << max_h_err
                     << " occ_err=" << max_occ_err << " extra_ok=" << extra_ok;
                 rejections.push_back(oss.str());
@@ -1275,6 +1330,200 @@ void restore_full_orbitals(
     }
 }
 
+namespace
+{
+struct IntegerGridOp
+{
+    int a00 = 1;
+    int a01 = 0;
+    int a02 = 0;
+    int a10 = 0;
+    int a11 = 1;
+    int a12 = 0;
+    int a20 = 0;
+    int a21 = 0;
+    int a22 = 1;
+    int t0 = 0;
+    int t1 = 0;
+    int t2 = 0;
+    double spin_factor = 1.0;
+    Mat3 cartesian;
+};
+
+int positive_mod(long long v, int n)
+{
+    const int rem = static_cast<int>(v % static_cast<long long>(n));
+    return rem < 0 ? (rem + n) : rem;
+}
+
+bool build_integer_grid_ops(const ModuleSymmetry::StaticMagneticPlan& plan,
+                            const std::array<int, 3>& fft,
+                            std::vector<IntegerGridOp>& out)
+{
+    const int nx = fft[0];
+    const int ny = fft[1];
+    const int nz = fft[2];
+    const double n_vec[3] = {static_cast<double>(nx), static_cast<double>(ny), static_cast<double>(nz)};
+    out.clear();
+    out.reserve(plan.maps.size());
+    for (std::size_t op_idx = 0; op_idx < plan.maps.size(); ++op_idx)
+    {
+        const ModuleSymmetry::StaticMagneticMap& map = plan.maps[op_idx];
+        const Mat3& d = map.operation.direct;
+        const double raw[3][3] = {
+            {d.e11, d.e12, d.e13},
+            {d.e21, d.e22, d.e23},
+            {d.e31, d.e32, d.e33}
+        };
+        int coef[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+        for (int i = 0; i < 3; ++i)
+        {
+            for (int j = 0; j < 3; ++j)
+            {
+                // mapped_j * n_j = sum_i (x_i / n_i) * raw[i][j] * n_j + trans_j * n_j
+                const double scaled = raw[i][j] * (n_vec[j] / n_vec[i]);
+                const double rounded = std::round(scaled);
+                if (std::abs(scaled - rounded) > 1.0e-6)
+                {
+                    return false;
+                }
+                coef[i][j] = static_cast<int>(std::llround(rounded));
+            }
+        }
+        int tr[3] = {0, 0, 0};
+        for (int j = 0; j < 3; ++j)
+        {
+            const double scaled = map.operation.translation[j] * n_vec[j];
+            const double rounded = std::round(scaled);
+            if (std::abs(scaled - rounded) > 1.0e-6)
+            {
+                return false;
+            }
+            tr[j] = positive_mod(std::llround(rounded), fft[static_cast<std::size_t>(j)]);
+        }
+        IntegerGridOp g;
+        g.a00 = coef[0][0];
+        g.a01 = coef[0][1];
+        g.a02 = coef[0][2];
+        g.a10 = coef[1][0];
+        g.a11 = coef[1][1];
+        g.a12 = coef[1][2];
+        g.a20 = coef[2][0];
+        g.a21 = coef[2][1];
+        g.a22 = coef[2][2];
+        g.t0 = tr[0];
+        g.t1 = tr[1];
+        g.t2 = tr[2];
+        const double parity = map.operation.antiunitary ? -1.0 : 1.0;
+        g.spin_factor = parity * map.cartesian.Det();
+        g.cartesian = map.cartesian;
+        out.push_back(g);
+    }
+    return true;
+}
+
+bool build_fft_orbits(const ModuleSymmetry::StaticMagneticPlan& plan,
+                      const std::array<int, 3>& fft,
+                      std::vector<int>& orbit_offsets,
+                      std::vector<int>& orbit_members)
+{
+    std::vector<IntegerGridOp> ops;
+    if (!build_integer_grid_ops(plan, fft, ops) || ops.size() <= 1)
+    {
+        return false;
+    }
+    const int nx = fft[0];
+    const int ny = fft[1];
+    const int nz = fft[2];
+    const int size = nx * ny * nz;
+    if (size <= 0)
+    {
+        return false;
+    }
+    std::vector<unsigned char> visited(static_cast<std::size_t>(size), 0);
+    orbit_offsets.clear();
+    orbit_members.clear();
+    orbit_members.reserve(static_cast<std::size_t>(size));
+    orbit_offsets.push_back(0);
+    const std::size_t nops = ops.size();
+    for (int x = 0; x < nx; ++x)
+    {
+        for (int y = 0; y < ny; ++y)
+        {
+            const int xy = x * ny + y;
+            for (int z = 0; z < nz; ++z)
+            {
+                const int seed = xy * nz + z;
+                if (visited[static_cast<std::size_t>(seed)])
+                {
+                    continue;
+                }
+                for (std::size_t op_idx = 0; op_idx < nops; ++op_idx)
+                {
+                    const IntegerGridOp& g = ops[op_idx];
+                    const int tx = positive_mod(
+                        static_cast<long long>(x) * g.a00 + static_cast<long long>(y) * g.a10
+                            + static_cast<long long>(z) * g.a20 + g.t0,
+                        nx);
+                    const int ty = positive_mod(
+                        static_cast<long long>(x) * g.a01 + static_cast<long long>(y) * g.a11
+                            + static_cast<long long>(z) * g.a21 + g.t1,
+                        ny);
+                    const int tz = positive_mod(
+                        static_cast<long long>(x) * g.a02 + static_cast<long long>(y) * g.a12
+                            + static_cast<long long>(z) * g.a22 + g.t2,
+                        nz);
+                    const int dst = (tx * ny + ty) * nz + tz;
+                    const std::size_t dst_u = static_cast<std::size_t>(dst);
+                    if (!visited[dst_u])
+                    {
+                        visited[dst_u] = 1;
+                        orbit_members.push_back(dst);
+                    }
+                }
+                orbit_offsets.push_back(static_cast<int>(orbit_members.size()));
+            }
+        }
+    }
+    return static_cast<int>(orbit_members.size()) == size;
+}
+
+void symmetrize_scalar_with_orbits(const std::vector<int>& orbit_offsets,
+                                   const std::vector<int>& orbit_members,
+                                   int nspin,
+                                   std::vector<std::vector<double>>& density)
+{
+    const std::size_t n_orbits = orbit_offsets.size() > 0 ? (orbit_offsets.size() - 1) : 0;
+    for (int c = 0; c < nspin; ++c)
+    {
+        double* rho = density[static_cast<std::size_t>(c)].data();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+        for (std::size_t o = 0; o < n_orbits; ++o)
+        {
+            const int begin = orbit_offsets[o];
+            const int end = orbit_offsets[o + 1];
+            const int count = end - begin;
+            if (count <= 1)
+            {
+                continue;
+            }
+            double sum = 0.0;
+            for (int p = begin; p < end; ++p)
+            {
+                sum += rho[orbit_members[static_cast<std::size_t>(p)]];
+            }
+            const double avg = sum / static_cast<double>(count);
+            for (int p = begin; p < end; ++p)
+            {
+                rho[orbit_members[static_cast<std::size_t>(p)]] = avg;
+            }
+        }
+    }
+}
+} // namespace
+
 void symmetrize_realspace_density(const ModuleSymmetry::StaticMagneticPlan& plan,
                                   const std::array<int, 3>& fft,
                                   int nspin,
@@ -1301,48 +1550,136 @@ void symmetrize_realspace_density(const ModuleSymmetry::StaticMagneticPlan& plan
         }
     }
 
+    std::vector<IntegerGridOp> int_ops;
+    const bool use_int_ops = build_integer_grid_ops(plan, fft, int_ops);
+
     std::vector<std::vector<double>> averaged(
         static_cast<std::size_t>(nspin), std::vector<double>(static_cast<std::size_t>(size), 0.0));
     const double inv_nops = 1.0 / static_cast<double>(nops);
 
-    for (int op_idx = 0; op_idx < nops; ++op_idx)
+    if (use_int_ops)
     {
-        const ModuleSymmetry::StaticMagneticMap& map = plan.maps[static_cast<std::size_t>(op_idx)];
-        const double parity = map.operation.antiunitary ? -1.0 : 1.0;
-        const double spin_factor = parity * map.cartesian.Det();
-        for (int x = 0; x < nx; ++x)
+        for (int op_idx = 0; op_idx < nops; ++op_idx)
         {
-            const double fx = static_cast<double>(x) / static_cast<double>(nx);
-            for (int y = 0; y < ny; ++y)
+            const IntegerGridOp& g = int_ops[static_cast<std::size_t>(op_idx)];
+            if (nspin == 4)
             {
-                const double fy = static_cast<double>(y) / static_cast<double>(ny);
-                for (int z = 0; z < nz; ++z)
+                const double sf = g.spin_factor;
+                const Mat3& cart = g.cartesian;
+                const double* d0 = density[0].data();
+                const double* d1 = density[1].data();
+                const double* d2 = density[2].data();
+                const double* d3 = density[3].data();
+                double* a0 = averaged[0].data();
+                double* a1 = averaged[1].data();
+                double* a2 = averaged[2].data();
+                double* a3 = averaged[3].data();
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                for (int x = 0; x < nx; ++x)
                 {
-                    const double fz = static_cast<double>(z) / static_cast<double>(nz);
-                    const int src = (x * ny + y) * nz + z;
-                    const std::size_t src_u = static_cast<std::size_t>(src);
-                    const Vec3 point(fx, fy, fz);
-                    const Vec3 mapped = point * map.operation.direct + map.operation.translation;
-                    const int tx = (static_cast<int>(std::llround(mapped.x * static_cast<double>(nx))) % nx + nx) % nx;
-                    const int ty = (static_cast<int>(std::llround(mapped.y * static_cast<double>(ny))) % ny + ny) % ny;
-                    const int tz = (static_cast<int>(std::llround(mapped.z * static_cast<double>(nz))) % nz + nz) % nz;
-                    const std::size_t dst_u = static_cast<std::size_t>((tx * ny + ty) * nz + tz);
-
-                    if (nspin == 4)
+                    const long long x0 = static_cast<long long>(x) * g.a00 + g.t0;
+                    const long long x1 = static_cast<long long>(x) * g.a01 + g.t1;
+                    const long long x2 = static_cast<long long>(x) * g.a02 + g.t2;
+                    for (int y = 0; y < ny; ++y)
                     {
-                        averaged[0][dst_u] += inv_nops * density[0][src_u];
-                        const Vec3 moment(density[1][src_u], density[2][src_u], density[3][src_u]);
-                        const Vec3 rotated = spin_factor * (moment * map.cartesian);
-                        averaged[1][dst_u] += inv_nops * rotated.x;
-                        averaged[2][dst_u] += inv_nops * rotated.y;
-                        averaged[3][dst_u] += inv_nops * rotated.z;
-                    }
-                    else
-                    {
-                        for (int c = 0; c < nspin; ++c)
+                        const long long xy0 = x0 + static_cast<long long>(y) * g.a10;
+                        const long long xy1 = x1 + static_cast<long long>(y) * g.a11;
+                        const long long xy2 = x2 + static_cast<long long>(y) * g.a12;
+                        const int src_xy = (x * ny + y) * nz;
+                        for (int z = 0; z < nz; ++z)
                         {
-                            const std::size_t cu = static_cast<std::size_t>(c);
-                            averaged[cu][dst_u] += inv_nops * density[cu][src_u];
+                            const std::size_t src_u = static_cast<std::size_t>(src_xy + z);
+                            const int tx = positive_mod(xy0 + static_cast<long long>(z) * g.a20, nx);
+                            const int ty = positive_mod(xy1 + static_cast<long long>(z) * g.a21, ny);
+                            const int tz = positive_mod(xy2 + static_cast<long long>(z) * g.a22, nz);
+                            const std::size_t dst_u = static_cast<std::size_t>((tx * ny + ty) * nz + tz);
+                            a0[dst_u] += inv_nops * d0[src_u];
+                            const Vec3 moment(d1[src_u], d2[src_u], d3[src_u]);
+                            const Vec3 rotated = sf * (moment * cart);
+                            a1[dst_u] += inv_nops * rotated.x;
+                            a2[dst_u] += inv_nops * rotated.y;
+                            a3[dst_u] += inv_nops * rotated.z;
+                        }
+                    }
+                }
+            }
+            else
+            {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+                for (int x = 0; x < nx; ++x)
+                {
+                    const long long x0 = static_cast<long long>(x) * g.a00 + g.t0;
+                    const long long x1 = static_cast<long long>(x) * g.a01 + g.t1;
+                    const long long x2 = static_cast<long long>(x) * g.a02 + g.t2;
+                    for (int y = 0; y < ny; ++y)
+                    {
+                        const long long xy0 = x0 + static_cast<long long>(y) * g.a10;
+                        const long long xy1 = x1 + static_cast<long long>(y) * g.a11;
+                        const long long xy2 = x2 + static_cast<long long>(y) * g.a12;
+                        const int src_xy = (x * ny + y) * nz;
+                        for (int z = 0; z < nz; ++z)
+                        {
+                            const std::size_t src_u = static_cast<std::size_t>(src_xy + z);
+                            const int tx = positive_mod(xy0 + static_cast<long long>(z) * g.a20, nx);
+                            const int ty = positive_mod(xy1 + static_cast<long long>(z) * g.a21, ny);
+                            const int tz = positive_mod(xy2 + static_cast<long long>(z) * g.a22, nz);
+                            const std::size_t dst_u = static_cast<std::size_t>((tx * ny + ty) * nz + tz);
+                            for (int c = 0; c < nspin; ++c)
+                            {
+                                const std::size_t cu = static_cast<std::size_t>(c);
+                                averaged[cu][dst_u] += inv_nops * density[cu][src_u];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    else
+    {
+        for (int op_idx = 0; op_idx < nops; ++op_idx)
+        {
+            const ModuleSymmetry::StaticMagneticMap& map = plan.maps[static_cast<std::size_t>(op_idx)];
+            const double parity = map.operation.antiunitary ? -1.0 : 1.0;
+            const double spin_factor = parity * map.cartesian.Det();
+            for (int x = 0; x < nx; ++x)
+            {
+                const double fx = static_cast<double>(x) / static_cast<double>(nx);
+                for (int y = 0; y < ny; ++y)
+                {
+                    const double fy = static_cast<double>(y) / static_cast<double>(ny);
+                    for (int z = 0; z < nz; ++z)
+                    {
+                        const double fz = static_cast<double>(z) / static_cast<double>(nz);
+                        const int src = (x * ny + y) * nz + z;
+                        const std::size_t src_u = static_cast<std::size_t>(src);
+                        const Vec3 point(fx, fy, fz);
+                        const Vec3 mapped = point * map.operation.direct + map.operation.translation;
+                        const int tx = (static_cast<int>(std::llround(mapped.x * static_cast<double>(nx))) % nx + nx) % nx;
+                        const int ty = (static_cast<int>(std::llround(mapped.y * static_cast<double>(ny))) % ny + ny) % ny;
+                        const int tz = (static_cast<int>(std::llround(mapped.z * static_cast<double>(nz))) % nz + nz) % nz;
+                        const std::size_t dst_u = static_cast<std::size_t>((tx * ny + ty) * nz + tz);
+
+                        if (nspin == 4)
+                        {
+                            averaged[0][dst_u] += inv_nops * density[0][src_u];
+                            const Vec3 moment(density[1][src_u], density[2][src_u], density[3][src_u]);
+                            const Vec3 rotated = spin_factor * (moment * map.cartesian);
+                            averaged[1][dst_u] += inv_nops * rotated.x;
+                            averaged[2][dst_u] += inv_nops * rotated.y;
+                            averaged[3][dst_u] += inv_nops * rotated.z;
+                        }
+                        else
+                        {
+                            for (int c = 0; c < nspin; ++c)
+                            {
+                                const std::size_t cu = static_cast<std::size_t>(c);
+                                averaged[cu][dst_u] += inv_nops * density[cu][src_u];
+                            }
                         }
                     }
                 }
@@ -1368,6 +1705,30 @@ void symmetrize_charge_subgroup(const StaticHgSymmetry& sym, int nspin, Charge& 
     {
         return;
     }
+    auto apply_cached = [&](std::vector<std::vector<double>>& full_density)
+    {
+        if (nspin == 1 || nspin == 2)
+        {
+            if (sym.cached_fft != fft || sym.cached_orbit_members.empty())
+            {
+                if (build_fft_orbits(sym.plan, fft, sym.cached_orbit_offsets, sym.cached_orbit_members))
+                {
+                    sym.cached_fft = fft;
+                }
+                else
+                {
+                    sym.cached_orbit_offsets.clear();
+                    sym.cached_orbit_members.clear();
+                }
+            }
+            if (sym.cached_fft == fft && !sym.cached_orbit_members.empty())
+            {
+                symmetrize_scalar_with_orbits(sym.cached_orbit_offsets, sym.cached_orbit_members, nspin, full_density);
+                return;
+            }
+        }
+        symmetrize_realspace_density(sym.plan, fft, nspin, full_density);
+    };
     std::vector<std::vector<double>> full_density(
         static_cast<std::size_t>(nspin), std::vector<double>(static_cast<std::size_t>(size), 0.0));
 #ifdef __MPI
@@ -1385,7 +1746,7 @@ void symmetrize_charge_subgroup(const StaticHgSymmetry& sym, int nspin, Charge& 
     }
     if (rank == 0)
     {
-        symmetrize_realspace_density(sym.plan, fft, nspin, full_density);
+        apply_cached(full_density);
     }
     for (int c = 0; c < nspin; ++c)
     {
@@ -1398,7 +1759,7 @@ void symmetrize_charge_subgroup(const StaticHgSymmetry& sym, int nspin, Charge& 
         const std::size_t cu = static_cast<std::size_t>(c);
         std::copy_n(chr.rho[c], static_cast<std::size_t>(size), full_density[cu].begin());
     }
-    symmetrize_realspace_density(sym.plan, fft, nspin, full_density);
+    apply_cached(full_density);
     for (int c = 0; c < nspin; ++c)
     {
         const std::size_t cu = static_cast<std::size_t>(c);
