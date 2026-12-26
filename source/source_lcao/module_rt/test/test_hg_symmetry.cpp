@@ -1402,7 +1402,8 @@ TEST(HgSymmetry, GracefulFallbackAndPartialSubgroupOnBrokenHamiltonian)
 
     // Case D: non-uniform custom k-point weights breaking C4z stars -> drops C4z ops!
     opts.symmetry_enabled = true;
-    K_Vectors kv_nonuniform = kv;
+    K_Vectors kv_nonuniform;
+    setup_regular_kmesh(kv_nonuniform, 2, 2, 2, 1);
     ASSERT_GT(kv_nonuniform.wk.size(), 2u);
     kv_nonuniform.wk[1] *= 1.5;
     kv_nonuniform.wk[2] *= 0.5;
