@@ -3,6 +3,7 @@
 #include "read_input.h"
 #include "read_input_tool.h"
 #include "source_base/module_device/device.h"
+#include "source_lcao/module_rt/native_restart_contract.h"
 
 #include <unistd.h>
 #include <algorithm>
@@ -369,18 +370,17 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.
-MD normally enables forces automatically. Fixed-frame HSE and onsite SOC DFT+U preserve cal_force=False with dump_force=False when all ions are frozen. These force-disabled modes provide a zero buffer for the MD driver.)";
+MD normally enables forces automatically. Frozen-ion LCAO RT (td_stype=2) with complex HSE or direct-Fock PBE0 preserves cal_force=False with dump_force=False in both ordinary and fixed-frame runs. RT hybrid forces and moving ions are unsupported. Fixed-frame onsite SOC DFT+U also supports frozen ions with both flags off. These modes provide a zero buffer for the MD driver.)";
         item.default_value = "False";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            const bool no_force_fixed_frame = para.input.calculation == "md"
-                && para.input.esolver_type == "tddft" && para.input.td_fixed_sewing_frame
-                && (para.input.dft_functional == "hse" || para.input.dft_functional == "HSE"
-                    || para.input.dft_plus_u == 1)
-                && !para.input.cal_force && !para.input.mdp.dump_force;
-            if (no_force_fixed_frame)
+            const Input_para& input = para.inp;
+            const bool hybrid = input.basis_type == "lcao" && input.td_stype == 2
+                && ModuleRT::supported_restricted_hybrid(input);
+            const bool onsite = input.td_fixed_sewing_frame && input.dft_plus_u == 1
+                && !input.cal_force && !input.mdp.dump_force;
+            if (input.calculation == "md" && input.esolver_type == "tddft" && (hybrid || onsite))
             {
-                // The fixed-frame solver checks every actual STRU mobility
-                // flag before accepting this no-physical-force MD branch.
+                // Only the solver has the effective mobility of every atom.
                 return;
             }
             std::vector<std::string> use_force = {"cell-relax", "relax", "md"};

@@ -420,6 +420,19 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
 
     // Run before_all_runners in ESolver_KS_LCAO
     ESolver_KS_LCAO<std::complex<double>, TR>::before_all_runners(ucell, inp);
+    if (inp.td_stype == 2 && this->exx_info_.info_global.cal_exx
+        && !inp.td_kpoint_symmetry && !inp.td_fixed_sewing_frame)
+    {
+        int invalid = !ModuleRT::supported_restricted_hybrid(inp)
+            || !module_rt::fixed_sewing_atoms_are_frozen(ucell) || inp.cal_stress
+            || inp.mdp.md_type == "npt" || inp.mdp.md_type == "msst";
+        Parallel_Reduce::reduce_max(invalid);
+        if (invalid)
+        {
+            throw std::invalid_argument("RT hybrid-functional forces are not yet implemented. "
+                "Use frozen ions, complex HSE/direct-Fock PBE0 and cal_force=dump_force=cal_stress=0.");
+        }
+    }
     if (inp.td_kpoint_symmetry || inp.td_fixed_sewing_frame)
     {
         const char* rejection = ModuleRT::unitary_consumer_rejection(inp, this->exx_info_.info_global.cal_exx);
@@ -452,7 +465,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::before_all_runners(BaseCell& basecell, c
         {
             if (this->exx_info_.info_ri.real_number || !this->exx_nao.exc || !this->rt_full_grid_)
             {
-                throw std::invalid_argument("Fixed-frame HSE requires complex RI and a full density grid");
+                throw std::invalid_argument("Fixed-frame EXX requires complex RI and a full density grid");
             }
             const auto restore = RI_2D_Comm::make_rt_unitary_density_restorer(*this->rt_sewing_,
                 this->kv, this->rt_unitary_map_, this->pv, ucell, inp.nspin, this->rt_identity_full_bz_);

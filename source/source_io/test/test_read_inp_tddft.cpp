@@ -46,6 +46,61 @@ static Input_para full_zone_spinor_input()
     return input;
 }
 
+TEST(ReadInpTDDFT, FrozenHybridForceResetUsesTheRuntimeContract)
+{
+    ModuleIO::ReadInput reader(0);
+    Parameter parameters;
+    auto& input = const_cast<Input_para&>(parameters.inp);
+    input.calculation = "md";
+    input.esolver_type = "tddft";
+    input.basis_type = "lcao";
+    input.td_stype = 2;
+    input.exx_real_number = "0";
+    input.mdp.dump_force = false;
+    for (const auto& entry : reader.get_input_lists())
+    {
+        if (entry.first != "cal_force") { continue; }
+        const auto& item = entry.second;
+        auto reset = [&](bool requested) {
+            input.cal_force = requested;
+            item.reset_value(item, parameters);
+            return input.cal_force;
+        };
+        for (bool fixed : {false, true})
+        {
+            input.td_fixed_sewing_frame = fixed;
+            for (const char* functional : {"hSe", "Pbe0", "PBE0", "pbe0"})
+            {
+                input.dft_functional = functional;
+                input.exx_singularity_correction = "spencer";
+                EXPECT_FALSE(reset(false));
+                EXPECT_TRUE(reset(true));
+                input.mdp.dump_force = true;
+                EXPECT_TRUE(reset(false));
+                input.mdp.dump_force = false;
+            }
+            input.exx_singularity_correction = "massidda";
+            EXPECT_TRUE(reset(false));
+            input.dft_functional = "pbe";
+            EXPECT_TRUE(reset(false));
+            input.dft_functional = "hse";
+            input.esolver_type = "ksdft";
+            EXPECT_TRUE(reset(false));
+            input.esolver_type = "tddft";
+            input.td_stype = 1;
+            EXPECT_TRUE(reset(false));
+            input.td_stype = 2;
+        }
+        input.dft_functional = "pbe";
+        input.dft_plus_u = 1;
+        EXPECT_FALSE(reset(false));
+        input.td_fixed_sewing_frame = false;
+        EXPECT_TRUE(reset(false));
+        return;
+    }
+    FAIL() << "Missing cal_force registration";
+}
+
 TEST(ReadInpTDDFT, OrdinarySpinorRestartIsIndependentOfBias)
 {
     auto input = full_zone_spinor_input();
