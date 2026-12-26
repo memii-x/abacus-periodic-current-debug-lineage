@@ -46,6 +46,13 @@ TEST(ExxInfo, AcceptsComplexHybridGauge)
     EXPECT_NO_THROW(init_exx_info(info, input));
     EXPECT_FALSE(info.info_ri.real_number);
     EXPECT_TRUE(info.info_ri.unfold_hybrid_images);
+    EXPECT_FALSE(info.info_ri.spinor_exchange_adjoint);
+
+    input.nspin = 4;
+    Exx_Info spinor_info;
+    EXPECT_NO_THROW(init_exx_info(spinor_info, input));
+    EXPECT_TRUE(spinor_info.info_ri.unfold_hybrid_images);
+    EXPECT_TRUE(spinor_info.info_ri.spinor_exchange_adjoint);
 }
 
 TEST(ExxInfo, PreservesRealRiForOtherGaugesAndGroundState)

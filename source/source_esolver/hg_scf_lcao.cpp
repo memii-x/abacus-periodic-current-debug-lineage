@@ -29,6 +29,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <iomanip>
 
 namespace
@@ -327,12 +329,30 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     {
         log << "HG occupied bands (up, down) " << occupied[0] << " " << occupied[1] << std::endl;
     }
+    bool exx_active = false;
+    bool in_exx_preloop = false;
+    int exx_eval_count = 0;
 #ifdef __EXX
     if (hybrid)
     {
         XC_Functional::set_xc_type(cell.atoms[0].ncpp.xc_func);
         require_hg(XC_Functional::get_func_type() == 4, "HG exchange requires a hybrid GGA.");
-        exx_nao.exc->two_level_step = 1;
+        const char *preloop_env = std::getenv("ABACUS_HG_EXX_PRELOOP");
+        const bool preloop_disabled = preloop_env != nullptr
+            && (std::strcmp(preloop_env, "0") == 0 || std::strcmp(preloop_env, "off") == 0);
+        in_exx_preloop = !handoff && !orbital_restart && !transport_previous
+            && in.scf_nmax >= 4 && (field == 0.0 || use_wilson) && !preloop_disabled;
+        if (in_exx_preloop)
+        {
+            XC_Functional::set_xc_first_loop(cell);
+            exx_nao.exc->two_level_step = 0;
+            exx_active = false;
+        }
+        else
+        {
+            exx_nao.exc->two_level_step = 1;
+            exx_active = true;
+        }
     }
 #endif
     require_hg(
@@ -356,11 +376,16 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
         }
         LCAO_domain::dm2rho(dm.get_dmr_vec(), in.nspin, &chr, in.nelec, cell.omega, false);
 #ifdef __EXX
-        if (hybrid)
+        if (exx_active)
         {
             exx_nao.exc->cal_exx_fixed_density(dm, cell, kv, pv, in.nspin);
-            st.set_exx(exx_nao.exc->get_Eexx(), hybrid, this->exx_info_.info_global.hybrid_alpha);
+            ++exx_eval_count;
+            st.set_exx(exx_nao.exc->get_Eexx(), true, this->exx_info_.info_global.hybrid_alpha);
             require_hg(std::isfinite(st.f_en.exx), "Nonfinite exact exchange energy.");
+        }
+        else if (hybrid)
+        {
+            st.f_en.exx = 0.0;
         }
 #endif
         if (in.dft_plus_u)
@@ -532,10 +557,15 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             DFTU_LCAO::refresh_spinor(dftu, dm, cell.nat, {});
         }
 #ifdef __EXX
-        if (hybrid)
+        if (exx_active)
         {
             exx_nao.exc->cal_exx_fixed_density(dm, cell, kv, pv, in.nspin);
-            st.set_exx(exx_nao.exc->get_Eexx(), hybrid, this->exx_info_.info_global.hybrid_alpha);
+            ++exx_eval_count;
+            st.set_exx(exx_nao.exc->get_Eexx(), true, this->exx_info_.info_global.hybrid_alpha);
+        }
+        else if (hybrid)
+        {
+            st.f_en.exx = 0.0;
         }
 #endif
         if (in.dft_plus_u)
@@ -555,10 +585,10 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
     conv_esolver = false;
     if (handoff)
     {
-        // The incoming occupied manifold is immutable. Rebuild density, potential, U and
+        // The incoming occupied manifold is immutable. Rebuild density, potential, U, EXX and
         // the stationarity residual, but never advance or re-fill the saved orbitals.
-        require_hg(orbital_restart && (field == 0.0 || !use_wilson || links) && !hybrid && (!in.dft_plus_u || dftu.u_converged()),
-                   "imag_time tddft handoff requires a full-mesh stationary seed and fixed interactions");
+        require_hg(orbital_restart && (field == 0.0 || !use_wilson || links) && (!in.dft_plus_u || dftu.u_converged()),
+                   "imag_time tddft handoff requires a stationary seed and fixed interactions");
         const double r0 = step(sweep, false);
         if (root)
         {
@@ -965,6 +995,36 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
             }
 
             total_backtracks += iter_backtracks;
+            auto activate_hybrid_after_preloop = [&](int pre_iters)
+            {
+#ifdef __EXX
+                in_exx_preloop = false;
+                XC_Functional::set_xc_type(cell.atoms[0].ncpp.xc_func);
+                exx_nao.exc->two_level_step = 1;
+                exx_active = true;
+#endif
+                update_state(false, false);
+                require_hg(eval_variational(accepted, nullptr),
+                           "HG hybrid variational re-evaluation after GGA preloop failed.");
+                for (auto &s : sweep)
+                {
+                    if (s)
+                    {
+                        s->commit_initial();
+                    }
+                }
+                accepted_snap = capture_snapshot();
+                reset_lbfgs();
+                tail_iterations = 0;
+                if (root)
+                {
+                    log << std::scientific << std::setprecision(14)
+                        << "HG_EXX_PRELOOP iters " << pre_iters
+                        << " residual_Ry " << accepted.residual
+                        << " drho " << drho
+                        << " Eexx_Ry " << st.f_en.exx << std::defaultfloat << std::endl;
+                }
+            };
             if (!step_accepted)
             {
                 restore_snapshot(accepted_snap);
@@ -974,6 +1034,11 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     {
                         s->restore_accepted();
                     }
+                }
+                if (in_exx_preloop)
+                {
+                    activate_hybrid_after_preloop(niter);
+                    continue;
                 }
                 if (root)
                 {
@@ -986,6 +1051,19 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                         << std::defaultfloat << std::endl;
                 }
                 require_hg(false, "HG variational line search failed after rollback to last accepted state.");
+            }
+            if (in_exx_preloop)
+            {
+                const double pre_res_thr = std::max(5.0e-3, 100.0 * in.imag_time_thr);
+                const double pre_rho_thr = std::max(5.0e-4, 100.0 * in.scf_thr);
+                const int pre_max_iter = std::min(25, std::max(1, in.scf_nmax / 2));
+                const bool pre_done = (accepted.residual <= pre_res_thr && drho <= pre_rho_thr)
+                    || niter >= pre_max_iter;
+                if (pre_done)
+                {
+                    activate_hybrid_after_preloop(niter);
+                }
+                continue;
             }
 
             const bool increased_precision = gint_precision_controller_.update_after_iteration(drho, in.scf_thr);
@@ -1008,7 +1086,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 reset_lbfgs();
                 tail_iterations = 0;
             }
-            const bool pass = (!in.dft_plus_u || dftu.u_converged()) && !increased_precision
+            const bool pass = !in_exx_preloop && (!in.dft_plus_u || dftu.u_converged()) && !increased_precision
                 && accepted.residual <= in.imag_time_thr && drho <= in.scf_thr;
             if (root)
             {
@@ -1016,6 +1094,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                     << " residual_Ry " << accepted.residual << " drho " << drho
                     << " enthalpy_Ry " << accepted.enthalpy << " dF_Ry " << last_dF
                     << " step " << accepted_alpha << " evals " << eval_count
+                    << " exx_evals " << exx_eval_count
                     << " backtracks " << iter_backtracks << " lbfgs_m " << hist_rho.size()
                     << " tail " << static_cast<int>(residual_tail)
                     << std::defaultfloat << std::endl;
@@ -1027,6 +1106,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep)
                 {
                     log << std::scientific << std::setprecision(14) << "HG_SCF_ACCEPT residual_Ry "
                         << accepted.residual << " drho " << drho << " evals " << eval_count
+                        << " exx_evals " << exx_eval_count
                         << " backtracks " << total_backtracks << std::defaultfloat << std::endl;
                 }
                 break;

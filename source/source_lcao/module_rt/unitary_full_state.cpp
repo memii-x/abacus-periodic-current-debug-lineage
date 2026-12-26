@@ -77,15 +77,15 @@ bool is_identity_full_bz_map(const K_Vectors& representatives,
 const char* unitary_consumer_rejection(const Input_para& input, const bool exact_exchange)
 {
     if (!input.td_kpoint_symmetry && !input.td_fixed_sewing_frame) { return nullptr; }
-    const bool hse_functional = module_rt::zone_policy::lower_ascii(input.dft_functional) == "hse";
-    if (hse_functional && !exact_exchange) { return "Fixed-frame HSE requires an active EXX adapter"; }
+    const std::string functional = module_rt::zone_policy::lower_ascii(input.dft_functional);
+    const bool hybrid_functional = functional == "hse" || functional == "pbe0";
+    if (hybrid_functional && !exact_exchange) { return "Fixed-frame HSE/PBE0 requires an active EXX adapter"; }
     if (exact_exchange)
     {
-        if (!input.td_fixed_sewing_frame || (input.nspin != 1 && input.nspin != 4) || input.cal_force || input.mdp.dump_force
-            || !hse_functional
-            || input.exx_real_number == "1")
+        if (!input.td_fixed_sewing_frame || (input.nspin != 1 && input.nspin != 4)
+            || !supported_restricted_hybrid(input))
         {
-            return "Restricted EXX requires fixed-frame scalar or spinor complex HSE with cal_force=dump_force=0";
+            return "Restricted EXX requires fixed-frame scalar or spinor complex HSE/direct-Fock PBE0 with cal_force=dump_force=0";
         }
     }
     if (input.dft_plus_u && (exact_exchange || !fixed_frame_onsite_dftu_supported(input)))
@@ -97,7 +97,8 @@ const char* unitary_consumer_rejection(const Input_para& input, const bool exact
     if (input.rdmft || input.sc_mag_switch) { return "RDMFT/DeltaSpin restricted consumers are not connected"; }
     if (input.cal_stress) { return "Restricted stress is not connected"; }
     const bool native_io = native_fixed_frame_io_supported(input);
-    if (((input.mdp.md_restart || input.init_wfc == "file") && !native_fixed_frame_restart(input))
+    const bool imag_time_seed = fresh_imag_time_handoff_input(input);
+    if (((input.mdp.md_restart || input.init_wfc == "file") && !native_fixed_frame_restart(input) && !imag_time_seed)
         || input.restart_save || (input.out_freq_td > 0 && !native_io)
         || input.init_chg == "dm" || input.init_chg == "dm_no_renormalize" || input.init_chg == "hr")
     { return "Restricted restart and matrix/wavefunction initialization are not connected"; }

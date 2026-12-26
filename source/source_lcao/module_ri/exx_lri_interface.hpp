@@ -116,6 +116,8 @@ void Exx_LRI_Interface<T, Tdata>::read_native_endpoint(
     this->exx_ptr->Eexx = endpoint.energy;
     this->native_endpoint_energy_ = endpoint.energy;
     this->native_endpoint_frame_ = frame;
+    this->fixed_density_cache_valid_ = false;
+    this->fixed_density_cache_dmk_.clear();
 }
 
 template<typename T, typename Tdata>
@@ -188,6 +190,30 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_elec(const std::vector<std::map<TA, st
     }
     this->exx_ptr->cal_exx_elec(Ds, ucell, pv, contraction_symmetry);
     this->flag_finish.elec = true;
+    this->fixed_density_cache_valid_ = false;
+    this->fixed_density_cache_dmk_.clear();
+}
+
+template <typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::set_static_unitary_sector(const UnitCell& ucell,
+                                                            const K_Vectors& kv,
+                                                            const std::vector<int>& permitted_operations)
+{
+    this->static_unitary_sector_active_ = false;
+    if (this->exx_spacegroup_symmetry || this->rt_density_restoration_
+        || !this->exx_ptr->info.exx_symmetry_realspace || permitted_operations.size() <= 1)
+    {
+        return;
+    }
+    const std::array<int, 3>& period = RI_Util::get_Born_vonKarmen_period(kv);
+    this->symrot_.prepare_unitary_realspace(ucell, period, permitted_operations);
+    this->static_unitary_sector_active_ = true;
+}
+
+template <typename T, typename Tdata>
+void Exx_LRI_Interface<T, Tdata>::clear_static_unitary_sector()
+{
+    this->static_unitary_sector_active_ = false;
 }
 
 template <typename T, typename Tdata>
@@ -198,18 +224,60 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_fixed_density(const module_dm::Density
                                                         const int nspin)
 {
     const std::vector<std::vector<T>>& dmk = dm.get_dmk_vec();
+    std::vector<std::vector<T>> restored_storage;
+    const std::vector<std::vector<T>>* density_dmk = &dmk;
+    const K_Vectors* density_grid = &kv;
+    if (this->rt_density_restoration_)
+    {
+        ExxDensityFrame step0_frame;
+        step0_frame.electronic_step = 0;
+        step0_frame.hybrid = true;
+        restored_storage = this->rt_density_restoration_->restore(dmk, step0_frame);
+        density_dmk = &restored_storage;
+        density_grid = &this->rt_density_restoration_->full_grid;
+        if (density_dmk->size() != static_cast<std::size_t>(density_grid->get_nks()))
+        {
+            throw std::invalid_argument("RT restored fixed EXX density does not cover the full k grid");
+        }
+    }
+    else if (this->exx_spacegroup_symmetry)
+    {
+        restored_storage = this->symrot_.restore_dm(kv, dmk, pv);
+        density_dmk = &restored_storage;
+        density_grid = this->exx_ptr->p_kv;
+    }
     std::vector<const std::vector<T>*> raw;
-    raw.reserve(dmk.size());
-    for (const std::vector<T>& block : dmk)
+    raw.reserve(density_dmk->size());
+    for (const std::vector<T>& block : *density_dmk)
     {
         raw.push_back(&block);
     }
-    const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds
-        = RI_2D_Comm::split_m2D_ktoR<Tdata>(ucell, kv, raw, pv, nspin, this->exx_spacegroup_symmetry);
-    const ModuleSymmetry::Symmetry_rotation* rotation
-        = this->exx_spacegroup_symmetry && this->exx_ptr->get_info_ri().exx_symmetry_realspace ? &this->symrot_
-                                                                                               : nullptr;
+    std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> Ds
+        = RI_2D_Comm::split_m2D_ktoR<Tdata>(ucell, *density_grid, raw, pv, nspin, this->exx_spacegroup_symmetry);
+    if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
+    {
+        if (this->exx_spacegroup_symmetry)
+        {
+            throw std::invalid_argument("Unfolded hybrid RI requires a full k mesh without space-group reconstruction");
+        }
+        const std::array<int, 3> physical_period{{density_grid->nmp[0], density_grid->nmp[1], density_grid->nmp[2]}};
+        const auto& k0 = density_grid->kvec_d.at(0);
+        const std::array<double, 3> mesh_origin{{k0.x, k0.y, k0.z}};
+        const std::array<double, 3> input_phase{{0.0, 0.0, 0.0}};
+        RI_2D_Comm::unfold_hybrid_images(Ds, physical_period,
+                                         this->exx_ptr->hybrid_images_period(), mesh_origin, input_phase);
+    }
+    const bool use_symrot
+        = (this->exx_spacegroup_symmetry || this->static_unitary_sector_active_)
+          && this->exx_ptr->get_info_ri().exx_symmetry_realspace;
+    const ModuleSymmetry::Symmetry_rotation* rotation = use_symrot ? &this->symrot_ : nullptr;
     this->cal_exx_elec(Ds, ucell, pv, rotation);
+    if (this->exx_ptr->get_info_ri().unfold_hybrid_images)
+    {
+        this->fixed_density_cache_dmk_ = dmk;
+        this->fixed_density_cache_energy_ = this->exx_ptr->Eexx;
+        this->fixed_density_cache_valid_ = true;
+    }
 }
 
 template<typename T, typename Tdata>
@@ -455,6 +523,8 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(const int istep,
 
         // for exx two_level scf
         this->two_level_step = 0;
+        this->fixed_density_cache_valid_ = false;
+        this->fixed_density_cache_dmk_.clear();
     }
 #endif // __MPI
 }
@@ -505,11 +575,12 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                 this->mix_common_density_.set_mixing(this->p_chgmix_->get_mixing());
             }
 
-            auto cal = [this, &ucell,&kv, &pv, &flag_restart](
+            const int nspin = PARAM.inp.nspin;
+            auto cal = [this, &ucell, &kv, &pv, &flag_restart, nspin](
                 const std::vector<std::vector<T>>& dmk, const ExxDensityFrame& frame)
             {
                 const auto Ds = this->prepare_exx_density(
-                    dmk, frame, ucell, kv, pv, PARAM.inp.nspin, flag_restart);
+                    dmk, frame, ucell, kv, pv, nspin, flag_restart);
                 if(this->exx_spacegroup_symmetry && this->exx_ptr->info.exx_symmetry_realspace)
                     { this->cal_exx_elec(Ds, ucell, pv, &this->symrot_); }
                 else
@@ -522,7 +593,27 @@ void Exx_LRI_Interface<T, Tdata>::exx_eachiterinit(const int istep,
                 {
                     throw std::runtime_error("Missing accepted sHG EXX density at the start of propagation");
                 }
-                cal(this->accepted_rt_density_.dmk(), this->accepted_rt_density_.frame());
+                const ExxDensityFrame& accepted_frame = this->accepted_rt_density_.frame();
+                const bool exact_step0_cache = this->fixed_density_cache_valid_
+                    && accepted_frame.electronic_step == 0
+                    && accepted_frame.source_A_ha.norm() == 0.0
+                    && this->accepted_rt_density_.dmk() == this->fixed_density_cache_dmk_;
+                int cache_ok = exact_step0_cache ? 1 : 0;
+                Parallel_Reduce::reduce_min(cache_ok);
+                if (cache_ok != 0)
+                {
+                    // Seed common-frame mixing history identically while reusing exact step-0 Hexxs.
+                    (void)this->prepare_exx_density(
+                        this->accepted_rt_density_.dmk(), accepted_frame, ucell, kv, pv, nspin, flag_restart);
+                    this->exx_ptr->Eexx = this->fixed_density_cache_energy_;
+                    this->flag_finish.elec = true;
+                    this->fixed_density_cache_valid_ = false;
+                    this->fixed_density_cache_dmk_.clear();
+                }
+                else
+                {
+                    cal(this->accepted_rt_density_.dmk(), accepted_frame);
+                }
             }
             else if (!density_frame.hybrid && istep > 0 && flag_restart)
             {

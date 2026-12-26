@@ -56,6 +56,27 @@ inline bool native_lcao_io_layout(const Input_para& input)
     return true;
 }
 
+inline bool direct_fock_singularity_method(const std::string& method)
+{
+    const std::string lower = module_rt::zone_policy::lower_ascii(method);
+    return lower == "default" || lower == "spencer" || lower == "revised_spencer" || lower == "limits";
+}
+
+inline bool supported_restricted_hybrid(const Input_para& input)
+{
+    const std::string functional = module_rt::zone_policy::lower_ascii(input.dft_functional);
+    const bool hse = functional == "hse";
+    const bool direct_pbe0 = functional == "pbe0" && direct_fock_singularity_method(input.exx_singularity_correction);
+    return (hse || direct_pbe0) && input.exx_real_number != "1"
+        && !input.cal_force && !input.mdp.dump_force;
+}
+
+inline bool fresh_imag_time_handoff_input(const Input_para& input)
+{
+    return input.rt_imag_time() && !input.mdp.md_restart
+        && input.init_wfc == "file" && input.init_wfc_file_format == "binary";
+}
+
 inline bool native_fixed_frame_io_supported(const Input_para& input)
 {
     if (!input.td_fixed_sewing_frame || input.symmetry != "1" || !native_lcao_io_layout(input)
@@ -66,9 +87,8 @@ inline bool native_fixed_frame_io_supported(const Input_para& input)
     const std::string functional = module_rt::zone_policy::lower_ascii(input.dft_functional);
     const bool semilocal = (module_rt::zone_policy::semilocal_functional(functional) || functional == "pw")
         && !input.mixing_tau;
-    const bool hse = functional == "hse" && input.exx_real_number != "1"
-        && !input.cal_force && !input.mdp.dump_force;
-    return semilocal || (hse && !input.dft_plus_u);
+    const bool hybrid = supported_restricted_hybrid(input);
+    return semilocal || (hybrid && !input.dft_plus_u);
 }
 
 inline bool native_fixed_frame_restart(const Input_para& input)

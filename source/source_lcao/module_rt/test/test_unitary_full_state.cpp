@@ -169,6 +169,12 @@ TEST(UnitaryExxConsumer, FixedFrameHseSupportsScalarAndSpinorComplexExchange)
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
     input.exx_real_number = "0";
     input.dft_functional = "pbe0";
+    input.exx_singularity_correction = "spencer";
+    EXPECT_EQ(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.exx_singularity_correction = "massidda";
+    EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
+    input.exx_singularity_correction = "default";
+    input.dft_functional = "b3lyp";
     EXPECT_NE(ModuleRT::unitary_consumer_rejection(input, true), nullptr);
     input.dft_functional = "hse";
     input.td_fixed_sewing_frame = false;
@@ -483,5 +489,10 @@ TEST(NativeFixedFrameRestart, ScalarNoForceHseSupportsNativeDiskIoOnly)
     EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
     input.mdp.dump_force = false;
     input.dft_functional = "pbe0";
+    input.exx_singularity_correction = "spencer";
+    EXPECT_TRUE(ModuleRT::native_fixed_frame_restart(input));
+    input.exx_singularity_correction = "massidda";
+    EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
+    input.dft_functional = "b3lyp";
     EXPECT_FALSE(ModuleRT::native_fixed_frame_restart(input));
 }

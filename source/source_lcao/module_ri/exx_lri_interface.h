@@ -93,6 +93,12 @@ public:
                                const Parallel_Orbitals& pv,
                                const int nspin);
 
+    /// @brief Restrict static finite-field real-space RI contractions to a validated unitary subgroup.
+    void set_static_unitary_sector(const UnitCell& ucell,
+                                   const K_Vectors& kv,
+                                   const std::vector<int>& permitted_operations);
+    void clear_static_unitary_sector();
+
     /// @brief: in cal_exx_force: Exx_LRI::cal_exx_force()
     void cal_exx_force(const int& nat);
 
@@ -251,6 +257,10 @@ private:
     const void* last_borrowed_mixing_ = nullptr;
 
     bool exx_spacegroup_symmetry = false;
+    bool static_unitary_sector_active_ = false;
+    std::vector<std::vector<T>> fixed_density_cache_dmk_;
+    double fixed_density_cache_energy_ = 0.0;
+    bool fixed_density_cache_valid_ = false;
     ModuleSymmetry::Symmetry_rotation symrot_;
 
     struct Flag_Finish
