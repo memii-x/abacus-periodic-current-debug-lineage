@@ -2,6 +2,11 @@
 #include "source_lcao/module_rt/zone_policy.h"
 
 #include <cstdlib>
+#include <cstring>
+#include <new>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <chrono>
 #include <cmath>
 #include <sstream>
@@ -586,10 +591,21 @@ bool bind_force_phases(const UnitCell& cell, const ModulePW::PW_Basis& basis, co
 {
     const ModuleBase::ComplexMatrix* axes[] = {&sf.eigts1, &sf.eigts2, &sf.eigts3};
     const int n[] = {basis.nx, basis.ny, basis.nz};
-    if (!basis.gdirect || !basis.gcar || basis.npw <= 0) { return false; }
+    if (!basis.gdirect || !basis.gcar || basis.npw <= 0 || cell.nat <= 0
+        || !(cell.lat0 > 0.) || !std::isfinite(cell.lat0) || basis.lat0 != cell.lat0) { return false; }
+    // The lattice is copied at grid setup. Check the complete cell, even if
+    // a sparse local G list does not span all three reciprocal directions.
+    const auto& a = basis.latvec;
+    const auto& b = cell.latvec;
+    if (a.e11 != b.e11 || a.e12 != b.e12 || a.e13 != b.e13
+        || a.e21 != b.e21 || a.e22 != b.e22 || a.e23 != b.e23
+        || a.e31 != b.e31 || a.e32 != b.e32 || a.e33 != b.e33) { return false; }
     for (int d = 0; d < 3; ++d)
     {
-        if (!axes[d]->c || axes[d]->nr != cell.nat || axes[d]->nc != 2 * n[d] + 1 || n[d] < 1) { return false; }
+        if (n[d] < 1 || !axes[d]->c || axes[d]->nr != cell.nat || axes[d]->nc != 2LL*n[d] + 1)
+        {
+            return false;
+        }
         result.axes[d] = axes[d]->c;
         result.stride[d] = axes[d]->nc;
     }
@@ -600,25 +616,43 @@ bool bind_force_phases(const UnitCell& cell, const ModulePW::PW_Basis& basis, co
         const auto u = cell.G * cell.atoms[cell.iat2it[i]].tau[cell.iat2ia[i]];
         for (int d = 0; d < 3; ++d)
         {
-            const auto a = result.axes[d][i * result.stride[d] + n[d] + 1];
+            const auto* row = result.axes[d] + static_cast<std::size_t>(i) * result.stride[d];
             const double arg = ModuleBase::TWO_PI * u[d];
-            if (!(std::abs(a.real() - std::cos(arg)) < 1.e-13 && std::abs(a.imag() + std::sin(arg)) < 1.e-13))
-            {
-                return false;
-            }
+            if (!ModulePW::ForcePhases::matches_axis(row, n[d], arg)) { return false; }
         }
     }
 
-    result.indices.resize(basis.npw);
+    try
+    {
+        result.indices.resize(basis.npw);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return false;
+    }
     int bad = 0;
-#pragma omp parallel for reduction(|:bad) schedule(static)
+#ifdef _OPENMP
+#pragma omp parallel for reduction(|:bad) schedule(static) if(!omp_in_parallel())
+#endif
     for (int ig = 0; ig < basis.npw; ++ig)
     {
         const auto h = basis.gdirect[ig];
-        const auto g = h * cell.G;
-        const auto& actual = basis.gcar[ig];
-        if (std::abs(h.x) > n[0] || std::abs(h.y) > n[1] || std::abs(h.z) > n[2]
-            || g.x != actual.x || g.y != actual.y || g.z != actual.z)
+        const auto& g = basis.gcar[ig];
+        const auto& m = cell.G;
+        using Check = ModulePW::ForcePhases;
+        const double x1 = h.x * m.e11;
+        const double x2 = h.y * m.e21;
+        const double x3 = h.z * m.e31;
+        const double y1 = h.x * m.e12;
+        const double y2 = h.y * m.e22;
+        const double y3 = h.z * m.e32;
+        const double z1 = h.x * m.e13;
+        const double z2 = h.y * m.e23;
+        const double z3 = h.z * m.e33;
+        if (!Check::valid_index(h.x, n[0]) || !Check::valid_index(h.y, n[1]) || !Check::valid_index(h.z, n[2])
+            || !Check::matches_component(x1, x2, x3, g.x)
+            || !Check::matches_component(y1, y2, y3, g.y)
+            || !Check::matches_component(z1, z2, z3, g.z))
         {
             bad = 1;
             continue;
@@ -661,31 +695,47 @@ void Force_Stress_LCAO<T>::calForcePwPart(UnitCell& ucell,
     {
         Forces<double, base_device::DEVICE_CPU> f_pw(nat);
         const char* mode = std::getenv("ABACUS_RT_CC");
-        const bool requested = cfg.rt_tddft && cfg.nspin == 1
-            && module_rt::zone_policy::selected(mode, "phases", module_rt::zone_policy::automatic());
+        const bool automatic = module_rt::zone_policy::automatic();
+        const bool requested = cfg.rt_tddft && module_rt::zone_policy::selected(mode, "phases", automatic);
+        // The phase depends only on G and the ions. The four force kernels
+        // still perform their own spin sums and checks for missing terms.
+        bool try_table = requested;
+        if (requested && !mode)
+        {
+            int core_atoms = 0;
+            for (int it = 0; it < ucell.ntype; ++it)
+            {
+                if (ucell.atoms[it].ncpp.nlcc) { core_atoms += ucell.atoms[it].na; }
+            }
+            try_table = ModulePW::ForcePhases::worthwhile(ucell.nat, core_atoms, vnew_exist,
+                                                          rhopw->npw, rhopw->nx, rhopw->ny, rhopw->nz);
+        }
+        const bool split_atoms = requested || (mode && std::strcmp(mode, "atoms") == 0);
         using Clock = std::chrono::steady_clock;
         const auto start = Clock::now();
         ModulePW::ForcePhases view;
-        const auto* phases = requested && bind_force_phases(ucell, *rhopw, sf, view) ? &view : nullptr;
+        const auto* phases = try_table && bind_force_phases(ucell, *rhopw, sf, view) ? &view : nullptr;
         const auto bound = Clock::now();
         f_pw.cal_force_loc_phased(ucell, fvl_dvl, rhopw, locpp.vloc, chr, phases);
         const auto loc = Clock::now();
         f_pw.cal_force_ew_phased(ucell, fewalds, rhopw, &sf, phases);
         const auto ew = Clock::now();
         f_pw.cal_force_cc_phased(fcc, rhopw, chr, locpp.numeric, ucell,
-                                  cfg.nspin, cfg.domag, cfg.domag_z, cfg.gga_grad, phases);
+                                  cfg.nspin, cfg.domag, cfg.domag_z, cfg.gga_grad, phases, split_atoms);
         const auto cc = Clock::now();
         f_pw.cal_force_scc_phased(fscc, rhopw, vnew, vnew_exist, locpp.numeric, ucell, phases);
         if (requested)
         {
             const auto end = Clock::now();
+            const char* reason = phases ? "bound" : (try_table ? "incompatible" : "direct_cost");
             std::ostringstream line;
             line << "RT_PW_PHASE active=" << bool(phases) << " npw=" << rhopw->npw
                  << " bind=" << std::chrono::duration<double>(bound - start).count()
                  << " loc=" << std::chrono::duration<double>(loc - bound).count()
                  << " ew=" << std::chrono::duration<double>(ew - loc).count()
                  << " cc=" << std::chrono::duration<double>(cc - ew).count()
-                 << " scc=" << std::chrono::duration<double>(end - cc).count() << '\n';
+                 << " scc=" << std::chrono::duration<double>(end - cc).count()
+                 << " reason=" << reason << '\n';
             std::cout << line.str();
         }
     }

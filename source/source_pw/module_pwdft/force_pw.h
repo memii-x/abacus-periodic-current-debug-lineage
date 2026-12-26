@@ -108,7 +108,8 @@ class Forces
                       const bool domag,
                       const bool domag_z,
                       const int gga_grad,
-                       const ModulePW::ForcePhases* phases);
+                       const ModulePW::ForcePhases* phases,
+                       const bool split_atoms);
     /**
      * @brief This routine computes the atomic force of non-local pseudopotential
      *    F^{NL}_i = \sum_{n,k}f_{nk}\sum_I \sum_{lm,l'm'}D_{l,l'}^{I} [

@@ -4,6 +4,11 @@ abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
 AddTest(
+  TARGET MODULE_PW_force_phases
+  SOURCES test_force_phases.cpp
+)
+
+AddTest(
   TARGET MODULE_PW_rt_spatial_tiles
   SOURCES test_rt_spatial_tiles.cpp
 )

@@ -3,6 +3,7 @@
 #include "source_estate/module_charge/xc_grid_share.h"
 #include "source_estate/module_charge/radial_table.h"
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include "stress_func.h"
 #include "source_base/parallel_reduce.h"
@@ -42,7 +43,10 @@ void Forces<FPTYPE, Device>::cal_force_cc(ModuleBase::matrix& forcecc,
                                           const bool domag_z,
                                           const int gga_grad)
 {
-    this->cal_force_cc_phased(forcecc, rho_basis, chr, numeric, ucell_in, nspin, domag, domag_z, gga_grad, nullptr);
+    const char* mode = std::getenv("ABACUS_RT_CC");
+    const bool split_atoms = mode && std::strcmp(mode, "atoms") == 0;
+    this->cal_force_cc_phased(forcecc, rho_basis, chr, numeric, ucell_in, nspin, domag, domag_z,
+                              gga_grad, nullptr, split_atoms);
 }
 
 template <typename FPTYPE, typename Device>
@@ -55,7 +59,8 @@ void Forces<FPTYPE, Device>::cal_force_cc_phased(ModuleBase::matrix& forcecc,
                                           const bool domag,
                                           const bool domag_z,
                                           const int gga_grad,
-                                          const ModulePW::ForcePhases* phases)
+                                          const ModulePW::ForcePhases* phases,
+                                          const bool split_atoms)
 {
     ModuleBase::TITLE("Forces", "cal_force_cc");
     // recalculate the exchange-correlation potential.
@@ -197,10 +202,6 @@ void Forces<FPTYPE, Device>::cal_force_cc_phased(ModuleBase::matrix& forcecc,
     double* tau_it_d = tau_d;  // the start address of each atom type's tau
     double* force_it_d = force_d;
     const bool reuse = this->device == base_device::CpuDevice && module_charge::radial::requested(*rho_basis);
-#ifdef _OPENMP
-    const char* mode = std::getenv("ABACUS_RT_CC");
-    const bool split_atoms = phases || (mode && std::strcmp(mode, "atoms") == 0);
-#endif
     for (int it = 0; it < ucell_in.ntype; ++it)
     {
         if (ucell_in.atoms[it].ncpp.nlcc)
@@ -240,7 +241,11 @@ void Forces<FPTYPE, Device>::cal_force_cc_phased(ModuleBase::matrix& forcecc,
             } else {
                 // Each atom owns one force row; keep its G sum in the original order.
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) if(split_atoms)
+                const int rows = ucell_in.atoms[it].na;
+                const int capacity = omp_get_max_threads();
+                const int workers = rows > 0 ? std::min(rows, capacity) : 1;
+                const bool distribute = split_atoms && workers > 1 && !omp_in_parallel();
+#pragma omp parallel for schedule(static) if(distribute) num_threads(workers)
 #endif
                 for(int ia = 0; ia < ucell_in.atoms[it].na; ia++)
                 {
