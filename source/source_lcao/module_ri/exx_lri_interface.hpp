@@ -25,9 +25,55 @@
 
 namespace RI_2D_Comm
 {
-inline NativeExxIdentity native_exx_identity(const UnitCell& cell, const K_Vectors& grid,
-                                            const Parallel_Orbitals& pv, const ExxDensityFrame& frame,
-                                            const double alpha, const double omega)
+inline std::vector<NativeExxKernelSpec> collect_native_exx_kernel_specs(
+    const std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string, std::string>>>& coulomb_param)
+{
+    std::vector<NativeExxKernelSpec> specs;
+    for (const auto& entry : coulomb_param)
+    {
+        int kernel_type = 0;
+        if (entry.first == Conv_Coulomb_Pot_K::Coulomb_Type::Erfc)
+        {
+            kernel_type = 1;
+        }
+        else if (entry.first == Conv_Coulomb_Pot_K::Coulomb_Type::Fock)
+        {
+            kernel_type = 2;
+        }
+        else
+        {
+            kernel_type = 3 + static_cast<int>(entry.first);
+        }
+        for (const auto& param : entry.second)
+        {
+            NativeExxKernelSpec spec;
+            spec.kernel_type = kernel_type;
+            const auto sit = param.find("singularity_correction");
+            if (sit != param.end())
+            {
+                spec.singularity = sit->second;
+            }
+            const auto ait = param.find("alpha");
+            if (ait != param.end() && !ait->second.empty())
+            {
+                spec.alpha = std::stod(ait->second);
+            }
+            const auto oit = param.find("omega");
+            if (oit != param.end() && !oit->second.empty())
+            {
+                spec.omega = std::stod(oit->second);
+            }
+            specs.push_back(std::move(spec));
+        }
+    }
+    return specs;
+}
+
+inline NativeExxIdentity native_exx_identity(
+    const UnitCell& cell, const K_Vectors& grid,
+    const Parallel_Orbitals& pv, const ExxDensityFrame& frame,
+    const double alpha, const double omega,
+    const std::map<Conv_Coulomb_Pot_K::Coulomb_Type, std::vector<std::map<std::string, std::string>>>& coulomb_param)
 {
     NativeExxIdentity key;
     key.layout = {frame.electronic_step, pv.get_global_row_size(), pv.get_global_col_size(),
@@ -53,6 +99,7 @@ inline NativeExxIdentity native_exx_identity(const UnitCell& cell, const K_Vecto
             key.geometry_field.insert(key.geometry_field.end(), {tau.x, tau.y, tau.z});
         }
     }
+    append_native_exx_kernel_specs(key, collect_native_exx_kernel_specs(coulomb_param));
     return key;
 }
 
@@ -101,7 +148,8 @@ void Exx_LRI_Interface<T, Tdata>::write_native_endpoint(
         stream.exceptions(std::ios::failbit | std::ios::badbit);
         RI_2D_Comm::NativeExxEndpoint<Tdata> endpoint;
         endpoint.identity = RI_2D_Comm::native_exx_identity(cell, grid, layout, frame,
-            this->info_global.hybrid_alpha, this->info_global.hse_omega);
+            this->info_global.hybrid_alpha, this->info_global.hse_omega,
+            this->info_global.coulomb_param);
         endpoint.energy = exchange_energy / this->info_global.hybrid_alpha;
         // LibRI tensors share immutable storage while the synchronous writer runs.
         endpoint.exchange = this->get_Hexxs();
@@ -128,7 +176,8 @@ void Exx_LRI_Interface<T, Tdata>::read_native_endpoint(
     {
         std::ifstream stream(path, std::ios::binary);
         const auto expected = RI_2D_Comm::native_exx_identity(cell, grid, layout, frame,
-            this->info_global.hybrid_alpha, this->info_global.hse_omega);
+            this->info_global.hybrid_alpha, this->info_global.hse_omega,
+            this->info_global.coulomb_param);
         endpoint = RI_2D_Comm::NativeExxEndpoint<Tdata>::read(stream, expected);
         const int spin_blocks = cell.get_npol() * cell.get_npol();
         if (endpoint.exchange.size() != static_cast<std::size_t>(spin_blocks)) { failed = 1; }

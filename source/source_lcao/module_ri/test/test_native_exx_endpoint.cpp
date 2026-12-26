@@ -42,3 +42,63 @@ TEST(NativeExxEndpoint, LosslessComplexBlocksAndPhysicalIdentity)
     std::stringstream truncated(stream.str().substr(0, stream.str().size() - 1));
     EXPECT_THROW(decltype(original)::read(truncated, original.identity), std::exception);
 }
+
+TEST(NativeExxEndpoint, RejectsCrossKernelAndCrossSingularityWhileKeepingHseCompatible)
+{
+    RI_2D_Comm::NativeExxEndpoint<std::complex<double>> hse;
+    hse.identity.layout = {3, 16, 16, 0, 1};
+    hse.identity.geometry_field = {0.0, 0.0, 0.05, 0.25, 0.11};
+    hse.energy = -0.5;
+    hse.exchange.resize(1);
+    RI::Tensor<std::complex<double>> block({1, 1});
+    block(0, 0) = {0.25, -0.1};
+    hse.exchange[0][0][{0, {{0, 0, 0}}}] = block;
+
+    const auto legacy_hse_id = hse.identity;
+    auto tagged_hse_id = hse.identity;
+    RI_2D_Comm::append_native_exx_kernel_specs(tagged_hse_id, {{1, "limits", 1.0, 0.11}});
+    EXPECT_TRUE(tagged_hse_id == legacy_hse_id);
+
+    auto pbe0_spencer_id = legacy_hse_id;
+    RI_2D_Comm::append_native_exx_kernel_specs(pbe0_spencer_id, {{2, "spencer", 1.0, 0.0}});
+    auto pbe0_revised_id = legacy_hse_id;
+    RI_2D_Comm::append_native_exx_kernel_specs(pbe0_revised_id, {{2, "revised_spencer", 1.0, 0.0}});
+    auto pbe0_limits_id = legacy_hse_id;
+    RI_2D_Comm::append_native_exx_kernel_specs(pbe0_limits_id, {{2, "limits", 1.0, 0.0}});
+
+    // Legacy HSE checkpoint stays readable by HSE, rejected by PBE0.
+    std::stringstream hse_stream;
+    hse.write(hse_stream);
+    {
+        std::stringstream in(hse_stream.str());
+        const auto loaded = decltype(hse)::read(in, tagged_hse_id);
+        EXPECT_DOUBLE_EQ(loaded.energy, hse.energy);
+    }
+    {
+        std::stringstream in(hse_stream.str());
+        EXPECT_THROW(decltype(hse)::read(in, pbe0_spencer_id), std::runtime_error);
+    }
+
+    // PBE0 spencer checkpoint is readable by PBE0 spencer, rejected by HSE and other singularities.
+    auto pbe0 = hse;
+    pbe0.identity = pbe0_spencer_id;
+    std::stringstream pbe0_stream;
+    pbe0.write(pbe0_stream);
+    {
+        std::stringstream in(pbe0_stream.str());
+        const auto loaded = decltype(pbe0)::read(in, pbe0_spencer_id);
+        EXPECT_DOUBLE_EQ(loaded.energy, pbe0.energy);
+    }
+    {
+        std::stringstream in(pbe0_stream.str());
+        EXPECT_THROW(decltype(pbe0)::read(in, tagged_hse_id), std::runtime_error);
+    }
+    {
+        std::stringstream in(pbe0_stream.str());
+        EXPECT_THROW(decltype(pbe0)::read(in, pbe0_revised_id), std::runtime_error);
+    }
+    {
+        std::stringstream in(pbe0_stream.str());
+        EXPECT_THROW(decltype(pbe0)::read(in, pbe0_limits_id), std::runtime_error);
+    }
+}

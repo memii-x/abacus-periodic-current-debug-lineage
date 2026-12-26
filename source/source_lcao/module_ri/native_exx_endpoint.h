@@ -11,7 +11,9 @@
 #include <cereal/types/utility.hpp>
 #include <cereal/types/valarray.hpp>
 #include <cereal/types/vector.hpp>
+#include <cctype>
 #include <stdexcept>
+#include <string>
 
 namespace RI_2D_Comm
 {
@@ -27,6 +29,53 @@ struct NativeExxIdentity
         return layout == other.layout && geometry_field == other.geometry_field;
     }
 };
+
+struct NativeExxKernelSpec
+{
+    int kernel_type = 0; // 1 = Erfc, 2 = Fock
+    std::string singularity;
+    double alpha = 1.0;
+    double omega = 0.0;
+};
+
+inline int native_exx_singularity_code(const std::string& raw)
+{
+    std::string lower = raw;
+    for (char& ch : lower)
+    {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    if (lower.empty() || lower == "default") { return 1; }
+    if (lower == "spencer") { return 2; }
+    if (lower == "revised_spencer") { return 3; }
+    if (lower == "limits") { return 4; }
+    if (lower == "massidda") { return 5; }
+    if (lower == "carrier") { return 6; }
+    return -1;
+}
+
+// Keep legacy single-Erfc HSE identities byte-compatible with existing V1 checkpoints;
+// append canonical kernel/singularity metadata for Fock (PBE0) or multi-kernel runs
+// so cross-kernel or cross-singularity endpoints can never be misread.
+inline void append_native_exx_kernel_specs(
+    NativeExxIdentity& identity,
+    const std::vector<NativeExxKernelSpec>& specs)
+{
+    const bool legacy_single_erfc = specs.size() == 1 && specs[0].kernel_type == 1;
+    if (specs.empty() || legacy_single_erfc)
+    {
+        return;
+    }
+    identity.layout.push_back(-1001);
+    identity.layout.push_back(static_cast<int>(specs.size()));
+    for (const auto& spec : specs)
+    {
+        identity.layout.push_back(spec.kernel_type);
+        identity.layout.push_back(native_exx_singularity_code(spec.singularity));
+        identity.geometry_field.push_back(spec.alpha);
+        identity.geometry_field.push_back(spec.omega);
+    }
+}
 
 template <typename T>
 struct NativeExxEndpoint

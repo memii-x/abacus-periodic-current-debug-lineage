@@ -282,13 +282,22 @@ ESolver* init_esolver(const Input_para& inp)
             {
                 return new ESolver_KS_LCAO<double, double>();
             }
-            else if (inp.nspin < 4)
-            {
-                return new ESolver_KS_LCAO<std::complex<double>, double>();
-            }
             else
             {
-                return new ESolver_KS_LCAO<std::complex<double>, std::complex<double>>();
+                // Static imag_time with complex EXX (exx_real_number=0) must keep complex H(R)
+                // just like hybrid RT-TDDFT so Im(Hexx(R)) under finite fields is not truncated.
+                General_Exx_Info exx_info;
+                init_general_exx_info(exx_info, inp);
+                const bool use_complex_hr = inp.nspin >= 4
+                    || (inp.static_imag_time() && exx_info.cal_exx && inp.exx_real_number == "0");
+                if (!use_complex_hr)
+                {
+                    return new ESolver_KS_LCAO<std::complex<double>, double>();
+                }
+                else
+                {
+                    return new ESolver_KS_LCAO<std::complex<double>, std::complex<double>>();
+                }
             }
         }
     }

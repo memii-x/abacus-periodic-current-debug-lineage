@@ -367,7 +367,9 @@ void load_from_full_endpoint(
     require(nk_rep == channels * rep_spatial, "representative k-grid size mismatch");
     require(nk_full == channels * full_spatial, "full k-grid size mismatch");
     const bool coords_ok = static_cast<int>(kv.kvec_c.size()) >= nk_rep
-        && static_cast<int>(full_grid.kvec_c.size()) >= nk_full;
+        && static_cast<int>(full_grid.kvec_c.size()) >= nk_full
+        && static_cast<int>(kv.kvec_d.size()) >= nk_rep
+        && static_cast<int>(full_grid.kvec_d.size()) >= nk_full;
     require(coords_ok, "incomplete k-vector coordinates for full-BZ endpoint load");
     if (my_rank == 0)
     {
@@ -395,15 +397,19 @@ void load_from_full_endpoint(
             const int rep_ik = spin * rep_spatial + r;
             const int full_member = rep_to_full[static_cast<std::size_t>(r)];
             const int full_ik = spin * full_spatial + full_member;
+            // Representative points folded by reduce_ibz may differ from the full-BZ
+            // grid by a reciprocal lattice vector G; in ABACUS's lattice-periodic NAO
+            // Bloch gauge (e^{i k.R}), C(k + G) == C(k) identically.
             for (int a = 0; a < 3; ++a)
             {
-                const double kdiff = std::abs(full_grid.kvec_c[full_ik][a] - kv.kvec_c[rep_ik][a]);
-                require(kdiff < 1e-8, "representative kvec_c mismatch against full-BZ endpoint");
+                const double dk = kv.kvec_d[rep_ik][a] - full_grid.kvec_d[full_ik][a];
+                const double g_err = std::abs(dk - std::round(dk));
+                require(g_err < 1e-8, "representative kvec_d mismatch against full-BZ endpoint");
             }
             if (my_rank == 0)
             {
                 read_single_binary_wfc_root(
-                    frame, full_grid, full_ik, kv.kvec_c[rep_ik], n, nb, nspin, allow_extra_bands,
+                    frame, full_grid, full_ik, full_grid.kvec_c[full_ik], n, nb, nspin, allow_extra_bands,
                     block, energies, weights);
             }
             Parallel_Common::bcast_complex_double(block.data(), block_count);
