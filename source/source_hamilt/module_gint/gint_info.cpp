@@ -139,7 +139,7 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
     int enabled[3] = {eligible && ranks == 4 && std::strcmp(mode, "pair") == 0,
                       eligible && (std::strcmp(mode, "split") == 0
                                    || auto_boxes || (ranks == 4 && std::strcmp(mode, "boxes") == 0)),
-                      auto_boxes && ranks != 4};
+                      auto_boxes};
     Parallel_Reduce::reduce_comm_in_place(enabled, 3, MPI_MIN, pool.comm());
     if (!enabled[0] && !enabled[1]) { return; }
     const bool boxes = enabled[1];
@@ -191,17 +191,22 @@ void GintInfo::pair_slabs(const Parallel::ParaWorld& pool, Grid_Driver& gd, int 
     }
     catch (const std::exception&) { failed = 1; }
 
-    // The new cut must reproduce the exact support of every original block.
-    // No rank publishes new matrix owners before this collective check.
-    std::vector<int> after(count + 1, 0);
+    // A box exchange involves the full pool. The explicit pair strategy
+    // can instead leave one pair on its original slabs. A collective no-op
+    // needs neither a second support scan nor another mesh-sized reduction.
+    int status[2] = {failed, int(changed)};
+    Parallel_Reduce::reduce_comm_in_place(status, 2, MPI_SUM, pool.comm());
+    bool mismatch = status[0] || (boxes && status[1] && status[1] != ranks);
     int new_hits = old_hits;
     long long new_images = 0;
     double new_work = 0.0;
-    if (!failed) { new_hits = measure(after, new_images, new_work); }
-    after[count] = failed;
-    const int check_count = count + 1;
-    Parallel_Reduce::reduce_comm_in_place(after.data(), check_count, MPI_SUM, pool.comm());
-    const bool mismatch = after[count] || !std::equal(before.begin(), before.end(), after.begin());
+    if (!mismatch && status[1])
+    {
+        std::vector<int> after(count, 0);
+        new_hits = measure(after, new_images, new_work);
+        Parallel_Reduce::reduce_comm_in_place(after.data(), count, MPI_SUM, pool.comm());
+        mismatch = before != after;
+    }
     if (mismatch)
     {
         if (changed)

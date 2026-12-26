@@ -165,15 +165,45 @@ class GridCuts
         return retained >= 0;
     }
 
-    // Amortize extra exchanges only when the slowest rank sheds enough work.
-    // Width squared estimates local orbital-pair work, including periodic images.
-    bool worth_exchange(const std::vector<GridBox>& old_boxes, const std::vector<GridBox>& new_boxes) const
+    // Each field is packed on the FFT owner and unpacked on the integration
+    // owner. The reverse operation visits the same intersections. Outer
+    // vacuum planes omitted by the partition do not travel in either direction.
+    bool worth_exchange(const std::vector<GridBox>& fft, const std::vector<GridBox>& grid) const
     {
-        double before = 0.0;
+        if (fft.empty() || grid.size() != fft.size()) { return false; }
+        GridBox active = domain_;
+        active.lo[2] = grid.front().lo[2];
+        active.hi[2] = grid.front().hi[2];
         double after = 0.0;
-        for (const auto& box : old_boxes) { before = std::max(before, cost(box)); }
-        for (const auto& box : new_boxes) { after = std::max(after, cost(box)); }
-        return after > 0.0 && after <= 0.85 * before;
+        for (const auto& box : grid)
+        {
+            active.lo[2] = std::min(active.lo[2], box.lo[2]);
+            active.hi[2] = std::max(active.hi[2], box.hi[2]);
+            after = std::max(after, cost(box));
+        }
+        double before = 0.0;
+        double traffic = 0.0;
+        double packed = 0.0;
+        double remote = 0.0;
+        for (std::size_t r = 0; r < fft.size(); ++r)
+        {
+            before = std::max(before, cost(fft[r]));
+            const double send = fft[r].overlap(active).volume();
+            const double receive = grid[r].volume();
+            const double local = fft[r].overlap(grid[r]).volume();
+            const double volume = send + receive;
+            const double wire = volume - 2.0 * local;
+            packed = std::max(packed, volume);
+            remote = std::max(remote, wire);
+            traffic = std::max(traffic, volume + wire);
+        }
+        if (!(before > after && after > 0.0 && packed > 0.0)) { return false; }
+        // Width squared estimates pair work. Charge one read and one write
+        // per copy, in scalar operations per tile point. Keep the old 15%
+        // allowance for fully remote work, scaled by the busy link fraction.
+        // This is a scheduling heuristic, not a prediction of elapsed time.
+        const double saved = before - after;
+        return saved > 2.0 * traffic && saved * packed >= 0.15 * before * remote;
     }
 
   private:

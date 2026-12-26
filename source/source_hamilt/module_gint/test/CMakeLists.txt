@@ -18,6 +18,11 @@ if(ABACUS_GINT_XSMM_ROOT)
 endif()
 
 AddTest(
+  TARGET MODULE_LCAO_grid_boxes
+  SOURCES test_grid_boxes.cpp
+)
+
+AddTest(
   TARGET MODULE_LCAO_gint_common_test
   LIBS parameter psi base device
   SOURCES test_gint_common.cpp
