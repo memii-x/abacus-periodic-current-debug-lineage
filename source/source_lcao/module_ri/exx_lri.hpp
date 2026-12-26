@@ -252,13 +252,20 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     }
     if (write_cv && GlobalV::MY_RANK == 0)
         { LRI_CV_Tools::write_Vs_abf(Vs, PARAM.globalv.global_out_dir + "Vs"); }
+    std::array<Tcell, Ndim> screened_v_extent{{0, 0, 0}};
     if (!this->info.unfold_hybrid_images)
     {
         if (this->info.screen_unwrapped_images)
         {
             // Screen unwrapped V(R) before LibRI's BvK period folding so static
             // imag_time keeps the exact same integral set as unfolded td_stype=2 RT.
-            (void)RI_2D_Comm::retained_image_extent(Vs, this->info.V_threshold);
+            // Keep unwrapped dV(R) on the exact same retained support before applying
+            // the original gradient threshold.
+            screened_v_extent = RI_2D_Comm::retained_image_extent(Vs, this->info.V_threshold);
+            if (cal_dCV)
+            {
+                RI_2D_Comm::restrict_unwrapped_derivatives_to_support(dVs, Vs);
+            }
             this->exx_lri.set_Vs(std::move(Vs), 0.0);
         }
         else
@@ -334,7 +341,35 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     }
     else if (this->info.screen_unwrapped_images)
     {
-        (void)RI_2D_Comm::retained_image_extent(Cs, this->info.C_threshold);
+        auto screened_c_extent = RI_2D_Comm::retained_image_extent(Cs, this->info.C_threshold);
+        if (cal_dCV)
+        {
+            RI_2D_Comm::restrict_unwrapped_derivatives_to_support(dCs, Cs);
+        }
+        for (int d = 0; d < 3; ++d)
+        {
+            Parallel_Reduce::reduce_max(screened_c_extent[d]);
+            Parallel_Reduce::reduce_max(screened_v_extent[d]);
+        }
+        bool wrapped_on_shifted_mesh = false;
+        if (this->p_kv && !this->p_kv->kvec_d.empty())
+        {
+            const auto& k0 = this->p_kv->kvec_d[0];
+            for (int d = 0; d < 3; ++d)
+            {
+                const bool shifted = period[d] > 0 && std::abs(std::remainder(period[d] * k0[d], 1.0)) > 1e-12;
+                if (shifted && (2 * screened_c_extent[d] >= period[d] || 2 * screened_v_extent[d] >= period[d]))
+                {
+                    wrapped_on_shifted_mesh = true;
+                }
+            }
+        }
+        if (wrapped_on_shifted_mesh && RI::MPI_Wrapper::mpi_get_rank(this->mpi_comm) == 0)
+        {
+            ModuleBase::WARNING("Exx_LRI",
+                                "Static imag_time folded unwrapped RI images on a shifted k-mesh without Bloch twist phases; "
+                                "use a Gamma-centered mesh for exact handoff to unfolded td_stype=2 RT.");
+        }
         this->exx_lri.set_Cs(std::move(Cs), 0.0);
     }
     else

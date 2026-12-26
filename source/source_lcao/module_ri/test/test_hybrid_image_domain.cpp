@@ -203,3 +203,37 @@ TEST(HybridImageDomain, ZeroFieldStillPreservesShiftedMeshTwist)
     EXPECT_NEAR(std::abs(result + source), 0.0, 1e-15);
     EXPECT_EQ(original[0].at(0).at({1, representative}).ptr()[0], source);
 }
+
+TEST(HybridImageDomain, RestrictsUnwrappedDerivativesToRetainedSupport)
+{
+    std::map<int, std::map<std::pair<int, Cell>, RI::Tensor<double>>> values;
+    std::map<int, std::map<std::pair<int, Cell>, std::array<RI::Tensor<double>, 3>>> derivatives;
+    const auto make_block = [](const double value) {
+        RI::Tensor<double> tensor({1, 1});
+        tensor.ptr()[0] = value;
+        return tensor;
+    };
+    const Cell kept_cell{{0, 0, 0}};
+    const Cell pruned_cell{{2, 0, 0}};
+    values[0][{1, kept_cell}] = make_block(0.5);
+    values[0][{1, pruned_cell}] = make_block(0.05);
+    values[1][{0, pruned_cell}] = make_block(0.02);
+
+    derivatives[0][{1, kept_cell}] = {{make_block(1.0), make_block(2.0), make_block(3.0)}};
+    derivatives[0][{1, pruned_cell}] = {{make_block(4.0), make_block(5.0), make_block(6.0)}};
+    derivatives[1][{0, pruned_cell}] = {{make_block(7.0), make_block(8.0), make_block(9.0)}};
+
+    const Cell extent = RI_2D_Comm::retained_image_extent(values, 0.1);
+    const Cell expected_extent{{0, 0, 0}};
+    EXPECT_EQ(extent, expected_extent);
+    RI_2D_Comm::restrict_unwrapped_derivatives_to_support(derivatives, values);
+
+    ASSERT_EQ(derivatives.size(), 1u);
+    EXPECT_EQ(derivatives.count(1), 0u);
+    ASSERT_EQ(derivatives.at(0).size(), 1u);
+    EXPECT_EQ(derivatives.at(0).count({1, pruned_cell}), 0u);
+    ASSERT_EQ(derivatives.at(0).count({1, kept_cell}), 1u);
+    EXPECT_DOUBLE_EQ(derivatives.at(0).at({1, kept_cell})[0].ptr()[0], 1.0);
+    EXPECT_DOUBLE_EQ(derivatives.at(0).at({1, kept_cell})[1].ptr()[0], 2.0);
+    EXPECT_DOUBLE_EQ(derivatives.at(0).at({1, kept_cell})[2].ptr()[0], 3.0);
+}

@@ -69,6 +69,44 @@ ImageCell retained_image_extent(std::map<int, std::map<std::pair<int, ImageCell>
     return extent;
 }
 
+// Restrict unwrapped derivative blocks to the exact retained (iat0, iat1, cell)
+// support of the screened energy integrals so force/stress derivatives never
+// retain contributions from blocks pruned before BvK folding.
+template <typename T, std::size_t N>
+void restrict_unwrapped_derivatives_to_support(
+    std::map<int, std::map<std::pair<int, ImageCell>, std::array<RI::Tensor<T>, N>>>& derivatives,
+    const std::map<int, std::map<std::pair<int, ImageCell>, RI::Tensor<T>>>& support)
+{
+    for (auto row = derivatives.begin(); row != derivatives.end();)
+    {
+        const auto support_row = support.find(row->first);
+        if (support_row == support.end())
+        {
+            row = derivatives.erase(row);
+            continue;
+        }
+        for (auto block = row->second.begin(); block != row->second.end();)
+        {
+            if (support_row->second.find(block->first) == support_row->second.end())
+            {
+                block = row->second.erase(block);
+            }
+            else
+            {
+                ++block;
+            }
+        }
+        if (row->second.empty())
+        {
+            row = derivatives.erase(row);
+        }
+        else
+        {
+            ++row;
+        }
+    }
+}
+
 inline ImageCell hybrid_image_period(const ImageCell& c_extent, const ImageCell& v_extent)
 {
     ImageCell period;

@@ -4915,6 +4915,24 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::cal_force_accepted(
     }
     if (!this->inp_->td_kpoint_symmetry && !this->inp_->td_fixed_sewing_frame)
     {
+        if (this->exx_info_.info_global.cal_exx && this->inp_->td_stype == 2)
+        {
+            basecell.require_kind(BaseCell::Kind::unitcell, __FUNCTION__);
+            const UnitCell& ucell = static_cast<const UnitCell&>(basecell);
+            const bool no_force_exx = !this->inp_->cal_force && !this->inp_->mdp.dump_force;
+            if (no_force_exx && module_rt::fixed_sewing_atoms_are_frozen(ucell))
+            {
+                force.create(ucell.nat, 3);
+                if (this->pv.get_coord_row() == 0 && this->pv.get_coord_col() == 0)
+                {
+                    std::cout << "RT_HSE_FORCES disabled: fixed ions; EXX force is unavailable" << std::endl;
+                }
+                return;
+            }
+            throw std::logic_error(
+                "RT hybrid-functional forces are not yet implemented; "
+                "refusing to advance moving ions or report forces without the EXX contribution");
+        }
         if (this->inp_->cal_force && this->inp_->td_stype == 2 && this->totstep >= 0 && handoff_)
         {
             int missing_force_state = !handoff_->artifacts.dmk_matches(
