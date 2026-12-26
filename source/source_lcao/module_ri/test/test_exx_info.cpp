@@ -148,4 +148,26 @@ TEST(ExxInfo, ErfcRemainsDirectRegardlessOfFockSingularityMethod)
     Exx_Info info;
     EXPECT_NO_THROW(init_exx_info(info, input));
     EXPECT_TRUE(info.info_ri.unfold_hybrid_images);
+    EXPECT_FALSE(info.info_ri.screen_unwrapped_images);
+}
+
+TEST(ExxInfo, StaticImagTimeDirectHybridEnablesUnwrappedScreeningOnly)
+{
+    Input_para input = hse_input();
+    input.esolver_type = "ksdft";
+    input.calculation = "scf";
+    input.td_stype = 0;
+    input.scf_algorithm = "imag_time";
+    input.exx_real_number = "0";
+    Exx_Info info;
+    EXPECT_NO_THROW(init_exx_info(info, input));
+    EXPECT_FALSE(info.info_ri.unfold_hybrid_images);
+    EXPECT_TRUE(info.info_ri.screen_unwrapped_images);
+
+    Input_para ordinary = input;
+    ordinary.scf_algorithm = "scf";
+    Exx_Info ordinary_info;
+    EXPECT_NO_THROW(init_exx_info(ordinary_info, ordinary));
+    EXPECT_FALSE(ordinary_info.info_ri.unfold_hybrid_images);
+    EXPECT_FALSE(ordinary_info.info_ri.screen_unwrapped_images);
 }

@@ -254,7 +254,17 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         { LRI_CV_Tools::write_Vs_abf(Vs, PARAM.globalv.global_out_dir + "Vs"); }
     if (!this->info.unfold_hybrid_images)
     {
-        this->exx_lri.set_Vs(std::move(Vs), this->info.V_threshold);
+        if (this->info.screen_unwrapped_images)
+        {
+            // Screen unwrapped V(R) before LibRI's BvK period folding so static
+            // imag_time keeps the exact same integral set as unfolded td_stype=2 RT.
+            (void)RI_2D_Comm::retained_image_extent(Vs, this->info.V_threshold);
+            this->exx_lri.set_Vs(std::move(Vs), 0.0);
+        }
+        else
+        {
+            this->exx_lri.set_Vs(std::move(Vs), this->info.V_threshold);
+        }
     }
 
     if (cal_dCV)
@@ -320,8 +330,17 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         this->hybrid_images_period_ = image_period;
         this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, this->hybrid_images_period_);
         this->exx_lri.set_Vs(Vs, this->info.V_threshold);
+        this->exx_lri.set_Cs(std::move(Cs), this->info.C_threshold);
     }
-    this->exx_lri.set_Cs(std::move(Cs), this->info.C_threshold);
+    else if (this->info.screen_unwrapped_images)
+    {
+        (void)RI_2D_Comm::retained_image_extent(Cs, this->info.C_threshold);
+        this->exx_lri.set_Cs(std::move(Cs), 0.0);
+    }
+    else
+    {
+        this->exx_lri.set_Cs(std::move(Cs), this->info.C_threshold);
+    }
 
     if (cal_dCV)
     {
