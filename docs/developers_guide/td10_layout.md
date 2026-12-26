@@ -121,3 +121,28 @@ For a short run, report `RT_MD_TIMING advance` and process wall time
 separately. Review each geometry's `RT_SLAB` and `RT_SLAB_TIME` records.
 The latter count exchanges and include waiting for other ranks. The absence
 of redistribution alone does not establish an end-to-end speedup.
+
+## Occupied columns in CPU propagation
+
+A leading occupied block uses the existing local wavefunction buffers when
+both BLACS layouts agree, including their leading dimensions. Other masks
+redistribute the previous state and return only the propagated columns.
+The trial density omits exactly zero trailing occupations. Interior holes
+retain their zero weights. The complex density uses the conjugate on the
+first AO index, including for spinors. Full checkpoint and image history
+still use original band numbers.
+
+The zone route already contracts occupied columns on k owners. Its exchange
+map factors each rank's row and occupied column indices. Both axes are
+exchanged in rank order and compared on every interval before reusing an
+immutable slot map. This cache holds no communicator, coefficient, field
+or geometry. The current interval owns its k partition and return limits.
+In RT_ZONE, column_map reports index reuse independently of left_columns,
+which reports reuse of physical orbitals.
+
+Ordinary hybrid-gauge owners may carry accepted occupied columns over an
+ionic boundary. Import requires the immediately preceding step and source,
+the same layout, points, occupied widths and matching endpoint field on all
+ranks. Image transport invalidates the columns before rephasing. Replay,
+changed cells and file-supplied vector potentials retain the host fallback.
+The map and column decisions are independent.

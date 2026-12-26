@@ -5,9 +5,17 @@
 #include <cstddef>
 #include <vector>
 
+class Parallel_2D;
+
 namespace module_rt
 {
 #ifdef __MPI
+// Form the private conj-first density over the occupied span. Exact zero
+// weights between active bands are kept, without another redistribution.
+void occupied_span_density(const Parallel_2D& matrix, const int* wfc, const double* weights,
+                           const std::complex<double>* coefficients, std::complex<double>* density,
+                           std::vector<std::complex<double>>& scratch);
+
 // Both descriptors belong to the same BLACS grid. Selection order is retained.
 // Leading columns with matching block ownership use local copies; other
 // selections are redistributed one contiguous run at a time. Returns the

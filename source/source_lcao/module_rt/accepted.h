@@ -18,6 +18,7 @@
 #include <stdexcept>
 
 // The solver owns the handoff. A geometry interval owns its trial buffers.
+namespace module_rt { struct ZoneColumnMap; }
 namespace spatial_probe { struct Dual; }
 namespace grid_transfer {struct Cache;}
 namespace project_u {struct Sites;}
@@ -125,6 +126,8 @@ struct Result {
     // Only the coefficients survive a change of geometry. The next
     // solver independently validates the source, image frame and layout.
     std::array<EndpointColumns, 2> columns;
+    // Distribution indices only. ZoneWave rechecks both axes on every rank.
+    std::array<std::shared_ptr<const ZoneColumnMap>, 2> column_maps;
     void clear_columns() { columns = {}; }
     void publish_source(unsigned long long version)
     {
@@ -170,7 +173,13 @@ struct Result {
         const int next=interval+1;
         const auto kept_artifacts = artifacts;
         const auto kept_counters = counters;
+        std::array<std::shared_ptr<const ZoneColumnMap>, 2> maps = std::move(column_maps);
+        // Import still checks step, source, layout, k points and endpoint
+        // field collectively. No operator bank crosses this reset.
+        std::array<EndpointColumns, 2> previous = std::move(columns);
         *this=Result{};
+        columns = std::move(previous);
+        column_maps = std::move(maps);
         artifacts = kept_artifacts;
         counters = kept_counters;
         interval=next;origin=first;
@@ -186,7 +195,9 @@ struct Result {
         auto history_s = std::move(previous_s);
         VC storage;
         storage.swap(column_workspace);
+        std::array<std::shared_ptr<const ZoneColumnMap>, 2> maps = std::move(column_maps);
         *this = Result{};
+        column_maps = std::move(maps);
         artifacts = kept_artifacts;
         counters = kept_counters;
         storage.swap(column_workspace);

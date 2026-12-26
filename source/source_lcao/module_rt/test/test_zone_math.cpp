@@ -1148,7 +1148,15 @@ TEST(ZoneWave, OccupiedOnlyReorderedBlacsAndEmptyKOwner)
             }
         }
         const auto bias = psi.get_psi_bias();
-        module_rt::ZoneWave exchange(ao, nk, n, 2);
+        module_rt::ZoneWave::Map plan;
+        module_rt::ZoneWave first(ao, nk, n, 2, 0, nk, &plan);
+        EXPECT_FALSE(first.reused_map());
+        module_rt::ZoneWave exchange(ao, nk, n, 2, 0, nk, &plan);
+        EXPECT_TRUE(exchange.reused_map());
+        const ZoneBlocks initial_columns = first.gather(psi);
+        EXPECT_EQ(initial_columns, exchange.gather(psi));
+        module_rt::ZoneWave changed(ao, nk, n, 1, 0, nk, &plan);
+        EXPECT_FALSE(changed.reused_map());
         ZoneBlocks owned = exchange.gather(psi);
         ZoneBlocks staging(4 * nk * n + 2, ZoneScalar(std::numeric_limits<double>::quiet_NaN(), 1.0));
         const auto* retained = staging.data();

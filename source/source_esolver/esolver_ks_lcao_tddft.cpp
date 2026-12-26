@@ -66,6 +66,7 @@
 #include "source_lcao/module_rt/propagation_endpoint.h"
 #include "source_lcao/module_rt/paired_fold.h"
 #include "source_lcao/module_rt/resident_k.h"
+#include "source_lcao/module_rt/selected_band_transfer.h"
 #include "source_lcao/module_rt/zone_step.h"
 #include "source_lcao/module_rt/zone_policy.h"
 #include "source_lcao/module_rt/time_density.h"
@@ -2122,7 +2123,12 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::deliver_rt_endpoint(
     }
 #endif
     this->after_scf(ucell, totstep, true);
-    if (readers.final_substep) { route.clear_columns(); }
+    // Hybrid-gauge image transport explicitly clears the cache on a crossing.
+    // Other gauges may rephase only host history at the ionic boundary.
+    if (readers.final_substep && (this->inp_->td_stype != 2 || this->inp_->init_vecpot_file || readers.replay))
+    {
+        route.clear_columns();
+    }
     if (frame) { frame->allow(false); }
 #ifdef __MPI
     if (frame && !frame->pending() && frame->awaiting_density())
@@ -3291,7 +3297,7 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::finish_rt_trial(
             ordinary, route.fast(), route.save_next, allow_defer, host_dmk_due);
         const bool owner_dmk = ordinary && !discard_dmk && !will_defer_dmk && this->zone_->representative_dmk(
             istep, completed_iteration, this->pelec->wg, this->psi[0], *this->dmat.dm, log);
-        const bool next = !readers.final_substep && !input.init_vecpot_file;
+        const bool next = (!readers.final_substep || input.td_stype == 2) && !input.init_vecpot_file;
         const bool current = input.nspin == 1 && TD_info::out_current == 2;
         const bool keep_columns = ordinary && !replay && (next || current);
         this->zone_->finish(completed_iteration, conv_esolver, this->psi[0], log, keep_columns);
@@ -3658,10 +3664,10 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::store_h_s_psi(const bool real_history)
         this->psi_laststep->fix_k(ik);
 
         // Copy data from psi to psi_laststep at k-point ik
-        const int len_psi_ik = this->psi->get_nbands() * this->psi->get_nbasis();
-        for (int index = 0; index < len_psi_ik; ++index)
+        const std::size_t len_psi_ik = static_cast<std::size_t>(this->psi->get_nbands()) * this->psi->get_nbasis();
+        if (len_psi_ik)
         {
-            psi_laststep[0].get_pointer()[index] = this->psi[0].get_pointer()[index];
+            std::copy_n(this->psi->get_pointer(), len_psi_ik, this->psi_laststep->get_pointer());
         }
 
         // Preserve the final Hamiltonian cursor and refresh the live
@@ -4341,7 +4347,24 @@ void ESolver_KS_LCAO_TDDFT<TR, Device>::weight_dm_rho(const UnitCell& ucell,
                                                               this->psi[0], *this->dmat.dm, zone_log))
 #endif
         {
-            module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+#ifdef __MPI
+            const bool compact = this->fixed_occupied_set_.ready() && !use_tensor
+                                 && this->inp_->td_orthonormalize && iteration > 0;
+            if (compact)
+            {
+                std::vector<std::complex<double>> weighted;
+                for (int ik = 0; ik < this->kv.get_nks(); ++ik)
+                {
+                    this->psi->fix_k(ik);
+                    module_rt::occupied_span_density(this->pv, this->pv.desc_wfc, &this->pelec->wg(ik, 0),
+                                                     this->psi->get_pointer(), this->dmat.dm->get_dmk_ptr(ik), weighted);
+                }
+            }
+            else
+#endif
+            {
+                module_dm::dm_from_psi(&this->pv, this->pelec->wg, this->psi[0], *this->dmat.dm);
+            }
         }
         timing.phase("dmr_pipeline");
         const bool restored_density = module_rt::uses_restored_rt_density(

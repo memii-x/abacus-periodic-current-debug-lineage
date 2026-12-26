@@ -11,6 +11,8 @@
 namespace ModuleBase { class matrix; }
 namespace module_rt
 {
+struct ZoneColumnMap;
+
 // Redistribution between distributed AO rows / band columns and contiguous
 // full-k owners. The exchange uses a common rectangular band extent.
 class ZoneWave
@@ -21,6 +23,9 @@ class ZoneWave
     ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied);
     // One spin channel within the host's combined k sequence.
     ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied, int offset, int storage_nk);
+    using Map = std::shared_ptr<const ZoneColumnMap>;
+    ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied, int offset, int storage_nk, Map* cache);
+    bool reused_map() const { return reused_map_; }
     int first() const { return first_; }
     int count() const { return count_; }
     // Collective. Limit comparison and publication to each k's active prefix.
@@ -58,7 +63,8 @@ class ZoneWave
     int basis_ = 0;
     std::vector<int> return_extents_;
     std::unique_ptr<Parallel::ParaWorld> world_;
-    std::vector<std::vector<int>> maps_;
+    Map map_;
+    bool reused_map_ = false;
     Segments distributed_;
     Segments owned_;
 };

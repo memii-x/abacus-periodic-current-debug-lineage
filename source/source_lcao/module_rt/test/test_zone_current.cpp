@@ -181,6 +181,28 @@ TEST(ZoneCurrent, PhysicalSliceOutlivesTheObserverButNotASkippedStep)
     }
 }
 
+TEST(ZoneCurrent, IonicBoundaryCarriesOnlyConsecutiveColumns)
+{
+    ac::Result hand;
+    module_rt::zone_sampling::Policy plan;
+    hand.columns[0].step = 3;
+    hand.columns[0].values = {2.0};
+    hand.columns[0].source = 17;
+    hand.previous_h.values = {1.0};
+    hand.begin(4);
+    hand.start(4, plan, false);
+    EXPECT_EQ(17u, hand.columns[0].source);
+    EXPECT_EQ(1u, hand.columns[0].values.size());
+    EXPECT_TRUE(hand.previous_h.values.empty());
+    hand.clear_columns();
+    EXPECT_TRUE(hand.columns[0].values.empty());
+    hand.columns[0].step = 4;
+    hand.columns[0].values = {3.0};
+    hand.begin(6);
+    hand.start(6, plan, false);
+    EXPECT_TRUE(hand.columns[0].values.empty());
+}
+
 TEST(ZoneCurrent, AcceptedArtifactsEnforceVersionFreshnessAndSingleBorrow)
 {
     ac::Result hand;

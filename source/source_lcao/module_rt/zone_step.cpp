@@ -173,7 +173,7 @@ struct ZoneStep::State
         {
             throw std::invalid_argument("Zone occupied counts differ between ranks");
         }
-        wave.reset(new ZoneWave(layout, nk, bands, occupied));
+        wave.reset(new ZoneWave(layout, nk, bands, occupied, 0, nk, &owner_.column_maps[spin]));
 
         auto& a=owner_;
         if(a.fast()&&a.saved){
@@ -575,7 +575,7 @@ void ZoneStep::propose_collinear(const ZoneSetup& setup, int iteration,
                     throw std::logic_error("Inconsistent scalar occupation layout");
                 }
             }
-            t.wave.reset(new ZoneWave(t.layout, t.nk, t.bands, t.occupied, t.offset, total));
+            t.wave.reset(new ZoneWave(t.layout, t.nk, t.bands, t.occupied, t.offset, total, &owner_.column_maps[spin]));
             if (!t.band_counts.empty()) { t.wave->limit_returns(t.band_counts, setup.weights); }
             t.import_left(setup, previous, nullptr);
             const auto wave_ready = Clock::now();
@@ -1056,7 +1056,11 @@ void ZoneStep::report(const State& t, int iteration, double dd, std::ostream& lo
         << "RT_ZONE step=" << step_ << " iter=" << iteration << " mode=" << (check_ ? "check" : "feedback")
         << " nk=" << t.nk << " occupied=" << t.occupied << " DMR=" << t.d->graph().size()
         << " seconds_local=" << elapsed;
-    if (iteration == 1) { row << " left_columns=" << (t.resident ? "resident" : "gather"); }
+    if (iteration == 1)
+    {
+        row << " left_columns=" << (t.resident ? "resident" : "gather")
+            << " column_map=" << (t.wave->reused_map() ? "reuse" : "build");
+    }
     if (representatives_)
     {
         row << " density=sewn";

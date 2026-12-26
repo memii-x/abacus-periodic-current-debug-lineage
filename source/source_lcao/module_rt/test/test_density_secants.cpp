@@ -1957,6 +1957,7 @@ TEST(ExecutionOptionsTest, SemilocalCapabilitiesCoverPbesolAndKeepBoundaries)
     input.estep_per_md = 4;
     input.mdp.md_restartfreq = 1;
     input.out_freq_td = 4;
+    input.out_app_flag = false; // Paired checkpoints require separate snapshots.
     input.out_wfc_lcao = 2;
     input.cal_force = true;
 

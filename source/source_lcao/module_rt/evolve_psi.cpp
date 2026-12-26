@@ -295,12 +295,35 @@ void evolve_psi(const int nband, const int nlocal, const Parallel_Orbitals* pv,
             }
             Parallel_Orbitals packed;
             selected_layout(*pv, nlocal, count, packed);
+            // A leading occupied block has the same local address as the
+            // parent wavefunction. Borrow it only if strides and owners agree.
+            bool prefix = true;
+            for (int i = 0; i < count; ++i)
+            {
+                prefix = prefix && occupied_bands[i] == i;
+            }
+            for (const int field : {0, 1, 2, 4, 5, 6, 7, 8})
+            {
+                prefix = prefix && packed.desc_wfc[field] == pv->desc_wfc[field];
+            }
+            if (prefix)
+            {
+                std::complex<double> empty_input{};
+                std::complex<double> empty_output{};
+                std::complex<double>* next = packed.nloc_wfc ? psi_k : &empty_output;
+                std::complex<double>* left = packed.nloc_wfc ? psi_k_laststep : &empty_input;
+                evolve_psi(count, nlocal, &packed, p_hamilt, next, left,
+                           H_laststep, S_laststep, P_k, use_td_moving_gauge, ekb,
+                           propagator, ofs_running, print_matrix, true, occupied_bands,
+                           endpoint, orth_settings, fixed_frame);
+                return;
+            }
             const std::size_t storage_size = std::max<std::size_t>(1, packed.nloc_wfc);
             std::vector<std::complex<double>> current(storage_size);
             std::vector<std::complex<double>> previous(storage_size);
             {
                 ProfileScope transfer_scope(orth_settings.timing, ProfilePhase::SelectedTransfer);
-                transfer_selected(*pv, packed, occupied_bands, psi_k, current.data(), true, false);
+                // Both the CN solve and U times C overwrite the trial buffer.
                 transfer_selected(*pv, packed, occupied_bands, psi_k_laststep, previous.data(), true, false);
             }
             std::vector<double> energies(count);

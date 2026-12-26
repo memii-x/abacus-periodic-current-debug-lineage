@@ -995,4 +995,6 @@ void ZoneMath::sweep(const ZoneBlocks& h, const ZoneOperators* full, const ZoneB
 
     if (out.keep_density) { out.density.swap(total); }
 }
+// The recovery regression calls this specialization from another translation unit.
+template void ZoneMath::fold_batch<2>(const Fold (&)[2], const int*, bool);
 } // namespace module_rt

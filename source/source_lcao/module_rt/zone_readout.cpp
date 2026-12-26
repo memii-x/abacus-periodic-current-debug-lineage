@@ -455,7 +455,9 @@ std::string zone_readout(const ZoneReadout& endpoint, std::vector<ZoneVector>& r
     result.resize(endpoint.weights.nr);
     CurrentFrame frame;
     frame.bands = zone_occupied_count(endpoint.weights, endpoint.layout);
-    const ZoneWave wave(endpoint.layout, endpoint.weights.nr, endpoint.weights.nc, frame.bands);
+    ZoneWave::Map* map = endpoint.handoff ? &endpoint.handoff->column_maps[0] : nullptr;
+    const ZoneWave wave(endpoint.layout, endpoint.weights.nr, endpoint.weights.nc, frame.bands,
+                        0, endpoint.weights.nr, map);
     gather_zone_frame(endpoint, wave, frame);
     // ac::Result::h strictly owns H_eff for propagation/force history.
     // Strip H_hyb into frame.banks[0] (H_phys) for commutator velocity only,

@@ -12,6 +12,16 @@
 
 namespace module_rt
 {
+// Only integer indices survive a step. The communicator, k partition,
+// variable return limits, coefficients and physical phases are always fresh.
+struct ZoneColumnMap
+{
+    int basis = 0;
+    int occupied = 0;
+    std::vector<int> axes;
+    std::vector<std::vector<int>> slots;
+};
+
 namespace
 {
 void all_valid(bool valid, const char* reason, const Parallel::ParaWorld& world)
@@ -52,6 +62,12 @@ ZoneWave::ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occup
 }
 
 ZoneWave::ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied, int offset, int storage_nk)
+    : ZoneWave(layout, nk, bands, occupied, offset, storage_nk, nullptr)
+{
+}
+
+ZoneWave::ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occupied,
+                   int offset, int storage_nk, Map* cache)
     : nk_(nk), offset_(offset), storage_nk_(storage_nk), bands_(bands), rows_(layout.nrow), cols_(layout.ncol_bands)
 {
     const auto comm = layout.comm();
@@ -65,48 +81,73 @@ ZoneWave::ZoneWave(const Parallel_Orbitals& layout, int nk, int bands, int occup
     extent_ = n * occupied;
     first_ = static_cast<int>(1LL * nk * me / ranks);
     count_ = static_cast<int>(1LL * nk * (me + 1) / ranks) - first_;
-    std::vector<int> local{0};
+    // Exchange the two axes instead of their Cartesian product. Comparing
+    // them in communicator order catches remote ownership changes too.
+    std::vector<int> local{rows_, 0};
+    for (int i = 0; i < rows_; ++i)
+    {
+        local.push_back(layout.local2global_row(i));
+    }
     for (int j = 0; j < cols_; ++j)
     {
         const int col = layout.local2global_col(j);
-        if (col >= occupied)
-        {
-            break;
-        }
-        for (int i = 0; i < rows_; ++i)
-        {
-            local.push_back(layout.local2global_row(i) + n * col);
-        }
+        if (col >= occupied) { break; }
+        local.push_back(col);
+        ++local[1];
     }
-    active_ = static_cast<int>(local.size()) - 1;
-    local[0] = active_;
-    const std::vector<int> indices = Parallel_Reduce::allgather_comm(local, comm);
-    std::size_t pos = 0;
-    std::vector<int> seen(extent_);
+    std::vector<int> axes = Parallel_Reduce::allgather_comm(local, comm);
+    if (cache && *cache && (*cache)->basis == n && (*cache)->occupied == occupied && (*cache)->axes == axes)
+    {
+        map_ = *cache;
+        reused_map_ = true;
+    }
+    else
+    {
+        std::shared_ptr<ZoneColumnMap> plan = std::make_shared<ZoneColumnMap>();
+        plan->basis = n;
+        plan->occupied = occupied;
+        plan->slots.resize(ranks);
+        std::size_t pos = 0;
+        std::vector<int> seen(extent_);
+        for (int rank = 0; rank < ranks; ++rank)
+        {
+            const int nr = axes.at(pos++);
+            const int nc = axes.at(pos++);
+            std::vector<int>& slots = plan->slots[rank];
+            slots.reserve(std::size_t(nr) * nc);
+            for (int j = 0; j < nc; ++j)
+            {
+                const int col = axes.at(pos + nr + j);
+                for (int i = 0; i < nr; ++i)
+                {
+                    const int index = axes.at(pos + i) + n * col;
+                    ++seen.at(index);
+                    slots.push_back(index);
+                }
+            }
+            pos += nr + nc;
+        }
+        if (pos != axes.size() || std::count(seen.begin(), seen.end(), 1) != extent_)
+        {
+            throw std::invalid_argument("Zone occupied coefficient coverage");
+        }
+        plan->axes.swap(axes);
+        map_ = plan;
+        if (cache) { *cache = map_; }
+    }
+    active_ = static_cast<int>(map_->slots[me].size());
     for (int rank = 0; rank < ranks; ++rank)
     {
-        const int length = indices.at(pos++);
         const int span = static_cast<int>(1LL * nk * (rank + 1) / ranks - 1LL * nk * rank / ranks);
         distributed_.append(1LL * span * active_);
-        owned_.append(1LL * count_ * length);
-        maps_.emplace_back();
-        for (int j = 0; j < length; ++j)
-        {
-            const int index = indices.at(pos++);
-            ++seen.at(index);
-            maps_.back().push_back(index);
-        }
-    }
-    if (std::count(seen.begin(), seen.end(), 1) != extent_)
-    {
-        throw std::invalid_argument("Zone occupied coefficient coverage");
+        owned_.append(1LL * count_ * map_->slots[rank].size());
     }
 }
 
 void ZoneWave::limit_returns(const std::vector<int>& active_bands, const ModuleBase::matrix& weights)
 {
     const int capacity = extent_ / basis_;
-    const auto& local = maps_[world_->rank()];
+    const auto& local = map_->slots[world_->rank()];
     bool valid = active_bands.size() == static_cast<std::size_t>(nk_)
                  && weights.nr == nk_ && weights.nc == bands_ && std::is_sorted(local.begin(), local.end());
     for (int width : active_bands)
@@ -230,10 +271,10 @@ std::vector<ZoneScalar> ZoneWave::gather(const Wave& wave, std::vector<ZoneScala
 #endif
     for (int k = 0; k < count_; ++k)
     {
-        for (std::size_t r = 0; r < maps_.size(); ++r)
+        for (std::size_t r = 0; r < map_->slots.size(); ++r)
         {
-            const auto* p = received + owned_.offsets[r] + std::size_t(k) * maps_[r].size();
-            for (int slot : maps_[r]) { out[k * extent_ + slot] = *p++; }
+            const auto* p = received + owned_.offsets[r] + std::size_t(k) * map_->slots[r].size();
+            for (int slot : map_->slots[r]) { out[k * extent_ + slot] = *p++; }
         }
     }
     return out;
@@ -242,7 +283,7 @@ std::vector<ZoneScalar> ZoneWave::gather(const Wave& wave, std::vector<ZoneScala
 void ZoneWave::return_shared(const std::vector<ZoneScalar>& columns, Wave& wave) const
 {
     auto* out = base(wave);
-    const auto& local = maps_[world_->rank()];
+    const auto& local = map_->slots[world_->rank()];
     const std::size_t stride = std::size_t(rows_) * cols_;
     bool valid = columns.size() == std::size_t(nk_) * extent_;
     // The maps partition all occupied rows. Verify every coefficient once,
@@ -289,7 +330,7 @@ double ZoneWave::return_columns(const std::vector<ZoneScalar>& input, Wave& wave
     for (int r = 0; r < world_->size(); ++r)
     {
         ZoneScalar* p = packed.data() + owned_.offsets[r];
-        const auto& map = maps_[r];
+        const auto& map = map_->slots[r];
         for (int k = 0; k < count_; ++k)
         {
             const int channel_k = first_ + k;
@@ -306,7 +347,7 @@ double ZoneWave::return_columns(const std::vector<ZoneScalar>& input, Wave& wave
                                received.data(), distributed_.counts.data(), distributed_.offsets.data(), *world_);
     double error = 0.0;
     const std::size_t stride = std::size_t(rows_) * cols_;
-    const auto& local = maps_[world_->rank()];
+    const auto& local = map_->slots[world_->rank()];
     for (int k = 0; k < nk_; ++k)
     {
         const int count = return_count(k, local);

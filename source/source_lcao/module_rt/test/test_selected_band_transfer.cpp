@@ -142,6 +142,53 @@ TEST(SelectedBandTransfer, SquareGridDoesNotAssumeWorldRankOrder)
     check_transfer(2, 1, 1, {1, 2, 5}, 2);
 }
 
+TEST(SelectedBandTransfer, CompactDensityPreservesFirstIndexConjugation)
+{
+    int rank = 0;
+    int size = 0;
+    Cblacs_pinfo(&rank, &size);
+    int context = 0;
+    Cblacs_get(-1, 0, &context);
+    char order[] = "R";
+    Cblacs_gridinit(&context, order, 1, size);
+    {
+        const int n = std::max(8, size);
+        Parallel_2D basis;
+        basis.set(n, n, 1, context);
+        std::vector<Complex> c(basis.nloc);
+        std::vector<Complex> dm(basis.nloc);
+        std::vector<Complex> work;
+        std::vector<double> f(n, 0.0);
+        for (int j = 0; j < basis.ncol; ++j)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                c[i + j * n] = original_value(i, basis.local2global_col(j));
+            }
+        }
+        for (int width : {3, 1, 0})
+        {
+            f[0] = width ? 0.5 : 0.0;
+            f[2] = width == 3 ? 0.125 : 0.0;
+            module_rt::occupied_span_density(basis, basis.desc, f.data(), c.data(), dm.data(), work);
+            for (int j = 0; j < basis.ncol; ++j)
+            {
+                const int col = basis.local2global_col(j);
+                for (int i = 0; i < n; ++i)
+                {
+                    Complex expected(0);
+                    for (int b = 0; b < n; ++b)
+                    {
+                        expected += f[b] * std::conj(original_value(i, b)) * original_value(col, b);
+                    }
+                    EXPECT_NEAR(std::abs(dm[i + j * n] - expected), 0.0, 1e-12);
+                }
+            }
+        }
+    }
+    Cblacs_gridexit(context);
+}
+
 int main(int argc, char** argv)
 {
     int size = 0;

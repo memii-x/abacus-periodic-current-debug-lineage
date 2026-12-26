@@ -250,6 +250,7 @@ if(ENABLE_MPI)
     TARGET MODULE_LCAO_zone_math_test
     LIBS parameter psi base device ${math_libs}
     SOURCES test_zone_current.cpp ../zone_current.cpp
+        ../../../source_base/module_fft/fft_cpu.cpp
         ../fixed_sewing_frame.cpp
         test_zone_overlap.cpp ../zone_overlap.cpp
         test_density_predictor.cpp ../density_predictor.cpp
