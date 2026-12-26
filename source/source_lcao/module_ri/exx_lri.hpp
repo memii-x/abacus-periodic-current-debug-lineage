@@ -358,7 +358,9 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
             for (int d = 0; d < 3; ++d)
             {
                 const bool shifted = period[d] > 0 && std::abs(std::remainder(period[d] * k0[d], 1.0)) > 1e-12;
-                if (shifted && (2 * screened_c_extent[d] >= period[d] || 2 * screened_v_extent[d] >= period[d]))
+                const long long contraction_extent
+                    = 2LL * static_cast<long long>(screened_c_extent[d]) + static_cast<long long>(screened_v_extent[d]);
+                if (shifted && 2LL * contraction_extent >= static_cast<long long>(period[d]))
                 {
                     wrapped_on_shifted_mesh = true;
                 }

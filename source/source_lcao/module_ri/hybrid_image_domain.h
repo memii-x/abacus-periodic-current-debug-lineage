@@ -136,6 +136,13 @@ void unfold_hybrid_images(std::vector<std::map<int, std::map<std::pair<int, Imag
     // Pass zeros when only unfolding an ordinary density without a field phase.
     // On a regular full mesh, D(R+B) = exp(-i 2*pi*k0.B) D(R).
     // Any mesh point can serve as k0; B is a physical BvK translation.
+    for (int d = 0; d < 3; ++d)
+    {
+        if (physical_period[d] <= 0)
+        {
+            throw std::invalid_argument("Nonpositive RI image period");
+        }
+    }
     using RowMap = std::map<std::pair<int, ImageCell>, RI::Tensor<T>>;
     std::vector<RowMap*> row_tasks;
     for (auto& spin : density)

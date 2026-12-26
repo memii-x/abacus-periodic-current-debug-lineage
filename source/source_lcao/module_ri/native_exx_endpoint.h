@@ -36,6 +36,15 @@ struct NativeExxKernelSpec
     std::string singularity;
     double alpha = 1.0;
     double omega = 0.0;
+
+    NativeExxKernelSpec() = default;
+    NativeExxKernelSpec(const int type_in,
+                        const std::string& singularity_in,
+                        const double alpha_in,
+                        const double omega_in)
+        : kernel_type(type_in), singularity(singularity_in), alpha(alpha_in), omega(omega_in)
+    {
+    }
 };
 
 inline int native_exx_singularity_code(const std::string& raw)
