@@ -53,3 +53,71 @@ outputs. Measure `Run_MD md_line` minus `Verlet setup`. Check the iteration
 history, force and current or dipole in addition to time. A changed MPI count
 can change trial eligibility and floating-point reduction order. A layout
 advantage within a few percent can be lost in run-to-run variation.
+
+## Decisions made after launch
+
+The launcher cannot see the final FFT sticks, the intersections with local
+orbitals or the current structure factor. The following decisions use those
+data inside the solver. They do not require a new INPUT option.
+
+- **Tiles.** On the eligible extended panels,
+  [the tile search](../../source/source_pw/module_pwdft/rt_spatial_tiles.h)
+  keeps the current block on a numerical tie. The comparison margin scales
+  with the cost. Repairing an empty z slab still takes priority. User block
+  dimensions take precedence. The existing 13/27-orbital defaults permit
+  specialized kernels and still bypass the general search unless a split is
+  required. A score estimates work and cannot rank every contraction shape.
+- **Integration boxes.** The automatic [box planner](../../source/source_hamilt/module_gint/grid_boxes.h)
+  uses the globally assembled orbital widths for this geometry on the existing
+  power-of-two pools, including four ranks. It compares the reduction in peak
+  squared-width work with packing, unpacking and transfer over actual box
+  intersections. Volumes are in grid blocks. The common point count cancels.
+  The full-transfer allowance of 15% scales with the ratio of peak remote
+  volume to peak packed volume. A separate copy estimate charges a read and
+  a write per word. Both comparisons are heuristics. Explicit supported
+  `ABACUS_RT_SLAB` modes retain their own selection. If no rank moves,
+  `RT_SLAB` reports the original work and there is no second support scan.
+  A proposed cut still needs collective coverage validation. The FFT owns its
+  original planes throughout.
+- **FFT lines.** [Local batches](../../source/source_base/module_fft/fft_line_batch.h)
+  divide complete x or z transforms. Each axis keeps the native plan for a
+  single chunk or a small estimated workload. The initial crossover of 8192
+  point-stages (lines × length × log₂(length)) comes from short CPU FFTW
+  tests. For a short final wave, round the work per thread to a multiple of
+  four complex doubles. Large batches retain their previous widths.
+  `ABACUS_RT_FFT_BATCH=lines` requests the previous fixed widths. Inspect
+  `RT_FFT_LINES` for the chosen widths. A width of zero denotes the native
+  plan. This decision does not select the shared transpose or real-field pairs.
+- **Reciprocal forces.** The CPU TD force routines can share the same
+  [ionic phases](../../source/source_pw/module_pwdft/force_phases.h) across
+  spin representations. Automatic mode compares local trigonometric work
+  (ions, local G count, NLCC and SCC) with the index and axis scans.
+  `ABACUS_RT_CC=phases` bypasses the cost estimate. Both routes check the
+  lattice, integer indices, finite tables, unit harmonics and reciprocal
+  coordinates. Each Cartesian dot product uses a rounding bound proportional
+  to the sum of the absolute products, including cancellation. A failed check
+  uses direct trigonometry for this call. Atom parallelism for the core term
+  remains available with direct phases. `ABACUS_RT_CC=atoms` requests it
+  independently. `RT_PW_PHASE` reports the local result and reason.
+
+Timing decisions never reject a predictor, accept an unfinished SCF iteration
+or modify requested readers. To compare compilers, first check the analytic
+high-order Gaussian radial transform in `SphericalBesselTransformTest`.
+The recurrence boundary fix affects the reference and optimized builds alike.
+
+## What to compare before changing another default
+
+| Path | Work that can dominate | Selection boundary |
+| --- | --- | --- |
+| k owners and real space | replicated setup, last wave of k points, FFT planes, output | Use the launch estimate only for its supported site and input. Retain explicit process and thread counts. |
+| Scalar density and local potential | dense buffers for sparse image lists, row spans inside a block | `scalar_grid.cpp` already compares bank storage with eight dense equivalents and checks available panel shapes. Pair count alone does not describe the rows multiplied. |
+| Plane folding and matrix exchange | a matrix per plane residue, or metadata for changed entries | `zone_plane.cpp` compares image storage with plane storage. `zone_step.cpp` compares values plus index bytes against the full message and votes across ranks. The four-point sign transform has its own implementation. |
+| Trial work | small sampled sets, interpolation, final full evaluation | `zone_sampling.cpp` and `zone_policy.h` use k coverage, real grid size, band work and solver tolerances. The convergence decision belongs to the full calculation. |
+| Radial integrals and spatial gradients | first use and geometry changes, radial stencil and shell multiplicity | Reuse only matching radial inputs. Keep derivative formulas and eligible shell specializations. Compare the force kernel on the actual orbital layout. |
+| FFT communication | shared mapping, first-use validation, network topology | Shared exchange is a separate explicit request in `run_md.cpp`. The local line estimate cannot infer node placement or how long initialization will take to amortize. |
+| Density matrices, current and restart | extra gathers, persistent state, file traffic | Use the live layout and requested readers. Account for all output through close. A change in the cost of an unrelated public SCF implementation does not establish a crossover in the TD workspace. |
+
+For a short run, report `RT_MD_TIMING advance` and process wall time
+separately. Review each geometry's `RT_SLAB` and `RT_SLAB_TIME` records.
+The latter count exchanges and include waiting for other ranks. The absence
+of redistribution alone does not establish an end-to-end speedup.
