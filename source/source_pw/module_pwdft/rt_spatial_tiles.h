@@ -2,6 +2,8 @@
 #define PW_RT_SPATIAL_TILES_H
 
 #include <array>
+#include <cmath>
+#include <limits>
 
 namespace pw
 {
@@ -25,6 +27,16 @@ inline double cost(const Shape& b, int nz, int ranks, const std::array<double, 3
     double support = 1.0;
     for (int i = 0; i < 3; ++i) { support *= 1.0 + (b[i] - 1) * spacing_over_diameter[i]; }
     return support * support * (1.0 + 16.0 / rows) * peak / layers;
+}
+
+// Cost multiplies three support factors, squares the product and scales
+// by row and slab counts. Compare both evaluations on the scale of the
+// current score so a permutation of equal axes cannot win by roundoff.
+inline bool improves(double candidate, double reference)
+{
+    const double margin = 32.0 * std::numeric_limits<double>::epsilon() * reference;
+    return std::isfinite(candidate) && candidate >= 0.0 && std::isfinite(reference)
+        && reference - candidate > margin;
 }
 
 inline Shape choose(const Shape& mesh, const Shape& original, int ranks,
@@ -55,7 +67,7 @@ inline Shape choose(const Shape& mesh, const Shape& original, int ranks,
         if (rows > 125 || mesh[0] % x || mesh[1] % y || mesh[2] % z || mesh[2] / z < ranks) { continue; }
         const Shape b = {{x,y,z}};
         const double value = cost(b, mesh[2], ranks, spacing_over_diameter);
-        if (value < score)
+        if (improves(value, score))
         {
             best = b;
             score = value;

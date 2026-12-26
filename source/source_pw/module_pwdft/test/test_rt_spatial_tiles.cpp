@@ -68,6 +68,22 @@ TEST(SpatialTiles, SplitOnlyChangesDepthAndPreservesAllPlanes)
     }
 }
 
+TEST(SpatialTiles, RetainsEquivalentOrientations)
+{
+    const Shape mesh = {{72, 72, 72}};
+    const std::array<double, 3> scale = {{0.007, 0.007, 0.007}};
+    for (const Shape& current : {Shape{{6, 3, 6}}, Shape{{3, 6, 6}}, Shape{{6, 6, 3}}})
+    {
+        EXPECT_EQ(current, choose(mesh, current, 4, scale));
+    }
+    for (const double score : {1.e-18, 1., 1.e18})
+    {
+        EXPECT_FALSE(pw::spatial::improves(std::nextafter(score, 0.), score));
+        EXPECT_TRUE(pw::spatial::improves(0.99 * score, score));
+    }
+    EXPECT_FALSE(pw::spatial::improves(std::numeric_limits<double>::quiet_NaN(), 1.));
+}
+
 TEST(SpatialTiles, PreservesUnsupportedGeometry)
 {
     const Shape prime = {{47,53,61}};
