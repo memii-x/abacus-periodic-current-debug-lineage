@@ -897,7 +897,8 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
         op.translation = symm.gtrans[op_id];
         append_unique_candidate(op);
     }
-    if (nspin == 1)
+    const bool allow_antiunitary = !(finite_field && options.require_forward_unitary_strings);
+    if (allow_antiunitary && nspin == 1)
     {
         for (int op_id = 0; op_id < symm.nrotk; ++op_id)
         {
@@ -909,7 +910,7 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
             append_unique_candidate(op);
         }
     }
-    else if (nspin == 4)
+    else if (allow_antiunitary && nspin == 4)
     {
         if (symm.magnetic_nspin4)
         {
@@ -965,9 +966,10 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
                                       "failed to build orbital/spinor rotation matrices");
     }
 
-    // Discrete covariance validation on k weights, initial H, S, and occupied C (plus optional extra validator).
+    // Discrete covariance validation on k weights, string orientation, initial H, S, and occupied C.
     const bool check_wk = static_cast<int>(kv.wk.size()) >= nk;
-    if (fetch_k || extra_validator || check_wk)
+    const bool check_forward_strings = finite_field && options.require_forward_unitary_strings && !closed_strings.empty();
+    if (fetch_k || extra_validator || check_wk || check_forward_strings)
     {
         const std::size_t nn = static_cast<std::size_t>(basis_size) * static_cast<std::size_t>(basis_size);
         std::vector<std::vector<std::vector<Z>>> h_mats(static_cast<std::size_t>(channels));
@@ -1032,6 +1034,53 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
             double max_occ_err = 0.0;
             int nonfinite_err = 0;
             int wk_mismatch = 0;
+            int reversed_string = 0;
+            if (check_forward_strings)
+            {
+                if (map.operation.antiunitary)
+                {
+                    reversed_string = 1;
+                }
+                else
+                {
+                    for (std::size_t s = 0; s < closed_strings.size() && !reversed_string; ++s)
+                    {
+                        const std::vector<int>& src_str = closed_strings[s];
+                        const int len = static_cast<int>(src_str.size());
+                        bool matched_forward = false;
+                        for (std::size_t t = 0; t < closed_strings.size() && !matched_forward; ++t)
+                        {
+                            const std::vector<int>& dst_str = closed_strings[t];
+                            if (static_cast<int>(dst_str.size()) != len)
+                            {
+                                continue;
+                            }
+                            for (int shift = 0; shift < len; ++shift)
+                            {
+                                bool ok_shift = true;
+                                for (int j = 0; j < len; ++j)
+                                {
+                                    if (map.points[static_cast<std::size_t>(src_str[static_cast<std::size_t>(j)])]
+                                        != dst_str[static_cast<std::size_t>((shift + j) % len)])
+                                    {
+                                        ok_shift = false;
+                                        break;
+                                    }
+                                }
+                                if (ok_shift)
+                                {
+                                    matched_forward = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!matched_forward)
+                        {
+                            reversed_string = 1;
+                        }
+                    }
+                }
+            }
             if (check_wk)
             {
                 for (int spin = 0; spin < channels && !wk_mismatch; ++spin)
@@ -1110,6 +1159,7 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
             Parallel_Reduce::reduce_max(max_occ_err);
             Parallel_Reduce::reduce_max(nonfinite_err);
             Parallel_Reduce::reduce_max(wk_mismatch);
+            Parallel_Reduce::reduce_max(reversed_string);
 
             int extra_ok = 1;
             if (extra_validator)
@@ -1123,7 +1173,7 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
                                      && std::isfinite(max_s_err)
                                      && std::isfinite(max_h_err)
                                      && std::isfinite(max_occ_err);
-            const bool cov_ok = finite_errs && (wk_mismatch == 0)
+            const bool cov_ok = finite_errs && (wk_mismatch == 0) && (reversed_string == 0)
                                 && (max_s_err <= options.tolerance)
                                 && (max_h_err <= options.tolerance)
                                 && (max_occ_err <= options.tolerance)
@@ -1134,6 +1184,7 @@ StaticHgSymmetry build_static_hg_symmetry(const UnitCell& cell,
                 std::ostringstream oss;
                 oss << "op=" << map.operation.id << " anti=" << (map.operation.antiunitary ? 1 : 0)
                     << " wk_mismatch=" << wk_mismatch
+                    << " reversed_str=" << reversed_string
                     << " nonfinite=" << nonfinite_err
                     << " s_err=" << max_s_err << " h_err=" << max_h_err
                     << " occ_err=" << max_occ_err << " extra_ok=" << extra_ok;

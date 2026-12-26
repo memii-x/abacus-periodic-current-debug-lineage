@@ -748,6 +748,7 @@ void ESolver_KS_LCAO<TK, TR>::solve_hg_material(UnitCell &cell, int istep, const
             hg_sym::BuildOptions sym_opt;
             sym_opt.nspin = in.nspin;
             sym_opt.symmetry_enabled = true;
+            sym_opt.require_forward_unitary_strings = (field > 0.0 && use_wilson);
             sym_opt.fft = {{chr.rhopw->nx, chr.rhopw->ny, chr.rhopw->nz}};
             sym_opt.electric_field = applied;
             sym_opt.tolerance = 1.0e-6;

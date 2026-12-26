@@ -62,6 +62,10 @@ struct BuildOptions
 {
     int nspin = 1;
     bool symmetry_enabled = true;
+    // First-order Taylor AO Wilson links (unkOverlap_lcao order 1) expand exp(-i q.(r - tau_row))
+    // asymmetrically around the row atom, so string-reversing / antiunitary ops break B covariance
+    // at O((qR)^2). Restricting to forward-string unitary ops preserves exact discrete B covariance.
+    bool require_forward_unitary_strings = false;
     std::array<int, 3> fft = {{1, 1, 1}};
     ModuleBase::Vector3<double> electric_field;
     double tolerance = 1.0e-7;
